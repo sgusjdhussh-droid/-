@@ -1,0 +1,1283 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>لعبة Duet 🎮</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+    overflow: hidden;
+    height: 100vh;
+    touch-action: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  }
+
+  canvas {
+    display: block;
+    background: rgba(0, 0, 0, 0.7);
+    max-width: 600px;
+    height: 100vh;
+    border-radius: 10px;
+    box-shadow: 0 0 30px rgba(100, 100, 255, 0.3);
+  }
+  
+  #game-ui {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    color: white;
+    font-size: 18px;
+    z-index: 10;
+    background: rgba(0, 0, 0, 0.5);
+    padding: 8px 12px;
+    border-radius: 10px;
+    box-shadow: 0 0 10px rgba(255, 255, 255, 0.2);
+  }
+  
+  .message {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(0, 0, 0, 0.95);
+    color: white;
+    padding: 15px 20px;
+    border-radius: 15px;
+    text-align: center;
+    z-index: 20;
+    box-shadow: 0 0 30px rgba(255, 215, 0, 0.5);
+    border: 2px solid gold;
+    max-width: 95%;
+    max-height: 90vh;
+    overflow-y: auto;
+    display: none;
+  }
+  
+  .message h2 {
+    margin-bottom: 10px;
+    color: gold;
+    font-size: 22px;
+  }
+  
+  .message p {
+    margin: 8px 0;
+    line-height: 1.4;
+    font-size: 16px;
+  }
+  
+  .message button {
+    background: linear-gradient(to bottom, #ffd700, #ff8c00);
+    border: none;
+    padding: 10px 20px;
+    margin: 10px 5px 5px;
+    border-radius: 20px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: all 0.3s;
+    font-size: 14px;
+    color: #333;
+    min-width: 140px;
+  }
+  
+  .message button:hover {
+    transform: scale(1.05);
+    box-shadow: 0 0 15px gold;
+  }
+  
+  #start-btn {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: linear-gradient(to bottom, #ff3333, #cc0000);
+    color: white;
+    border: none;
+    padding: 15px 30px;
+    border-radius: 25px;
+    font-size: 20px;
+    font-weight: bold;
+    cursor: pointer;
+    z-index: 30;
+    box-shadow: 0 0 20px rgba(255, 50, 50, 0.7);
+  }
+  
+  #special-message {
+    color: #ffcc00;
+    font-size: 16px;
+    margin: 10px 0;
+    padding: 8px;
+    background: rgba(255, 204, 0, 0.1);
+    border-radius: 8px;
+    line-height: 1.4;
+  }
+  
+  .stars-rating {
+    display: flex;
+    justify-content: center;
+    margin: 10px 0;
+    gap: 2px;
+  }
+  
+  .star {
+    font-size: 28px;
+    color: #555;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  
+  .star:hover {
+    transform: scale(1.2);
+  }
+  
+  .star.active {
+    color: gold;
+    text-shadow: 0 0 10px gold;
+  }
+  
+  #rating-message {
+    margin: 10px 0;
+    font-size: 16px;
+    min-height: 24px;
+  }
+  
+  #reward-message {
+    margin: 10px 0;
+    padding: 10px;
+    background: rgba(0, 255, 0, 0.1);
+    border-radius: 10px;
+    border: 1px solid #0f0;
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  
+  .funny-message {
+    color: #ff5555;
+    font-weight: bold;
+    margin: 10px 0;
+    font-size: 18px;
+  }
+  
+  #level-indicator {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    color: white;
+    font-size: 18px;
+    z-index: 10;
+    background: rgba(0, 0, 0, 0.5);
+    padding: 8px 12px;
+    border-radius: 10px;
+    box-shadow: 0 0 10px rgba(255, 255, 255, 0.2);
+  }
+  
+  .pulse {
+    animation: pulse 1.5s infinite;
+  }
+  
+  @keyframes pulse {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.05); }
+    100% { transform: scale(1); }
+  }
+  
+  #win-message {
+    display: none;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(0, 0, 0, 0.95);
+    color: white;
+    padding: 20px;
+    border-radius: 15px;
+    text-align: center;
+    z-index: 25;
+    box-shadow: 0 0 30px rgba(0, 255, 0, 0.5);
+    border: 2px solid #0f0;
+  }
+  
+  #win-message h2 {
+    color: #0f0;
+    margin-bottom: 10px;
+  }
+  
+  .hearts-container {
+    position: absolute;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 10px;
+    z-index: 10;
+  }
+  
+  .heart {
+    font-size: 24px;
+    color: #ff3333;
+    text-shadow: 0 0 5px rgba(255, 0, 0, 0.7);
+  }
+  
+  .reverse-animation {
+    animation: reverse 1.5s ease-in-out;
+  }
+  
+  @keyframes reverse {
+    0% { transform: scale(1) rotate(0deg); }
+    50% { transform: scale(0.8) rotate(180deg); }
+    100% { transform: scale(1) rotate(360deg); }
+  }
+  
+  .level-selection {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: rgba(0, 0, 0, 0.9);
+    color: white;
+    padding: 20px;
+    border-radius: 15px;
+    text-align: center;
+    z-index: 40;
+    box-shadow: 0 0 30px rgba(255, 215, 0, 0.5);
+    border: 2px solid gold;
+    max-width: 90%;
+  }
+  
+  .level-selection h2 {
+    margin-bottom: 20px;
+    color: gold;
+  }
+  
+  .levels-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+  
+  .level-btn {
+    background: linear-gradient(to bottom, #444, #222);
+    color: white;
+    border: none;
+    padding: 15px 10px;
+    border-radius: 10px;
+    font-size: 16px;
+    cursor: pointer;
+    transition: all 0.3s;
+  }
+  
+  .level-btn.unlocked {
+    background: linear-gradient(to bottom, #ff3333, #cc0000);
+  }
+  
+  .level-btn:hover {
+    transform: scale(1.05);
+  }
+  
+  .level-btn.locked {
+    background: linear-gradient(to bottom, #333, #111);
+    color: #666;
+    cursor: not-allowed;
+  }
+  
+  .stars-earned {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    gap: 10px;
+    z-index: 30;
+    pointer-events: none;
+  }
+  
+  .earned-star {
+    font-size: 40px;
+    color: gold;
+    text-shadow: 0 0 10px gold;
+    opacity: 0;
+    transform: scale(0);
+    animation: starPop 0.6s ease-out forwards;
+  }
+  
+  @keyframes starPop {
+    0% { opacity: 0; transform: scale(0) rotate(0deg); }
+    70% { opacity: 1; transform: scale(1.2) rotate(180deg); }
+    100% { opacity: 1; transform: scale(1) rotate(360deg); }
+  }
+  
+  .glow {
+    animation: glow 1.5s ease-in-out infinite alternate;
+  }
+  
+  @keyframes glow {
+    from { filter: drop-shadow(0 0 5px gold); }
+    to { filter: drop-shadow(0 0 20px gold); }
+  }
+  
+  #main-menu-btn {
+    background: linear-gradient(to bottom, #3399ff, #0066cc);
+    color: white;
+    border: none;
+    padding: 10px 20px;
+    border-radius: 20px;
+    font-weight: bold;
+    cursor: pointer;
+    margin: 10px 5px;
+    transition: all 0.3s;
+    display: none;
+  }
+  
+  #main-menu-btn:hover {
+    transform: scale(1.05);
+    box-shadow: 0 0 15px #3399ff;
+  }
+</style>
+</head>
+<body>
+
+<div id="game-ui">
+  النتيجة: <span id="score">0</span>
+</div>
+
+<div class="hearts-container">
+  <div class="heart">❤️</div>
+  <div class="heart">❤️</div>
+  <div class="heart">❤️</div>
+</div>
+
+<div id="level-indicator">
+  المستوى: <span id="level">1</span>
+</div>
+
+<button id="start-btn" class="pulse">ابدأ اللعبة</button>
+
+<div id="game-over-message" class="message">
+  <h2>انتهت اللعبة! 💥</h2>
+  <p>النتيجة: <span id="final-score">0</span></p>
+  <p>أعلى نتيجة: <span id="high-score">0</span></p>
+  
+  <div id="special-message">
+    هو ليه رجل الفيل بتنمل ورجل النمله ما بتفيلش وجهه نظر برده صح<br>
+    طب هو لو دبانه دخلت طياره من عندنا هنا من مصر وسافرت فرنسا<br>
+    هتتعامل مع الدبان اللي هناك ده ازاي<br>
+    طب هو ليه جامعه القاهره في الجيزه
+  </div>
+  
+  <div class="stars-rating">
+    <div class="star" data-rating="1">★</div>
+    <div class="star" data-rating="2">★</div>
+    <div class="star" data-rating="3">★</div>
+    <div class="star" data-rating="4">★</div>
+    <div class="star" data-rating="5">★</div>
+  </div>
+  
+  <div id="rating-message"></div>
+  <div id="reward-message" style="display: none;"></div>
+  <button id="main-menu-btn">العودة للصفحه الرئيسيه</button>
+</div>
+
+<div id="win-message">
+  <h2>مبروك! أكملت المستوى! 🎉</h2>
+  <p>النجوم المكتسبة: <span id="earned-stars-count">0</span></p>
+  <button id="continue-btn">المستوى التالي</button>
+  <button id="main-menu-btn-win">العودة للصفحه الرئيسيه</button>
+</div>
+
+<div class="level-selection">
+  <h2>اختر المستوى</h2>
+  <div class="levels-grid" id="levels-grid">
+    <!-- سيتم ملؤها بالجافاسكريبت -->
+  </div>
+  <button id="close-levels">إغلاق</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreElement = document.getElementById('score');
+const finalScoreElement = document.getElementById('final-score');
+const highScoreElement = document.getElementById('high-score');
+const levelElement = document.getElementById('level');
+const gameOverMessage = document.getElementById('game-over-message');
+const winMessage = document.getElementById('win-message');
+const startBtn = document.getElementById('start-btn');
+const continueBtn = document.getElementById('continue-btn');
+const ratingMessage = document.getElementById('rating-message');
+const rewardMessage = document.getElementById('reward-message');
+const hearts = document.querySelectorAll('.heart');
+const levelSelection = document.querySelector('.level-selection');
+const levelsGrid = document.getElementById('levels-grid');
+const closeLevelsBtn = document.getElementById('close-levels');
+const earnedStarsCount = document.getElementById('earned-stars-count');
+const mainMenuBtn = document.getElementById('main-menu-btn');
+const mainMenuBtnWin = document.getElementById('main-menu-btn-win');
+
+const GAME_WIDTH = Math.min(window.innerWidth, 600);
+const GAME_HEIGHT = window.innerHeight;
+
+canvas.width = GAME_WIDTH;
+canvas.height = GAME_HEIGHT;
+
+const centerX = canvas.width / 2;
+const centerY = canvas.height * 0.75;
+const radius = 100;
+
+let angle = 0;
+const rotationSpeed = 0.035;
+let targetRotation = 0; 
+let obstacles = [];
+let gameOver = false;
+let score = 0;
+let highScore = localStorage.getItem('duetHighScore') || 0;
+let currentLevel = parseInt(localStorage.getItem('duetCurrentLevel')) || 1;
+let maxUnlockedLevel = parseInt(localStorage.getItem('duetMaxLevel')) || 1;
+let obstacleSpeed = 2.5;
+let gameStarted = false;
+let hasWon = false;
+let lives = 3;
+let isReversing = false;
+let reverseTimer = 0;
+const REVERSE_DURATION = 90;
+let starsEarned = 0;
+
+// متغيرات التحكم في تسلسل العقبات
+let obstacleTimer = 0; 
+let obstacleInterval = 80;
+
+// متغيرات للأنيميشن
+let animationTime = 0;
+const particles = [];
+
+// إعدادات المستويات
+const levelSettings = [
+  { speed: 2.5, interval: 80, obstacleTypes: ['normal'], targetScore: 1000 },
+  { speed: 2.7, interval: 75, obstacleTypes: ['normal', 'gap'], targetScore: 1500 },
+  { speed: 2.9, interval: 70, obstacleTypes: ['normal', 'gap'], targetScore: 2000 },
+  { speed: 3.1, interval: 65, obstacleTypes: ['normal', 'gap'], targetScore: 2500 },
+  { speed: 3.3, interval: 60, obstacleTypes: ['normal', 'gap', 'moving', 'rotating'], targetScore: 3000 },
+  { speed: 3.5, interval: 55, obstacleTypes: ['normal', 'gap', 'moving', 'rotating'], targetScore: 3500 },
+  { speed: 3.7, interval: 50, obstacleTypes: ['normal', 'gap', 'moving', 'rotating'], targetScore: 4000 },
+  { speed: 3.9, interval: 45, obstacleTypes: ['normal', 'gap', 'moving', 'rotating'], targetScore: 4500 },
+  { speed: 4.1, interval: 40, obstacleTypes: ['normal', 'gap', 'moving', 'rotating'], targetScore: 5000 },
+  { speed: 4.3, interval: 35, obstacleTypes: ['normal', 'gap', 'moving', 'rotating'], targetScore: 5500 },
+  { speed: 4.5, interval: 30, obstacleTypes: ['normal', 'gap', 'moving', 'rotating'], targetScore: 6000 },
+  { speed: 4.7, interval: 25, obstacleTypes: ['normal', 'gap', 'moving', 'rotating'], targetScore: 6500 },
+  { speed: 4.9, interval: 20, obstacleTypes: ['normal', 'gap', 'moving', 'rotating'], targetScore: 7000 },
+  { speed: 5.1, interval: 15, obstacleTypes: ['normal', 'gap', 'moving', 'rotating'], targetScore: 7500 },
+  { speed: 5.3, interval: 10, obstacleTypes: ['normal', 'gap', 'moving', 'rotating'], targetScore: 8000 }
+];
+
+// --- وظائف اللعبة الأساسية ---
+
+// إنشاء العقبات بناءً على المستوى الحالي
+function createObstacle() {
+  const settings = levelSettings[currentLevel - 1];
+  const type = settings.obstacleTypes[Math.floor(Math.random() * settings.obstacleTypes.length)];
+  
+  switch(type) {
+    case 'normal':
+      createNormalObstacle();
+      break;
+    case 'moving':
+      createMovingObstacle();
+      break;
+    case 'gap':
+      createGapObstacle();
+      break;
+    case 'rotating':
+      createRotatingObstacle();
+      break;
+  }
+}
+
+function createNormalObstacle() {
+  const width = Math.random() * 100 + 80;
+  const x = Math.random() * (canvas.width - width);
+  obstacles.push({ 
+    x, 
+    y: -50, 
+    width, 
+    height: 20, 
+    hit: false,
+    color: getRandomColor(),
+    type: 'normal'
+  });
+}
+
+function createMovingObstacle() {
+  const width = Math.random() * 100 + 60;
+  const x = Math.random() * (canvas.width - width);
+  obstacles.push({ 
+    x, 
+    y: -50, 
+    width, 
+    height: 20, 
+    hit: false,
+    color: getRandomColor(),
+    type: 'moving',
+    speedX: (Math.random() - 0.5) * 3
+  });
+}
+
+function createGapObstacle() {
+  const gapWidth = Math.random() * 150 + 120;
+  const leftWidth = (canvas.width - gapWidth) / 2;
+  
+  obstacles.push({ 
+    x: 0, 
+    y: -50, 
+    width: leftWidth, 
+    height: 20, 
+    hit: false,
+    color: getRandomColor(),
+    type: 'gap'
+  });
+  obstacles.push({ 
+    x: leftWidth + gapWidth, 
+    y: -50, 
+    width: leftWidth, 
+    height: 20, 
+    hit: false,
+    color: getRandomColor(),
+    type: 'gap'
+  });
+}
+
+function createRotatingObstacle() {
+  const width = Math.random() * 100 + 60;
+  const x = Math.random() * (canvas.width - width);
+  obstacles.push({ 
+    x, 
+    y: -50, 
+    width, 
+    height: 20, 
+    hit: false,
+    color: getRandomColor(),
+    type: 'rotating',
+    rotation: 0,
+    rotationSpeed: (Math.random() - 0.5) * 0.08
+  });
+}
+
+// إنشاء جسيمات للأنيميشن
+function createParticles(x, y, color, count = 5) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x: x,
+      y: y,
+      vx: (Math.random() - 0.5) * 6,
+      vy: (Math.random() - 0.5) * 6,
+      life: 1,
+      color: color,
+      size: Math.random() * 3 + 1
+    });
+  }
+}
+
+// رسم الكرات مع الأنيميشن
+function drawBalls() {
+  const redX = centerX + radius * Math.cos(angle);
+  const redY = centerY + radius * Math.sin(angle);
+
+  const blueX = centerX + radius * Math.cos(angle + Math.PI);
+  const blueY = centerY + radius * Math.sin(angle + Math.PI);
+
+  // أنيميشن النبض للكرات
+  const pulseSize = Math.sin(animationTime * 5) * 3;
+  
+  // رسم الكرة الحمراء مع تأثيرات متعددة
+  ctx.beginPath();
+  ctx.arc(redX, redY, 15 + pulseSize, 0, Math.PI * 2);
+  
+  // تدرج لوني للكرة الحمراء
+  const redGradient = ctx.createRadialGradient(redX, redY, 0, redX, redY, 18 + pulseSize);
+  redGradient.addColorStop(0, '#ff3333');
+  redGradient.addColorStop(1, '#cc0000');
+  
+  ctx.fillStyle = redGradient;
+  ctx.fill();
+  
+  // تأثير توهج للكرة الحمراء
+  ctx.shadowColor = 'rgba(255, 50, 50, 0.7)';
+  ctx.shadowBlur = 15 + pulseSize * 2;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  
+  // تأثير الضوء على الكرة الحمراء
+  ctx.beginPath();
+  ctx.arc(redX - 5, redY - 5, 6, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+  ctx.fill();
+
+  // رسم الكرة الزرقاء مع تأثيرات متعددة
+  ctx.beginPath();
+  ctx.arc(blueX, blueY, 15 + pulseSize, 0, Math.PI * 2);
+  
+  // تدرج لوني للكرة الزرقاء
+  const blueGradient = ctx.createRadialGradient(blueX, blueY, 0, blueX, blueY, 18 + pulseSize);
+  blueGradient.addColorStop(0, '#3399ff');
+  blueGradient.addColorStop(1, '#0066cc');
+  
+  ctx.fillStyle = blueGradient;
+  ctx.fill();
+  
+  // تأثير توهج للكرة الزرقاء
+  ctx.shadowColor = 'rgba(50, 100, 255, 0.7)';
+  ctx.shadowBlur = 15 + pulseSize * 2;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  
+  // تأثير الضوء على الكرة الزرقاء
+  ctx.beginPath();
+  ctx.arc(blueX - 5, blueY - 5, 6, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+  ctx.fill();
+  
+  // إنشاء جسيمات أثناء الحركة
+  if (Math.abs(targetRotation) > 0 && Math.random() < 0.5) {
+    createParticles(redX, redY, '#ff3333', 2);
+    createParticles(blueX, blueY, '#3399ff', 2);
+  }
+  
+  return [{x: redX, y: redY, color: 'red'}, {x: blueX, y: blueY, color: 'blue'}];
+}
+
+// رسم العقبات مع تأثيرات بصرية
+function drawObstacles() {
+  for (let o of obstacles) {
+    // تحديث العقبات المتحركة
+    if (o.type === 'moving') {
+      o.x += o.speedX;
+      if (o.x <= 0 || o.x + o.width >= canvas.width) {
+        o.speedX *= -1;
+      }
+    }
+    
+    // تحديث العقبات الدوارة
+    if (o.type === 'rotating') {
+      o.rotation += o.rotationSpeed;
+    }
+    
+    if (o.hit) {
+      ctx.fillStyle = o.hitColor;
+      ctx.globalAlpha = 0.7;
+    } else {
+      const gradient = ctx.createLinearGradient(o.x, o.y, o.x, o.y + o.height);
+      gradient.addColorStop(0, o.color);
+      gradient.addColorStop(1, darkenColor(o.color, 40));
+      
+      ctx.fillStyle = gradient;
+      ctx.globalAlpha = 1;
+    }
+    
+    // تطبيق الدوران للعقبات الدوارة
+    if (o.type === 'rotating') {
+      ctx.save();
+      ctx.translate(o.x + o.width/2, o.y + o.height/2);
+      ctx.rotate(o.rotation);
+      roundRect(ctx, -o.width/2, -o.height/2, o.width, o.height, 10);
+      ctx.restore();
+    } else {
+      roundRect(ctx, o.x, o.y, o.width, o.height, 10);
+    }
+    
+    if (!o.hit) {
+      ctx.shadowColor = o.color;
+      ctx.shadowBlur = 10;
+      if (o.type === 'rotating') {
+        ctx.save();
+        ctx.translate(o.x + o.width/2, o.y + o.height/2);
+        ctx.rotate(o.rotation);
+        roundRect(ctx, -o.width/2, -o.height/2, o.width, o.height, 10);
+        ctx.restore();
+      } else {
+        roundRect(ctx, o.x, o.y, o.width, o.height, 10);
+      }
+      ctx.shadowBlur = 0;
+    }
+    
+    o.y += obstacleSpeed;
+  }
+  obstacles = obstacles.filter(o => o.y < canvas.height + 50);
+  ctx.globalAlpha = 1;
+}
+
+// رسم الجسيمات
+function drawParticles() {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+    
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life -= 0.03;
+    
+    if (p.life <= 0) {
+      particles.splice(i, 1);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// كشف التصادم
+function checkCollision(balls) {
+  for (let o of obstacles) {
+    if (o.hit) continue;
+
+    for (let b of balls) {
+      let ballX = b.x;
+      let ballY = b.y;
+      
+      // حساب موضع الكرة بالنسبة للعقبة الدوارة
+      if (o.type === 'rotating') {
+        const centerX = o.x + o.width/2;
+        const centerY = o.y + o.height/2;
+        const cos = Math.cos(-o.rotation);
+        const sin = Math.sin(-o.rotation);
+        
+        const translatedX = ballX - centerX;
+        const translatedY = ballY - centerY;
+        
+        ballX = translatedX * cos - translatedY * sin + centerX;
+        ballY = translatedX * sin + translatedY * cos + centerY;
+      }
+      
+      if (
+        ballX > o.x &&
+        ballX < o.x + o.width &&
+        ballY > o.y &&
+        ballY < o.y + o.height
+      ) {
+        // تقليل عدد القلوب
+        lives--;
+        updateHearts();
+        
+        o.hit = true;
+        o.hitColor = b.color;
+        
+        createParticles(b.x, b.y, b.color === 'red' ? '#ff3333' : '#3399ff', 20);
+        
+        // إذا لم تعد هناك قلوب، تنتهي اللعبة
+        if (lives <= 0) {
+          gameOver = true;
+          
+          // حفظ النتيجة القياسية
+          if (score > highScore) {
+            highScore = score;
+            localStorage.setItem('duetHighScore', highScore);
+          }
+          
+          // بدء تأثير عكسي
+          startReverseAnimation();
+        }
+        break; 
+      }
+    }
+  }
+}
+
+// بدء تأثير عكسي
+function startReverseAnimation() {
+  isReversing = true;
+  reverseTimer = 0;
+}
+
+// تحديث تأثير عكسي
+function updateReverseAnimation() {
+  if (!isReversing) return;
+  
+  reverseTimer++;
+  
+  // تطبيق تأثير عكسي على الكرات
+  angle -= targetRotation * 2;
+  
+  // تطبيق تأثير عكسي على العقبات
+  for (let o of obstacles) {
+    o.y -= obstacleSpeed * 2;
+  }
+  
+  // إنشاء جسيمات إضافية للتأثير
+  if (reverseTimer % 5 === 0) {
+    createParticles(
+      centerX + radius * Math.cos(angle),
+      centerY + radius * Math.sin(angle),
+      '#ff3333',
+      3
+    );
+    createParticles(
+      centerX + radius * Math.cos(angle + Math.PI),
+      centerY + radius * Math.sin(angle + Math.PI),
+      '#3399ff',
+      3
+    );
+  }
+  
+  // إنهاء التأثير بعد المدة المحددة
+  if (reverseTimer >= REVERSE_DURATION) {
+    isReversing = false;
+    showGameOverMessage();
+  }
+}
+
+// تحديث القلوب
+function updateHearts() {
+  hearts.forEach((heart, index) => {
+    if (index < lives) {
+      heart.style.display = 'block';
+    } else {
+      heart.style.display = 'none';
+    }
+  });
+}
+
+// فحص الفوز (إكمال المستوى)
+function checkWin() {
+  const settings = levelSettings[currentLevel - 1];
+  if (score >= settings.targetScore && !hasWon) {
+    hasWon = true;
+    
+    // حساب النجوم المكتسبة بناءً على القلوب المتبقية
+    starsEarned = lives;
+    earnedStarsCount.textContent = starsEarned;
+    
+    // عرض النجوم المكتسبة
+    showEarnedStars();
+    
+    // فتح المستوى التالي
+    if (currentLevel < 15) {
+      maxUnlockedLevel = Math.max(maxUnlockedLevel, currentLevel + 1);
+      localStorage.setItem('duetMaxLevel', maxUnlockedLevel);
+    }
+    
+    // عرض رسالة الفوز بعد عرض النجوم
+    setTimeout(() => {
+      showWinMessage();
+    }, 2000);
+  }
+}
+
+// عرض النجوم المكتسبة
+function showEarnedStars() {
+  const starsContainer = document.createElement('div');
+  starsContainer.className = 'stars-earned';
+  
+  for (let i = 0; i < starsEarned; i++) {
+    const star = document.createElement('div');
+    star.className = 'earned-star';
+    star.textContent = '★';
+    star.style.animationDelay = `${i * 0.3}s`;
+    starsContainer.appendChild(star);
+  }
+  
+  document.body.appendChild(starsContainer);
+  
+  // إزالة النجوم بعد العرض
+  setTimeout(() => {
+    document.body.removeChild(starsContainer);
+  }, 3000);
+}
+
+// عرض رسالة الفوز
+function showWinMessage() {
+  winMessage.style.display = 'block';
+}
+
+// إخفاء رسالة الفوز
+function hideWinMessage() {
+  winMessage.style.display = 'none';
+}
+
+// عرض رسالة نهاية اللعبة
+function showGameOverMessage() {
+  finalScoreElement.textContent = Math.floor(score/100);
+  highScoreElement.textContent = Math.floor(highScore/100);
+  
+  // إعادة تعيين النجوم والرسائل
+  resetRating();
+  
+  gameOverMessage.style.display = 'block';
+}
+
+// إخفاء رسالة نهاية اللعبة
+function hideGameOverMessage() {
+  gameOverMessage.style.display = 'none';
+}
+
+// إعادة تشغيل اللعبة
+function restartGame() {
+  gameOver = false;
+  obstacles = [];
+  score = 0;
+  angle = 0;
+  hasWon = false;
+  lives = 3;
+  isReversing = false;
+  
+  // تطبيق إعدادات المستوى الحالي
+  const settings = levelSettings[currentLevel - 1];
+  obstacleSpeed = settings.speed;
+  obstacleInterval = settings.interval;
+  
+  targetRotation = 0; 
+  obstacleTimer = 0;
+  particles.length = 0;
+  
+  scoreElement.textContent = '0';
+  updateHearts();
+  
+  hideGameOverMessage();
+  hideWinMessage();
+}
+
+// إعادة تعيين نظام التقييم
+function resetRating() {
+  const stars = document.querySelectorAll('.star');
+  stars.forEach(star => {
+    star.classList.remove('active');
+  });
+  ratingMessage.innerHTML = '';
+  rewardMessage.style.display = 'none';
+  mainMenuBtn.style.display = 'none';
+}
+
+// إعداد نظام النجوم
+function setupStarRating() {
+  const stars = document.querySelectorAll('.star');
+  
+  stars.forEach(star => {
+    star.addEventListener('click', () => {
+      const rating = parseInt(star.getAttribute('data-rating'));
+      
+      // تفعيل النجوم حتى التقييم المختار
+      stars.forEach((s, index) => {
+        if (index < rating) {
+          s.classList.add('active');
+        } else {
+          s.classList.remove('active');
+        }
+      });
+      
+      // عرض الرسالة المناسبة للتقييم
+      showRatingMessage(rating);
+      
+      // إظهار زر العودة للصفحة الرئيسية فقط عند التقييم بـ5 نجوم
+      if (rating === 5) {
+        mainMenuBtn.style.display = 'inline-block';
+      }
+    });
+  });
+}
+
+// عرض الرسالة بناءً على التقييم
+function showRatingMessage(rating) {
+  switch(rating) {
+    case 1:
+      ratingMessage.innerHTML = '<div class="funny-message">مانتش لاعب لو مادتنيش 5 نجوم 😠</div>';
+      rewardMessage.style.display = 'none';
+      break;
+    case 2:
+      ratingMessage.innerHTML = '<div class="funny-message">مانتش لاعب لو مادتنيش 5 نجوم 😒</div>';
+      rewardMessage.style.display = 'none';
+      break;
+    case 3:
+      ratingMessage.innerHTML = '<div class="funny-message">مانتش لاعب لو مادتنيش 5 نجوم 😐</div>';
+      rewardMessage.style.display = 'none';
+      break;
+    case 4:
+      ratingMessage.innerHTML = '<div class="funny-message">مانتش لاعب لو مادتنيش 5 نجوم 😏</div>';
+      rewardMessage.style.display = 'none';
+      break;
+    case 5:
+      ratingMessage.innerHTML = '<div class="funny-message">انت بطبلي يسطا 😂❤</div>';
+      rewardMessage.innerHTML = 'يا عم انت ليك عندي مكافاه! لو انت في 4/1 خد رقمي انت مالك علي الواتس: 01227433322<br>يا عم ابعتلي اسكرين با الرساله دي وحعملك لعبه بنفسي با اسمك! ابسط يا عم حفضيلك 10 من وقتي!<br>خش بقا جرب اللعبه مستني اي يا سطا 😂';
+      rewardMessage.style.display = 'block';
+      break;
+  }
+}
+
+// إنشاء واجهة اختيار المستويات
+function createLevelSelection() {
+  levelsGrid.innerHTML = '';
+  
+  for (let i = 1; i <= 15; i++) {
+    const levelBtn = document.createElement('button');
+    levelBtn.className = `level-btn ${i <= maxUnlockedLevel ? 'unlocked' : 'locked'}`;
+    levelBtn.textContent = i;
+    levelBtn.disabled = i > maxUnlockedLevel;
+    
+    levelBtn.addEventListener('click', () => {
+      currentLevel = i;
+      localStorage.setItem('duetCurrentLevel', currentLevel);
+      levelElement.textContent = currentLevel;
+      levelSelection.style.display = 'none';
+      startGame();
+    });
+    
+    levelsGrid.appendChild(levelBtn);
+  }
+}
+
+// بدء اللعبة
+function startGame() {
+  gameStarted = true;
+  startBtn.style.display = 'none';
+  levelSelection.style.display = 'none';
+  
+  // تطبيق إعدادات المستوى الحالي
+  const settings = levelSettings[currentLevel - 1];
+  obstacleSpeed = settings.speed;
+  obstacleInterval = settings.interval;
+  
+  update();
+}
+
+// العودة للصفحة الرئيسية
+function goToMainMenu() {
+  gameStarted = false;
+  gameOver = false;
+  hasWon = false;
+  obstacles = [];
+  score = 0;
+  angle = 0;
+  lives = 3;
+  isReversing = false;
+  particles.length = 0;
+  
+  scoreElement.textContent = '0';
+  updateHearts();
+  
+  hideGameOverMessage();
+  hideWinMessage();
+  
+  createLevelSelection();
+  levelSelection.style.display = 'block';
+  startBtn.style.display = 'block';
+}
+
+// تحديث اللعبة
+function update() {
+  if (!gameStarted) return;
+  
+  if (gameOver) {
+    if (isReversing) {
+      updateReverseAnimation();
+    }
+    
+    ctx.fillStyle = 'rgba(20, 0, 0, 0.8)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    drawObstacles();
+    drawParticles();
+    
+    if (!isReversing) {
+      return;
+    }
+  }
+
+  // تحديث وقت الأنيميشن
+  animationTime += 0.05;
+  
+  // التحكم في الدوران
+  if (targetRotation !== 0) {
+    angle += targetRotation; 
+  }
+  
+  // فحص الفوز
+  checkWin();
+  
+  // زيادة الصعوبة تدريجياً داخل المستوى الواحد
+  const settings = levelSettings[currentLevel - 1];
+  obstacleSpeed = settings.speed + (score / 15000);
+  obstacleInterval = Math.max(settings.interval - (score / 1000), 20);
+
+  // توليد عقبة تلو الأخرى
+  obstacleTimer++;
+  if (obstacleTimer >= obstacleInterval) {
+    createObstacle();
+    obstacleTimer = 0;
+  }
+
+  // الرسم
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  
+  // رسم خلفية ديناميكية
+  drawBackground();
+
+  const balls = drawBalls();
+  drawObstacles();
+  drawParticles();
+  
+  if (!isReversing) {
+    checkCollision(balls);
+  }
+
+  // تحديث النتيجة
+  score += 1; 
+  scoreElement.textContent = Math.floor(score/100);
+
+  requestAnimationFrame(update);
+}
+
+// رسم خلفية ديناميكية
+function drawBackground() {
+  // النجوم في الخلفية
+  for (let i = 0; i < 100; i++) {
+    const x = (i * 123) % canvas.width;
+    const y = (i * 67) % canvas.height;
+    const size = Math.sin(animationTime + i) * 1 + 1;
+    
+    ctx.fillStyle = 'rgba(255, 255, 255, ' + (0.5 + Math.sin(animationTime + i) * 0.3) + ')';
+    ctx.beginPath();
+    ctx.arc(x, y, size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  
+  // تأثيرات ضوئية خلف الكرات
+  const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius + 50);
+  gradient.addColorStop(0, 'rgba(100, 100, 200, 0.1)');
+  gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+// --- دوال مساعدة ---
+
+// إنشاء مستطيل بحواف مستديرة
+function roundRect(ctx, x, y, width, height, radius) {
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + width - radius, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+  ctx.lineTo(x + width, y + height - radius);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+  ctx.lineTo(x + radius, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// توليد لون عشوائي
+function getRandomColor() {
+  const colors = [
+    '#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A', 
+    '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E9',
+    '#F8C471', '#82E0AA'
+  ];
+  return colors[Math.floor(Math.random() * colors.length)];
+}
+
+// تظليل اللون
+function darkenColor(color, percent) {
+  const num = parseInt(color.slice(1), 16);
+  const amt = Math.round(2.55 * percent);
+  const R = (num >> 16) - amt;
+  const G = (num >> 8 & 0x00FF) - amt;
+  const B = (num & 0x0000FF) - amt;
+  
+  return '#' + (
+    0x1000000 +
+    (R < 255 ? (R < 1 ? 0 : R) : 255) * 0x10000 +
+    (G < 255 ? (G < 1 ? 0 : G) : 255) * 0x100 +
+    (B < 255 ? (B < 1 ? 0 : B) : 255)
+  ).toString(16).slice(1);
+}
+
+// --- التحكم ---
+
+canvas.addEventListener('touchstart', e => {
+  if (!gameStarted) return;
+  e.preventDefault(); 
+  const touchX = e.touches[0].clientX;
+  if (touchX > centerX) {
+    targetRotation = rotationSpeed;
+  } else {
+    targetRotation = -rotationSpeed;
+  }
+});
+
+canvas.addEventListener('touchmove', e => {
+    if (!gameStarted) return;
+    e.preventDefault(); 
+    const touchX = e.touches[0].clientX;
+    if (touchX > centerX) {
+      targetRotation = rotationSpeed;
+    } else {
+      targetRotation = -rotationSpeed;
+    }
+});
+
+canvas.addEventListener('touchend', () => {
+  if (!gameStarted) return;
+  targetRotation = 0;
+});
+
+canvas.addEventListener('mousedown', e => {
+  if (!gameStarted) return;
+  if (e.clientX > centerX) {
+    targetRotation = rotationSpeed;
+  } else {
+    targetRotation = -rotationSpeed;
+  }
+});
+
+canvas.addEventListener('mouseup', () => {
+  if (!gameStarted) return;
+  targetRotation = 0;
+});
+
+// إعداد أزرار التحكم
+startBtn.addEventListener('click', () => {
+  createLevelSelection();
+  levelSelection.style.display = 'block';
+});
+
+continueBtn.addEventListener('click', () => {
+  hideWinMessage();
+  // الانتقال للمستوى التالي تلقائياً
+  if (currentLevel < 15) {
+    currentLevel++;
+    localStorage.setItem('duetCurrentLevel', currentLevel);
+    levelElement.textContent = currentLevel;
+    restartGame();
+  }
+});
+
+mainMenuBtn.addEventListener('click', goToMainMenu);
+mainMenuBtnWin.addEventListener('click', goToMainMenu);
+
+closeLevelsBtn.addEventListener('click', () => {
+  levelSelection.style.display = 'none';
+});
+
+// إعداد نظام النجوم
+setupStarRating();
+
+// تحديث القلوب عند البدء
+updateHearts();
+
+// إخفاء واجهة اختيار المستويات في البداية
+levelSelection.style.display = 'none';
+</script>
+
+</body>
+</html>

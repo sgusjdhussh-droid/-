@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rowContainer"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:gravity="start"
+    android:layoutDirection="rtl"
+    android:orientation="vertical"
+    android:paddingStart="2dp"
+    android:paddingEnd="54dp"
+    android:paddingVertical="2.5dp">
+
+    <LinearLayout
+        android:id="@+id/bubble"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_bubble_out"
+        android:elevation="1dp"
+        android:minWidth="84dp"
+        android:orientation="vertical"
+        android:paddingHorizontal="11dp"
+        android:paddingTop="7dp"
+        android:paddingBottom="6dp">
+
+        <!-- Reply Quote -->
+        <LinearLayout
+            android:id="@+id/replyBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="5dp"
+            android:background="@drawable/bg_reply_quote"
+            android:orientation="horizontal"
+            android:paddingVertical="5dp"
+            android:paddingStart="0dp"
+            android:paddingEnd="8dp"
+            android:visibility="gone">
+
+            <View
+                android:layout_width="3.5dp"
+                android:layout_height="match_parent"
+                android:background="@color/brand_primary" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="7dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvReplyAuthor"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:textColor="@color/brand_primary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvReplyText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="@color/text_on_bubble_out_meta"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Image attachment -->
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/ivPhoto"
+            android:layout_width="230dp"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp"
+            android:adjustViewBounds="true"
+            android:contentDescription="صورة"
+            android:maxHeight="290dp"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            app:shapeAppearanceOverlay="@style/Shape.Wesal.ChatImage" />
+
+        <!-- Voice note player -->
+        <LinearLayout
+            android:id="@+id/voiceBox"
+            android:layout_width="225dp"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="2dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingVertical="3dp"
+            android:visibility="gone">
+
+            <ImageButton
+                android:id="@+id/btnPlayVoice"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="@drawable/bg_voice_btn"
+                android:contentDescription="تشغيل الصوت"
+                android:padding="8dp"
+                android:src="@drawable/ic_play" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <ProgressBar
+                    android:id="@+id/pbVoice"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="6dp"
+                    android:max="100"
+                    android:progress="0"
+                    android:progressTint="@color/brand_primary" />
+
+                <TextView
+                    android:id="@+id/tvVoiceDuration"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="monospace"
+                    android:text="🎤 0:00"
+                    android:textColor="@color/text_on_bubble_out_meta"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Text body -->
+        <TextView
+            android:id="@+id/tvBody"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:autoLink="web"
+            android:lineSpacingExtra="2dp"
+            android:linksClickable="true"
+            android:textAlignment="viewStart"
+            android:textColor="@color/text_on_bubble_out"
+            android:textColorLink="@color/status_read"
+            android:textSize="15.5sp" />
+
+        <!-- Time + Status row -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:layout_marginTop="2dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="10:42 م"
+                android:textColor="@color/text_on_bubble_out_meta"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/tvStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:text="✓"
+                android:textColor="@color/text_on_bubble_out_meta"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Retry notice when failed -->
+    <TextView
+        android:id="@+id/tvRetry"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="2dp"
+        android:text="فشل الإرسال — اضغط لإعادة المحاولة ↻"
+        android:textColor="@color/status_danger"
+        android:textSize="11.5sp"
+        android:visibility="gone" />
+
+    <!-- Reaction pill -->
+    <TextView
+        android:id="@+id/tvReactions"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="-6dp"
+        android:layout_marginStart="10dp"
+        android:background="@drawable/bg_reaction_pill"
+        android:elevation="2dp"
+        android:paddingHorizontal="7dp"
+        android:paddingVertical="2dp"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp"
+        android:visibility="gone" />
+</LinearLayout>

@@ -1,0 +1,67 @@
+package com.wesal.chat
+
+import android.graphics.drawable.GradientDrawable
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
+import com.wesal.chat.databinding.ItemRoomBinding
+
+class RoomsAdapter(
+    private val onClick: (SavedRoom) -> Unit,
+    private val onLongClick: (SavedRoom) -> Unit
+) : ListAdapter<SavedRoom, RoomsAdapter.RoomVH>(Diff) {
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RoomVH {
+        val binding = ItemRoomBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        return RoomVH(binding)
+    }
+
+    override fun onBindViewHolder(holder: RoomVH, position: Int) {
+        holder.bind(getItem(position))
+    }
+
+    inner class RoomVH(private val b: ItemRoomBinding) : RecyclerView.ViewHolder(b.root) {
+        fun bind(room: SavedRoom) {
+            b.tvTitle.text = room.effectiveTitle()
+            b.tvAvatar.text = room.avatarLetter()
+            val bg = (b.tvAvatar.background.mutate() as? GradientDrawable)
+            bg?.setColor(LocalStore.avatarColorFor(room.roomHash))
+
+            b.viewOnline.visibility = if (room.partnerOnline) View.VISIBLE else View.GONE
+
+            val preview = when {
+                room.lastPreview.isNotBlank() -> room.lastPreview
+                room.partnerName.isNotBlank() -> "تم الربط — ابدأ المحادثة 👋"
+                else -> "في انتظار انضمام الطرف الآخر • ${room.displayCode}"
+            }
+            b.tvPreview.text = preview
+
+            val timeMs = if (room.lastMessageAt > 0L) room.lastMessageAt else room.createdAt
+            b.tvTime.text = TimeFormatter.formatRoomListTime(timeMs)
+
+            if (room.unreadCount > 0) {
+                b.tvUnread.visibility = View.VISIBLE
+                b.tvUnread.text = if (room.unreadCount > 99) "99+" else room.unreadCount.toString()
+            } else {
+                b.tvUnread.visibility = View.GONE
+            }
+
+            b.root.setOnClickListener { onClick(room) }
+            b.root.setOnLongClickListener {
+                onLongClick(room)
+                true
+            }
+        }
+    }
+
+    private object Diff : DiffUtil.ItemCallback<SavedRoom>() {
+        override fun areItemsTheSame(oldItem: SavedRoom, newItem: SavedRoom): Boolean =
+            oldItem.roomHash == newItem.roomHash
+
+        override fun areContentsTheSame(oldItem: SavedRoom, newItem: SavedRoom): Boolean =
+            oldItem == newItem
+    }
+}

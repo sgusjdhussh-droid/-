@@ -1,0 +1,240 @@
+package com.wesal.chat
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.exifinterface.media.ExifInterface
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+
+object MediaHelper {
+
+    data class CompressedImage(val base64: String, val mime: String, val byteSize: Int)
+
+    /** Reads an image URI, fixes EXIF rotation, downscales & compresses JPEG under MAX_IMAGE_BYTES. */
+    fun compressImageUri(context: Context, uri: Uri): CompressedImage? {
+        return try {
+            val cr = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            var maxDim = 1280
+            var sample = 1
+            while (bounds.outWidth / sample > maxDim * 2 || bounds.outHeight / sample > maxDim * 2) {
+                sample *= 2
+            }
+
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            var bmp = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                ?: return null
+
+            // Respect EXIF orientation
+            val orientation = try {
+                cr.openInputStream(uri)?.use {
+                    ExifInterface(it).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )
+                } ?: ExifInterface.ORIENTATION_NORMAL
+            } catch (_: Throwable) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+            bmp = rotateIfNeeded(bmp, orientation)
+
+            // Compress progressively until <= MAX_IMAGE_BYTES
+            val baos = ByteArrayOutputStream()
+            var resultBytes: ByteArray? = null
+            for (step in 0..3) {
+                val scaled = scaleDown(bmp, maxDim)
+                var quality = 80
+                while (quality >= 38) {
+                    baos.reset()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                    if (baos.size() <= AppConfig.MAX_IMAGE_BYTES) {
+                        resultBytes = baos.toByteArray()
+                        break
+                    }
+                    quality -= 12
+                }
+                if (scaled !== bmp) scaled.recycle()
+                if (resultBytes != null) break
+                maxDim = (maxDim * 0.72f).toInt().coerceAtLeast(480)
+            }
+            bmp.recycle()
+            val bytes = resultBytes ?: return null
+            CompressedImage(
+                base64 = CryptoManager.encodeBase64(bytes),
+                mime = "image/jpeg",
+                byteSize = bytes.size
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun scaleDown(src: Bitmap, maxDim: Int): Bitmap {
+        val w = src.width
+        val h = src.height
+        val longest = maxOf(w, h)
+        if (longest <= maxDim) return src
+        val ratio = maxDim.toFloat() / longest.toFloat()
+        return Bitmap.createScaledBitmap(
+            src,
+            (w * ratio).toInt().coerceAtLeast(1),
+            (h * ratio).toInt().coerceAtLeast(1),
+            true
+        )
+    }
+
+    private fun rotateIfNeeded(src: Bitmap, orientation: Int): Bitmap {
+        val deg = when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> return src
+        }
+        val m = Matrix().apply { postRotate(deg) }
+        val rotated = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+        if (rotated !== src) src.recycle()
+        return rotated
+    }
+
+    fun decodeBase64Bitmap(base64: String, maxSizePx: Int = 1024): Bitmap? {
+        if (base64.isEmpty()) return null
+        return try {
+            val bytes = CryptoManager.decodeBase64(base64)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > maxSizePx || bounds.outHeight / sample > maxSizePx) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun saveImageToGallery(context: Context, base64: String, fileName: String = "Wesal_${System.currentTimeMillis()}.jpg"): Boolean {
+        return try {
+            val bytes = CryptoManager.decodeBase64(base64)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Wesal")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+                resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                true
+            } else {
+                val dir = File(
+                    context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.filesDir,
+                    "Wesal"
+                ).apply { mkdirs() }
+                val out = File(dir, fileName)
+                FileOutputStream(out).use { it.write(bytes) }
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun writeTempAudio(context: Context, cacheKey: String, base64: String, mime: String): File? {
+        return try {
+            val ext = if (mime.contains("webm", true)) "webm" else if (mime.contains("ogg", true)) "ogg" else "m4a"
+            val dir = File(context.cacheDir, "voice_cache").apply { mkdirs() }
+            val f = File(dir, "v_${cacheKey.replace(Regex("[^a-zA-Z0-9_]"), "")}.$ext")
+            if (!f.exists() || f.length() == 0L) {
+                f.writeBytes(CryptoManager.decodeBase64(base64))
+            }
+            f
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    class VoiceRecorder(private val context: Context) {
+        private var recorder: MediaRecorder? = null
+        private var outFile: File? = null
+        private var startMs: Long = 0L
+
+        fun start(): Boolean {
+            cancel()
+            return try {
+                val file = File(context.cacheDir, "rec_${System.currentTimeMillis()}.m4a")
+                val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    MediaRecorder(context)
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaRecorder()
+                }
+                r.setAudioSource(MediaRecorder.AudioSource.MIC)
+                r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                r.setAudioChannels(1)
+                r.setAudioSamplingRate(16_000)
+                r.setAudioEncodingBitRate(24_000)
+                r.setMaxDuration(AppConfig.MAX_VOICE_SECONDS * 1000)
+                r.setOutputFile(file.absolutePath)
+                r.prepare()
+                r.start()
+                recorder = r
+                outFile = file
+                startMs = System.currentTimeMillis()
+                true
+            } catch (_: Throwable) {
+                cancel()
+                false
+            }
+        }
+
+        fun elapsedSeconds(): Int =
+            if (startMs == 0L) 0 else ((System.currentTimeMillis() - startMs) / 1000L).toInt()
+
+        fun stopAndRead(): Pair<ByteArray, Int>? {
+            val r = recorder ?: return null
+            val f = outFile ?: return null
+            val dur = elapsedSeconds().coerceAtLeast(1)
+            recorder = null
+            outFile = null
+            startMs = 0L
+            return try {
+                r.stop()
+                r.release()
+                val bytes = f.readBytes()
+                f.delete()
+                if (bytes.isEmpty() || bytes.size > AppConfig.MAX_AUDIO_BYTES) null else Pair(bytes, dur)
+            } catch (_: Throwable) {
+                try { r.release() } catch (_: Throwable) {}
+                f.delete()
+                null
+            }
+        }
+
+        fun cancel() {
+            try { recorder?.stop() } catch (_: Throwable) {}
+            try { recorder?.release() } catch (_: Throwable) {}
+            recorder = null
+            try { outFile?.delete() } catch (_: Throwable) {}
+            outFile = null
+            startMs = 0L
+        }
+    }
+}

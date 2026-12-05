@@ -1,0 +1,14 @@
+# Gradle / Android build artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/*.jks
+android/app/*.keystore
+*.iml
+.idea/
+.DS_Store
+
+# Downloaded / built APKs kept locally out of git history
+Wesal-*.apk
+apk/

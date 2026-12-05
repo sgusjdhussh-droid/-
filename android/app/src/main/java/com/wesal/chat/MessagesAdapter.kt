@@ -1,0 +1,398 @@
+package com.wesal.chat
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.util.LruCache
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
+import com.wesal.chat.databinding.ItemDateHeaderBinding
+import com.wesal.chat.databinding.ItemMessageInBinding
+import com.wesal.chat.databinding.ItemMessageOutBinding
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed class ChatRow {
+    data object E2eHeader : ChatRow()
+    data class DateHeader(val dayKey: String, val label: String) : ChatRow()
+    data class Msg(
+        val message: ChatMessage,
+        val isMine: Boolean,
+        val isReadByPartner: Boolean,
+        val isHighlighted: Boolean,
+        val searchQuery: String,
+        val isVoicePlaying: Boolean,
+        val voiceProgress: Int,
+        val voicePositionSec: Int
+    ) : ChatRow()
+}
+
+class MessagesAdapter(
+    private val scope: CoroutineScope,
+    private val onLongPress: (ChatMessage) -> Unit,
+    private val onImageClick: (ChatMessage) -> Unit,
+    private val onVoiceToggle: (ChatMessage) -> Unit,
+    private val onReplyClick: (Long) -> Unit,
+    private val onRetryClick: (ChatMessage) -> Unit
+) : ListAdapter<ChatRow, RecyclerView.ViewHolder>(RowDiff) {
+
+    private val bitmapCache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    override fun getItemViewType(position: Int): Int = when (val item = getItem(position)) {
+        is ChatRow.E2eHeader -> TYPE_E2E
+        is ChatRow.DateHeader -> TYPE_DATE
+        is ChatRow.Msg -> if (item.isMine) TYPE_OUT else TYPE_IN
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return when (viewType) {
+            TYPE_E2E -> SimpleVH(inflater.inflate(R.layout.item_e2e_header, parent, false))
+            TYPE_DATE -> DateVH(ItemDateHeaderBinding.inflate(inflater, parent, false))
+            TYPE_OUT -> OutVH(ItemMessageOutBinding.inflate(inflater, parent, false))
+            else -> InVH(ItemMessageInBinding.inflate(inflater, parent, false))
+        }
+    }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (val row = getItem(position)) {
+            is ChatRow.E2eHeader -> Unit
+            is ChatRow.DateHeader -> (holder as DateVH).b.tvDate.text = row.label
+            is ChatRow.Msg -> {
+                if (holder is OutVH) holder.bind(row)
+                else if (holder is InVH) holder.bind(row)
+            }
+        }
+    }
+
+    fun clearBitmapCache() {
+        bitmapCache.evictAll()
+    }
+
+    private class SimpleVH(view: View) : RecyclerView.ViewHolder(view)
+    private class DateVH(val b: ItemDateHeaderBinding) : RecyclerView.ViewHolder(b.root)
+
+    inner class OutVH(val b: ItemMessageOutBinding) : RecyclerView.ViewHolder(b.root) {
+        fun bind(row: ChatRow.Msg) {
+            val m = row.message
+            val ctx = b.root.context
+            bindCommon(
+                row = row,
+                rowContainer = b.rowContainer,
+                bubble = b.bubble,
+                replyBox = b.replyBox,
+                tvReplyAuthor = b.tvReplyAuthor,
+                tvReplyText = b.tvReplyText,
+                ivPhoto = b.ivPhoto,
+                voiceBox = b.voiceBox,
+                btnPlayVoice = b.btnPlayVoice,
+                pbVoice = b.pbVoice,
+                tvVoiceDuration = b.tvVoiceDuration,
+                tvBody = b.tvBody,
+                tvTime = b.tvTime,
+                tvReactions = b.tvReactions,
+                normalTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_out),
+                metaTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta)
+            )
+
+            // Delivery & Read receipt indicator
+            when {
+                m.isDeleted -> b.tvStatus.visibility = View.GONE
+                m.sendState == SendState.SENDING -> {
+                    b.tvStatus.visibility = View.VISIBLE
+                    b.tvStatus.text = "⏱"
+                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta))
+                }
+                m.sendState == SendState.FAILED -> {
+                    b.tvStatus.visibility = View.VISIBLE
+                    b.tvStatus.text = "!"
+                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_danger))
+                }
+                row.isReadByPartner -> {
+                    b.tvStatus.visibility = View.VISIBLE
+                    b.tvStatus.text = "✓✓"
+                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_read))
+                }
+                else -> {
+                    b.tvStatus.visibility = View.VISIBLE
+                    b.tvStatus.text = "✓"
+                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta))
+                }
+            }
+
+            if (m.sendState == SendState.FAILED) {
+                b.tvRetry.visibility = View.VISIBLE
+                b.tvRetry.setOnClickListener { onRetryClick(m) }
+            } else {
+                b.tvRetry.visibility = View.GONE
+                b.tvRetry.setOnClickListener(null)
+            }
+        }
+    }
+
+    inner class InVH(val b: ItemMessageInBinding) : RecyclerView.ViewHolder(b.root) {
+        fun bind(row: ChatRow.Msg) {
+            val ctx = b.root.context
+            bindCommon(
+                row = row,
+                rowContainer = b.rowContainer,
+                bubble = b.bubble,
+                replyBox = b.replyBox,
+                tvReplyAuthor = b.tvReplyAuthor,
+                tvReplyText = b.tvReplyText,
+                ivPhoto = b.ivPhoto,
+                voiceBox = b.voiceBox,
+                btnPlayVoice = b.btnPlayVoice,
+                pbVoice = b.pbVoice,
+                tvVoiceDuration = b.tvVoiceDuration,
+                tvBody = b.tvBody,
+                tvTime = b.tvTime,
+                tvReactions = b.tvReactions,
+                normalTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_in),
+                metaTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_in_meta)
+            )
+        }
+    }
+
+    private fun bindCommon(
+        row: ChatRow.Msg,
+        rowContainer: LinearLayout,
+        bubble: LinearLayout,
+        replyBox: LinearLayout,
+        tvReplyAuthor: TextView,
+        tvReplyText: TextView,
+        ivPhoto: ImageView,
+        voiceBox: LinearLayout,
+        btnPlayVoice: ImageButton,
+        pbVoice: ProgressBar,
+        tvVoiceDuration: TextView,
+        tvBody: TextView,
+        tvTime: TextView,
+        tvReactions: TextView,
+        normalTextColor: Int,
+        metaTextColor: Int
+    ) {
+        val m = row.message
+        val ctx = rowContainer.context
+
+        rowContainer.setBackgroundColor(
+            if (row.isHighlighted) ContextCompat.getColor(ctx, R.color.bubble_highlight)
+            else Color.TRANSPARENT
+        )
+
+        tvTime.text = TimeFormatter.formatTime(m.createdAtMs)
+
+        if (m.isDeleted) {
+            replyBox.visibility = View.GONE
+            ivPhoto.visibility = View.GONE
+            voiceBox.visibility = View.GONE
+            tvReactions.visibility = View.GONE
+            tvBody.visibility = View.VISIBLE
+            tvBody.textSize = 14f
+            tvBody.setTypeface(null, Typeface.ITALIC)
+            tvBody.setTextColor(metaTextColor)
+            tvBody.text = "🚫 تم حذف هذه الرسالة"
+            bubble.setOnLongClickListener(null)
+            return
+        }
+
+        if (m.decryptFailed) {
+            replyBox.visibility = View.GONE
+            ivPhoto.visibility = View.GONE
+            voiceBox.visibility = View.GONE
+            tvReactions.visibility = View.GONE
+            tvBody.visibility = View.VISIBLE
+            tvBody.textSize = 13.5f
+            tvBody.setTypeface(null, Typeface.ITALIC)
+            tvBody.setTextColor(metaTextColor)
+            tvBody.text = "🔒 تعذر فك تشفير هذه الرسالة"
+            bubble.setOnLongClickListener(null)
+            return
+        }
+
+        // Reply quote
+        val rep = m.reply
+        if (rep != null) {
+            replyBox.visibility = View.VISIBLE
+            tvReplyAuthor.text = rep.senderName.ifBlank { "رسالة" }
+            tvReplyText.text = rep.preview
+            replyBox.setOnClickListener {
+                if (rep.msgId > 0L) onReplyClick(rep.msgId)
+            }
+        } else {
+            replyBox.visibility = View.GONE
+            replyBox.setOnClickListener(null)
+        }
+
+        // Image
+        if (m.msgType == "image" && m.mediaBase64.isNotEmpty()) {
+            ivPhoto.visibility = View.VISIBLE
+            val key = m.clientMsgId.ifEmpty { "id_${m.id}" }
+            ivPhoto.tag = key
+            val cached = bitmapCache.get(key)
+            if (cached != null) {
+                ivPhoto.setImageBitmap(cached)
+            } else {
+                ivPhoto.setImageDrawable(null)
+                scope.launch {
+                    val bmp = withContext(Dispatchers.Default) {
+                        MediaHelper.decodeBase64Bitmap(m.mediaBase64, 720)
+                    }
+                    if (bmp != null) {
+                        bitmapCache.put(key, bmp)
+                        if (ivPhoto.tag == key) {
+                            ivPhoto.setImageBitmap(bmp)
+                        }
+                    }
+                }
+            }
+            ivPhoto.setOnClickListener { onImageClick(m) }
+            ivPhoto.setOnLongClickListener {
+                onLongPress(m)
+                true
+            }
+        } else {
+            ivPhoto.visibility = View.GONE
+            ivPhoto.setImageDrawable(null)
+            ivPhoto.setOnClickListener(null)
+        }
+
+        // Voice note
+        if (m.msgType == "voice" && m.mediaBase64.isNotEmpty()) {
+            voiceBox.visibility = View.VISIBLE
+            btnPlayVoice.setImageResource(if (row.isVoicePlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            pbVoice.progress = if (row.isVoicePlaying) row.voiceProgress else 0
+            val durText = if (row.isVoicePlaying) {
+                "🎤 ${TimeFormatter.formatDuration(row.voicePositionSec)} / ${TimeFormatter.formatDuration(m.durationSec)}"
+            } else {
+                "🎤 ${TimeFormatter.formatDuration(m.durationSec)}"
+            }
+            tvVoiceDuration.text = durText
+            btnPlayVoice.setOnClickListener { onVoiceToggle(m) }
+        } else {
+            voiceBox.visibility = View.GONE
+            btnPlayVoice.setOnClickListener(null)
+        }
+
+        // Text body
+        if (m.text.isNotEmpty()) {
+            tvBody.visibility = View.VISIBLE
+            tvBody.setTypeface(null, Typeface.NORMAL)
+            tvBody.setTextColor(normalTextColor)
+            tvBody.textSize = if (m.msgType == "text" && m.reply == null && isShortEmojiOnly(m.text)) 32f else 15.5f
+            if (row.searchQuery.isNotBlank()) {
+                tvBody.text = highlightQuery(m.text, row.searchQuery)
+            } else {
+                tvBody.text = m.text
+            }
+        } else {
+            tvBody.visibility = View.GONE
+        }
+
+        // Reactions pill
+        if (m.reactions.isNotEmpty()) {
+            val counts = linkedMapOf<String, Int>()
+            m.reactions.values.filter { it.isNotBlank() }.forEach { emoji ->
+                counts[emoji] = (counts[emoji] ?: 0) + 1
+            }
+            if (counts.isNotEmpty()) {
+                tvReactions.visibility = View.VISIBLE
+                val label = counts.entries.joinToString(" ") { (e, c) ->
+                    if (c > 1) "$e $c" else e
+                }
+                tvReactions.text = label
+                tvReactions.setOnClickListener { onLongPress(m) }
+            } else {
+                tvReactions.visibility = View.GONE
+            }
+        } else {
+            tvReactions.visibility = View.GONE
+        }
+
+        bubble.setOnLongClickListener {
+            onLongPress(m)
+            true
+        }
+        tvBody.setOnLongClickListener {
+            onLongPress(m)
+            true
+        }
+    }
+
+    private fun highlightQuery(text: String, query: String): CharSequence {
+        val lowerText = text.lowercase()
+        val lowerQ = query.lowercase()
+        val idx = lowerText.indexOf(lowerQ)
+        if (idx < 0) return text
+        val sp = SpannableString(text)
+        var start = idx
+        while (start >= 0) {
+            sp.setSpan(
+                BackgroundColorSpan(0x99FACC15.toInt()),
+                start,
+                start + lowerQ.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            start = lowerText.indexOf(lowerQ, start + lowerQ.length)
+        }
+        return sp
+    }
+
+    private fun isShortEmojiOnly(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.length > 10) return false
+        var cpCount = 0
+        var i = 0
+        while (i < trimmed.length) {
+            val cp = trimmed.codePointAt(i)
+            i += Character.charCount(cp)
+            if (Character.isWhitespace(cp) || cp == 0xFE0F || cp == 0x200D) continue
+            if (Character.isLetterOrDigit(cp) || cp < 0x2000) return false
+            cpCount++
+            if (cpCount > 3) return false
+        }
+        return cpCount in 1..3
+    }
+
+    private object RowDiff : DiffUtil.ItemCallback<ChatRow>() {
+        override fun areItemsTheSame(oldItem: ChatRow, newItem: ChatRow): Boolean = when {
+            oldItem is ChatRow.E2eHeader && newItem is ChatRow.E2eHeader -> true
+            oldItem is ChatRow.DateHeader && newItem is ChatRow.DateHeader -> oldItem.dayKey == newItem.dayKey
+            oldItem is ChatRow.Msg && newItem is ChatRow.Msg -> {
+                if (oldItem.message.id > 0L && newItem.message.id > 0L) {
+                    oldItem.message.id == newItem.message.id
+                } else {
+                    oldItem.message.clientMsgId == newItem.message.clientMsgId
+                }
+            }
+            else -> false
+        }
+
+        override fun areContentsTheSame(oldItem: ChatRow, newItem: ChatRow): Boolean =
+            oldItem == newItem
+    }
+
+    companion object {
+        private const val TYPE_E2E = 0
+        private const val TYPE_DATE = 1
+        private const val TYPE_OUT = 2
+        private const val TYPE_IN = 3
+    }
+}

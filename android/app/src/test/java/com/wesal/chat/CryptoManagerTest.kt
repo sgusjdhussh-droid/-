@@ -1,0 +1,112 @@
+package com.wesal.chat
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.charset.StandardCharsets
+
+class CryptoManagerTest {
+
+    @Test
+    fun pairingCodeFormatIsValid() {
+        val c1 = CryptoManager.generatePairingCode()
+        val c2 = CryptoManager.generatePairingCode()
+        assertTrue("Expected WS-XXXX-XXXX-XXXX, got $c1", c1.matches(Regex("^WS-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$")))
+        assertNotEquals(c1, c2)
+    }
+
+    @Test
+    fun extractCodeFromArabicInviteWorks() {
+        val invite = CryptoManager.buildInviteMessage("WS-4K9M-X7P2-R3Q8")
+        assertEquals("WS-4K9M-X7P2-R3Q8", CryptoManager.extractCodeFromText(invite))
+        assertEquals("WS-4K9M-X7P2-R3Q8", CryptoManager.extractCodeFromText("  ws 4k9m x7p2 r3q8  "))
+        assertEquals("cairo2026", CryptoManager.extractCodeFromText("انضم\nالكود: cairo2026\nشكراً"))
+    }
+
+    @Test
+    fun normalizeSecretHandlesArabicDigitsAndCase() {
+        assertEquals(
+            CryptoManager.normalizeSecret("WS-4K9M-X7P2-R3Q8"),
+            CryptoManager.normalizeSecret("ws-4k9m-x7p2-r3q8")
+        )
+        assertEquals(
+            "cairo2026#4829",
+            CryptoManager.normalizeSecret("Cairo٢٠٢٦", "٤٨٢٩")
+        )
+    }
+
+    @Test
+    fun pbkdf2HmacSha256MatchesRfcVector() {
+        // Known PBKDF2-HMAC-SHA256 test vector: password="password", salt="salt", c=1, dkLen=32
+        val dk = CryptoManager.pbkdf2HmacSha256(
+            "password".toByteArray(StandardCharsets.UTF_8),
+            "salt".toByteArray(StandardCharsets.UTF_8),
+            1,
+            32
+        )
+        assertEquals(
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b",
+            CryptoManager.bytesToHex(dk)
+        )
+
+        // Known vector c=2
+        val dk2 = CryptoManager.pbkdf2HmacSha256(
+            "password".toByteArray(StandardCharsets.UTF_8),
+            "salt".toByteArray(StandardCharsets.UTF_8),
+            2,
+            32
+        )
+        assertEquals(
+            "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43",
+            CryptoManager.bytesToHex(dk2)
+        )
+    }
+
+    @Test
+    fun base64RoundTripAllLengths() {
+        for (len in 0..100) {
+            val raw = ByteArray(len) { (it * 37 + 13).toByte() }
+            val enc = CryptoManager.encodeBase64(raw)
+            val dec = CryptoManager.decodeBase64(enc)
+            assertArrayEquals("Mismatch at length $len", raw, dec)
+        }
+    }
+
+    @Test
+    fun aesGcmRoundTripArabicEmojiAndTamperCheck() {
+        val secret = CryptoManager.normalizeSecret("WS-4K9M-X7P2-R3Q8")
+        val hash = CryptoManager.deriveRoomHash(secret)
+        assertEquals(64, hash.length)
+        val key = CryptoManager.deriveAesKey(secret, hash)
+
+        val message = "أهلاً يا صاحبي 👋 إزيك عامل إيه؟ Test 123 ❤️🔒"
+        val enc1 = CryptoManager.encryptString(message, key)
+        val enc2 = CryptoManager.encryptString(message, key)
+        assertNotEquals("Random IV must produce unique ciphertexts", enc1, enc2)
+        assertEquals(message, CryptoManager.decryptString(enc1, key))
+        assertEquals(message, CryptoManager.decryptString(enc2, key))
+
+        // Wrong key must return null
+        val wrongKey = CryptoManager.deriveAesKey(CryptoManager.normalizeSecret("WS-AAAA-BBBB-CCCC"))
+        assertNull(CryptoManager.decryptString(enc1, wrongKey))
+
+        // Tampered ciphertext must return null
+        val parts = enc1.split(":")
+        val ctBytes = CryptoManager.decodeBase64(parts[1])
+        ctBytes[0] = (ctBytes[0].toInt() xor 0xFF).toByte()
+        val tampered = "${parts[0]}:${CryptoManager.encodeBase64(ctBytes)}"
+        assertNull(CryptoManager.decryptString(tampered, key))
+    }
+
+    @Test
+    fun crossPlatformKeyDerivationDeterministic() {
+        val secret = CryptoManager.normalizeSecret("WS-TEST-2026-CHAT")
+        val hash = CryptoManager.deriveRoomHash(secret)
+        val keyHex = CryptoManager.bytesToHex(CryptoManager.deriveAesKey(secret, hash).encoded)
+        assertEquals("c118e1b025450cd141130e7d2158d8f692b265505569b4cb6a2110990410abc9", hash)
+        assertEquals("9c5e8a3af510ad8baa51a3318e26f56914f77ef1c7d02fbb3956ea7340f3d982", keyHex)
+    }
+}

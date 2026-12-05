@@ -1,0 +1,21 @@
+package com.wesal.chat
+
+object AppConfig {
+    // Public Supabase project endpoint (eu-west-1).
+    // All tables have RLS enabled with zero direct client table access;
+    // every operation goes through SECURITY DEFINER RPCs and all message
+    // contents are encrypted client-side with AES-256-GCM.
+    const val SUPABASE_URL = "https://rwxfdtlsllzdgxrujcsb.supabase.co"
+    const val SUPABASE_ANON_KEY =
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ3eGZkdGxzbGx6ZGd4cnVqY3NiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5MjEyOTgsImV4cCI6MjEwNzQ5NzI5OH0.WHKZXHsKpA9EuizJFTivOHOQKgxETKzotkrmGceMN80"
+
+    const val PBKDF2_ITERATIONS = 10_000
+    const val MAX_VOICE_SECONDS = 45
+    const val MAX_IMAGE_BYTES = 260_000
+    const val MAX_AUDIO_BYTES = 280_000
+    const val ACTIVE_SYNC_MS = 1_300L
+    const val IDLE_SYNC_MS = 2_600L
+    const val HOME_SYNC_MS = 6_000L
+    const val BG_SERVICE_SCREEN_ON_MS = 5_000L
+    const val BG_SERVICE_SCREEN_OFF_MS = 15_000L
+}

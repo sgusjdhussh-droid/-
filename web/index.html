@@ -777,7 +777,7 @@
   }
   async function deriveEcdhSecret(myPrivPkcs8B64, peerPubSpkiB64, roomHash) {
     const privKey = await crypto.subtle.importKey("pkcs8", b64ToBytes(myPrivPkcs8B64), { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
-    const peerPub = await crypto.subtle.importKey("spki", b64ToBytes(peerPubSpkiB64), { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+    const peerPub = await crypto.subtle.importKey("spki", b64ToBytes(peerPubSpkiB64), { name: "ECDH", namedCurve: "P-256" }, false, []);
     const bits = await crypto.subtle.deriveBits({ name: "ECDH", public: peerPub }, privKey, 256);
     const sharedHex = bytesToHex(bits);
     const aesRaw = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(`wesal:v2:ecdh:${sharedHex}:${roomHash}`)));

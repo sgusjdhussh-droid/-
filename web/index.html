@@ -117,6 +117,58 @@
   }
   .icon-btn:hover { background: var(--elevated); }
 
+  @keyframes wesalPulse {
+    0%, 100% { transform: scale(0.93); opacity: 0.7; }
+    50% { transform: scale(1.16); opacity: 0.16; }
+  }
+  .radar-card {
+    background: var(--surface);
+    border: 1px solid var(--divider);
+    border-radius: 18px;
+    padding: 20px 16px;
+    text-align: center;
+    margin: 6px 4px 12px;
+  }
+  .radar-card.knock-in {
+    background: var(--banner);
+    border: 2px solid var(--brand);
+  }
+  .radar-wrap {
+    position: relative;
+    width: 102px; height: 102px;
+    margin: 0 auto 12px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .radar-ring {
+    position: absolute; inset: 0; border-radius: 50%;
+    background: var(--brand-soft);
+    border: 2px solid var(--brand);
+    animation: wesalPulse 1.9s ease-in-out infinite;
+  }
+  .radar-ring.inner {
+    inset: 16px;
+    animation-delay: .35s;
+  }
+  .radar-core {
+    position: relative; z-index: 2;
+    width: 54px; height: 54px; border-radius: 50%;
+    background: var(--brand); color: var(--brand-on);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 24px;
+  }
+  .nearby-row {
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--pill); border-radius: 12px;
+    padding: 8px 10px; margin-top: 8px; gap: 8px;
+  }
+  .pin-big {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 28px; font-weight: 800; letter-spacing: .28em;
+    direction: ltr; text-align: center;
+    background: var(--banner); border: 1.5px dashed var(--brand);
+    border-radius: 14px; padding: 12px; margin: 10px 0;
+  }
+
   .actions-strip {
     display: flex; gap: 10px; padding: 12px 14px 8px;
   }
@@ -460,18 +512,18 @@
     </div>
 
     <div class="actions-strip">
-      <button class="btn btn-primary" id="btnNewRoom">+ محادثة جديدة</button>
-      <button class="btn btn-outline" id="btnJoinRoom">دخول بكود</button>
+      <button class="btn btn-primary" id="btnAutoPair">⚡ ربط تلقائي</button>
+      <button class="btn btn-outline" id="btnShortPin">4 أرقام</button>
     </div>
 
     <div class="apk-strip">
-      <span>📱 نسخه الأندرويد الرسمية</span>
-      <a href="https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.0.0/Wesal-v1.0.0.apk" target="_blank" rel="noopener">تحميل APK</a>
+      <span>📱 أندرويد v1.1.0 (ربط تلقائي)</span>
+      <a href="https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.1.0/Wesal-v1.1.0.apk" target="_blank" rel="noopener">تحميل APK</a>
     </div>
 
     <div class="greeting-bar">
       <span id="greetingText">أهلاً بك</span>
-      <span id="cryptoBadge">AES-256-GCM</span>
+      <span id="cryptoBadge">ECDH + AES-256</span>
     </div>
 
     <div class="rooms-list" id="roomsList"></div>
@@ -489,9 +541,9 @@
           <circle cx="59" cy="56" r="3.6" fill="#008069"/>
         </svg>
       </div>
-      <h2>وصال — محادثات بين طرفين</h2>
+      <h2>وصال — ربط تلقائي بدون أكواد ⚡</h2>
       <p style="max-width:360px;line-height:1.6;">
-        اختر محادثة أو أنشئ كوداً جديداً وتحدث مباشرة مع تطبيق الأندرويد APK أو أي متصفح آخر بنفس الكود والتشفير.
+        افتح تطبيق الأندرويد APK على الجهاز التاني (أو متصفح تاني) وهيتوصلوا ببعض تلقائياً خلال ثانية بتشفير كامل طرف لطرف 🔒
       </p>
     </div>
 
@@ -683,17 +735,55 @@
   }
   async function deriveKey(secret, roomHash) {
     if (keyCache.has(roomHash)) return keyCache.get(roomHash);
-    const baseKey = await crypto.subtle.importKey("raw", enc.encode(secret), "PBKDF2", false, ["deriveKey"]);
-    const aesKey = await crypto.subtle.deriveKey(
-      { name: "PBKDF2", salt: enc.encode("wesal:v1:salt:" + roomHash), iterations: PBKDF2_ITERS, hash: "SHA-256" },
-      baseKey,
-      { name: "AES-GCM", length: 256 },
-      false,
-      ["encrypt", "decrypt"]
-    );
+    let aesKey;
+    if (secret && secret.startsWith("ecdh:")) {
+      const raw = b64ToBytes(secret.slice(5));
+      aesKey = await crypto.subtle.importKey("raw", raw, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    } else {
+      const baseKey = await crypto.subtle.importKey("raw", enc.encode(secret), "PBKDF2", false, ["deriveKey"]);
+      aesKey = await crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt: enc.encode("wesal:v1:salt:" + roomHash), iterations: PBKDF2_ITERS, hash: "SHA-256" },
+        baseKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+      );
+    }
     keyCache.set(roomHash, aesKey);
     return aesKey;
   }
+  function genRandomRoomHash() {
+    const b = crypto.getRandomValues(new Uint8Array(32));
+    return bytesToHex(b);
+  }
+  function genShortPin() {
+    const a = new Uint32Array(1);
+    crypto.getRandomValues(a);
+    return String(1000 + (a[0] % 9000));
+  }
+  async function getOrCreatePendingEcdh() {
+    let priv = localStorage.getItem("wesal_ecdh_priv");
+    let pub = localStorage.getItem("wesal_ecdh_pub");
+    if (priv && pub) return { priv, pub };
+    return await rotatePendingEcdh();
+  }
+  async function rotatePendingEcdh() {
+    const kp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const priv = bytesToB64(new Uint8Array(await crypto.subtle.exportKey("pkcs8", kp.privateKey)));
+    const pub = bytesToB64(new Uint8Array(await crypto.subtle.exportKey("spki", kp.publicKey)));
+    localStorage.setItem("wesal_ecdh_priv", priv);
+    localStorage.setItem("wesal_ecdh_pub", pub);
+    return { priv, pub };
+  }
+  async function deriveEcdhSecret(myPrivPkcs8B64, peerPubSpkiB64, roomHash) {
+    const privKey = await crypto.subtle.importKey("pkcs8", b64ToBytes(myPrivPkcs8B64), { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+    const peerPub = await crypto.subtle.importKey("spki", b64ToBytes(peerPubSpkiB64), { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "ECDH", public: peerPub }, privKey, 256);
+    const sharedHex = bytesToHex(bits);
+    const aesRaw = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(`wesal:v2:ecdh:${sharedHex}:${roomHash}`)));
+    return "ecdh:" + bytesToB64(aesRaw);
+  }
+  const isAutoPairedRoom = r => !!(r && r.normalizedSecret && r.normalizedSecret.startsWith("ecdh:"));
   async function encryptStr(plain, key) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(plain));
@@ -717,6 +807,11 @@
     room_full: "المحادثة مكتملة (طرفان فقط بالفعل) ولا يمكن دخول جهاز ثالث 🔒",
     not_member: "أنت غير منضم لهذه المحادثة",
     payload_too_large: "حجم الملف كبير جداً — جرّب صورة أصغر أو تسجيل أقصر",
+    invalid_pin: "اكتب 4 أرقام صحيحة",
+    pin_not_found: "الرقم غير صحيح أو الشخص التاني قفل شاشة الربط",
+    pin_in_use: "الرقم مستخدم حالياً — جرّب رقم تاني",
+    pair_unavailable: "الجهاز لم يعد متاحاً للربط",
+    pair_not_found: "انتهى طلب الربط — اطلب المحاولة مرة أخرى",
     network: "تأكد من الاتصال بالإنترنت وحاول مرة أخرى"
   };
   async function rpc(fn, body) {
@@ -753,6 +848,13 @@
   let typingTimer = null;
   let syncTimer = null;
   let homeTimer = null;
+  let pairTimer = null;
+  let pairActive = false;
+  let pairAutoKnock = true;
+  let pairHostPin = null;
+  let pairState = { mode: "waiting", nearby_hosts: [] };
+  let pairApproving = false;
+  let lastChimedPairId = null;
   let mediaRecorder = null;
   let recChunks = [];
   let recStartMs = 0;
@@ -841,16 +943,17 @@
   function showWelcome(cb) {
     openModal(`
       <h3>أهلاً بك في وصال 👋</h3>
-      <p class="sub">اكتب اسمك عشان يظهر للشخص اللي بتكلمه (بدون رقم تليفون ولا حساب).</p>
+      <p class="sub">اكتب اسمك بس وافتح التطبيق على الجهاز التاني — هيتوصلوا تلقائياً من غير أكواد ولا لصق ⚡</p>
       <div class="field">
         <label>اسمك</label>
         <input id="wName" maxlength="32" placeholder="مثلاً: أحمد" value="${escHtml(LS.name())}" />
       </div>
       <div class="err-msg" id="wErr"></div>
-      <button class="btn btn-primary" style="width:100%;" id="wSave">ابدأ الآن</button>
+      <button class="btn btn-primary" style="width:100%;" id="wSave">دخول واتصال تلقائي ⚡</button>
     `, Boolean(LS.name()));
     const inp = $("wName");
     setTimeout(() => inp.focus(), 60);
+    inp.onkeydown = e => { if (e.key === "Enter") $("wSave").click(); };
     $("wSave").onclick = () => {
       const v = inp.value.trim();
       if (v.length < 2) { $("wErr").textContent = "اكتب اسم من حرفين على الأقل"; $("wErr").style.display = "block"; return; }
@@ -862,25 +965,254 @@
 
   $("btnSettings").onclick = () => showWelcome();
 
-  // --- Render Rooms ---
+  // --- Render Rooms & Live Zero-Code Auto-Pairing Radar ---
+  function renderPairCardHtml() {
+    const rooms = LS.rooms();
+    const backBtn = rooms.length ? `<button class="btn btn-soft btn-sm" id="btnCancelPair" style="width:100%;margin-bottom:10px;">← إيقاف البحث والرجوع لمحادثاتي</button>` : "";
+    const pinBanner = pairHostPin ? `
+      <div style="margin-bottom:12px;">
+        <div style="font-size:12.5px;color:var(--brand);font-weight:700;">قول للشخص التاني الرقم ده بس:</div>
+        <div class="pin-big">${escHtml(pairHostPin)}</div>
+        <button class="btn btn-soft btn-sm" id="btnExitPin">رجوع للبحث التلقائي ⚡</button>
+      </div>` : "";
+
+    if (pairState.mode === "incoming_knock") {
+      const gn = pairState.guest_name || "جهاز";
+      const letter = (gn[0] || "ض").toUpperCase();
+      return `
+        ${backBtn}
+        <div class="radar-card knock-in">
+          <div class="avatar" style="width:56px;height:56px;font-size:22px;margin:0 auto 10px;background:${colorFor(pairState.guest_device_id || gn)}">${escHtml(letter)}</div>
+          <div style="font-size:12.5px;font-weight:700;color:var(--brand);">🔔 جهاز جاهز للاتصال!</div>
+          <h3 style="margin:6px 0 4px;font-size:18px;">${escHtml(gn)} عايز يبدأ المحادثة معاك</h3>
+          <p style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:14px;">بضغطة «قبول» بتتشفّر المحادثة وتتقفل عليكم انتو الاتنين بس 🔒</p>
+          <button class="btn btn-primary" id="btnPairApprove" style="width:100%;margin-bottom:6px;" ${pairApproving ? "disabled" : ""}>${pairApproving ? "جاري التشفير والربط 🔒..." : "قبول وبدء الشات الآن ✓"}</button>
+          <button class="btn btn-soft btn-sm" id="btnPairReject" style="width:100%;color:var(--danger);" ${pairApproving ? "disabled" : ""}>رفض (مش الشخص ده)</button>
+        </div>`;
+    }
+
+    if (pairState.mode === "knocking") {
+      return `
+        ${backBtn}
+        <div class="radar-card">
+          <div class="radar-wrap"><div class="radar-ring"></div><div class="radar-ring inner"></div><div class="radar-core">🔗</div></div>
+          <h3 style="font-size:17px;margin-bottom:6px;">تم العثور على ${escHtml(pairState.host_name || "الجهاز")}!</h3>
+          <p style="font-size:13px;color:var(--muted);line-height:1.55;">في انتظار يضغط «قبول» على جهازه... هتدخلوا الشات فوراً ⚡</p>
+          <button class="btn btn-outline btn-sm" id="btnPairUnknock" style="margin-top:12px;">إلغاء الطلب</button>
+        </div>`;
+    }
+
+    if (pairState.mode === "rejected") {
+      return `
+        ${backBtn}
+        <div class="radar-card">
+          <div style="font-size:34px;margin-bottom:8px;">✋</div>
+          <h3 style="font-size:17px;margin-bottom:6px;">لم يتم قبول الطلب</h3>
+          <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">رفض ${escHtml(pairState.host_name || "الطرف الآخر")} الطلب.</p>
+          <button class="btn btn-primary btn-sm" id="btnPairRetry">إعادة البحث التلقائي ↻</button>
+        </div>`;
+    }
+
+    const nearby = (!pairHostPin && Array.isArray(pairState.nearby_hosts) && pairState.nearby_hosts.length)
+      ? `<div style="margin-top:14px;text-align:right;">
+           <div style="font-size:12px;color:var(--brand);font-weight:700;margin-bottom:4px;">أجهزة جاهزة الآن — اضغط للاتصال:</div>
+           ${pairState.nearby_hosts.map(h => `
+             <div class="nearby-row">
+               <span style="font-size:13.5px;font-weight:600;">📱 ${escHtml(h.host_name)}</span>
+               <button class="btn btn-primary btn-sm" data-knock-id="${escHtml(h.pair_id)}">اتصل ⚡</button>
+             </div>`).join("")}
+         </div>` : "";
+
+    return `
+      ${backBtn}
+      <div class="radar-card">
+        ${pinBanner}
+        <div class="radar-wrap"><div class="radar-ring"></div><div class="radar-ring inner"></div><div class="radar-core">${pairHostPin ? "🔢" : "⚡"}</div></div>
+        <h3 style="font-size:17px;margin-bottom:6px;">${pairHostPin ? "في انتظار إدخال الرقم..." : "جاهز للاتصال التلقائي..."}</h3>
+        <p style="font-size:13px;color:var(--muted);line-height:1.55;">
+          ${pairHostPin
+            ? `على الجهاز التاني اضغط «4 أرقام» واكتب <b>${escHtml(pairHostPin)}</b>.`
+            : "افتح تطبيق <b>وصال APK</b> على الجهاز التاني (أو متصفح تاني) وهيتوصلوا تلقائياً خلال ثانية بدون أي كود!"}
+        </p>
+        ${nearby}
+      </div>
+      <div style="text-align:center;font-size:12px;color:var(--brand);padding:0 10px 8px;">✨ بعد أول ربط، بتفتح المحادثة مباشرة تلقائياً كل مرة!</div>`;
+  }
+
+  function wirePairCardEvents() {
+    const c = $("btnCancelPair");
+    if (c) c.onclick = () => stopAutoPair(true);
+    const ep = $("btnExitPin");
+    if (ep) ep.onclick = async () => {
+      pairHostPin = null; pairAutoKnock = true;
+      await rpc("wesal_pair_cancel", { p_device_id: LS.deviceId() });
+      renderRooms();
+    };
+    const uk = $("btnPairUnknock");
+    if (uk) uk.onclick = async () => {
+      pairAutoKnock = false; pairState = { mode: "waiting", nearby_hosts: [] };
+      await rpc("wesal_pair_cancel", { p_device_id: LS.deviceId() });
+      renderRooms();
+    };
+    const rt = $("btnPairRetry");
+    if (rt) rt.onclick = () => {
+      pairAutoKnock = true; pairState = { mode: "waiting", nearby_hosts: [] };
+      renderRooms(); startAutoPair();
+    };
+    const ap = $("btnPairApprove");
+    if (ap) ap.onclick = () => approveWebKnock(pairState);
+    const rj = $("btnPairReject");
+    if (rj) rj.onclick = async () => {
+      const pid = pairState.pair_id;
+      pairState = { mode: "waiting", nearby_hosts: [] };
+      renderRooms();
+      await rpc("wesal_pair_reject", { p_pair_id: pid, p_host_device_id: LS.deviceId() });
+      toast("تم رفض الطلب");
+    };
+    $("roomsList").querySelectorAll("[data-knock-id]").forEach(btn => {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        const ecdh = await getOrCreatePendingEcdh();
+        const r = await rpc("wesal_pair_knock", {
+          p_pair_id: btn.dataset.knockId,
+          p_guest_device_id: LS.deviceId(),
+          p_guest_name: LS.name() || "مستخدم",
+          p_guest_pub_spki: ecdh.pub
+        });
+        if (!r.ok) { toast(r.msg); btn.disabled = false; return; }
+        pairState = { mode: "knocking", pair_id: btn.dataset.knockId, host_name: r.host_name };
+        renderRooms();
+      };
+    });
+  }
+
+  function startAutoPair(hostPin = null) {
+    if (!LS.name()) return showWelcome(() => startAutoPair(hostPin));
+    pairActive = true;
+    pairHostPin = hostPin;
+    pairAutoKnock = !hostPin;
+    pairState = { mode: "waiting", nearby_hosts: [] };
+    clearTimeout(pairTimer);
+    renderRooms();
+    runPairHeartbeat();
+  }
+
+  function stopAutoPair(cancelServer = false) {
+    pairActive = false;
+    pairHostPin = null;
+    clearTimeout(pairTimer);
+    if (cancelServer) rpc("wesal_pair_cancel", { p_device_id: LS.deviceId() }).catch(() => {});
+    renderRooms();
+  }
+
+  async function runPairHeartbeat() {
+    if (!pairActive || !LS.name()) return;
+    if (pairApproving) { pairTimer = setTimeout(runPairHeartbeat, 450); return; }
+    try {
+      const ecdh = await getOrCreatePendingEcdh();
+      const res = await rpc("wesal_pair_auto_heartbeat", {
+        p_device_id: LS.deviceId(),
+        p_name: LS.name(),
+        p_pub_spki: ecdh.pub,
+        p_auto_knock: pairAutoKnock,
+        p_pin_code: pairHostPin
+      });
+      if (!pairActive) return;
+      if (res.ok) {
+        if (res.mode === "approved_guest" && res.room_hash && res.host_pub_spki) {
+          const secret = await deriveEcdhSecret(ecdh.priv, res.host_pub_spki, res.room_hash);
+          LS.upsertRoom({
+            roomHash: res.room_hash,
+            displayCode: "ربط تلقائي 🔒",
+            pin: "",
+            normalizedSecret: secret,
+            partnerName: res.host_name || "الطرف الآخر",
+            partnerOnline: true,
+            lastReadId: 0,
+            unreadCount: 0,
+            createdAt: Date.now()
+          });
+          await rotatePendingEcdh();
+          await rpc("wesal_pair_consume", { p_pair_id: res.pair_id, p_guest_device_id: LS.deviceId() });
+          pairActive = false; pairHostPin = null;
+          chime();
+          toast(`تم الاتصال بـ ${res.host_name || "الجهاز"} 🔒`);
+          renderRooms();
+          openRoom(res.room_hash);
+          return;
+        }
+        if (res.mode === "incoming_knock" && res.pair_id !== lastChimedPairId) {
+          lastChimedPairId = res.pair_id;
+          chime();
+        }
+        if (res.mode === "rejected") pairAutoKnock = false;
+        const prevSig = JSON.stringify(pairState);
+        pairState = res;
+        if (JSON.stringify(pairState) !== prevSig) renderRooms();
+      } else if (res.error === "pin_in_use") {
+        pairHostPin = genShortPin();
+        renderRooms();
+      }
+    } catch {}
+    if (pairActive) pairTimer = setTimeout(runPairHeartbeat, 1500);
+  }
+
+  async function approveWebKnock(knock) {
+    if (pairApproving || !knock?.pair_id) return;
+    pairApproving = true;
+    renderRooms();
+    try {
+      const ecdh = await getOrCreatePendingEcdh();
+      const rh = genRandomRoomHash();
+      const secret = await deriveEcdhSecret(ecdh.priv, knock.guest_pub_spki, rh);
+      const key = await deriveKey(secret, rh);
+      const hEnc = await encryptStr(LS.name() || "مستخدم", key);
+      const gEnc = await encryptStr(knock.guest_name || "الطرف الآخر", key);
+      const res = await rpc("wesal_pair_approve", {
+        p_pair_id: knock.pair_id,
+        p_host_device_id: LS.deviceId(),
+        p_room_hash: rh,
+        p_host_name_enc: hEnc,
+        p_guest_name_enc: gEnc
+      });
+      if (!res.ok) {
+        pairApproving = false; toast(res.msg); renderRooms(); return;
+      }
+      LS.upsertRoom({
+        roomHash: rh,
+        displayCode: "ربط تلقائي 🔒",
+        pin: "",
+        normalizedSecret: secret,
+        partnerName: knock.guest_name || "الطرف الآخر",
+        partnerOnline: true,
+        lastReadId: 0,
+        unreadCount: 0,
+        createdAt: Date.now()
+      });
+      await rotatePendingEcdh();
+      pairApproving = false; pairActive = false; pairHostPin = null;
+      toast(`تم الربط مع ${knock.guest_name || "الجهاز"} 🔒`);
+      renderRooms();
+      openRoom(rh);
+    } catch (e) {
+      pairApproving = false; toast("حدث خطأ بالتشفير"); renderRooms();
+    }
+  }
+
   function renderRooms() {
     const rooms = LS.rooms();
     const el = $("roomsList");
+    const pairHtml = (pairActive || (!rooms.length && LS.name())) ? renderPairCardHtml() : "";
     if (!rooms.length) {
-      el.innerHTML = `
+      el.innerHTML = pairHtml || `
         <div class="empty-home">
-          <h3>ابدأ أول محادثة خاصة</h3>
-          <p>ابعت رسايل وصور ورسايل صوتية أونلاين مجاناً بين جهازين فقط — متوافق 100% مع تطبيق الأندرويد APK.</p>
-          <div class="guide-card">
-            <b>إزاي تبدأ في 10 ثواني؟</b>
-            1️⃣ اضغط «محادثة جديدة» وخد الكود.<br/>
-            2️⃣ ابعت الكود للشخص التاني.<br/>
-            3️⃣ يفتح تطبيق وصال ويدوس «دخول بكود» — وتتقفل عليكم انتو الاتنين 🔒
-          </div>
+          <h3>⚡ دخول وربط تلقائي بدون أكواد</h3>
+          <p>اكتب اسمك بس وافتح التطبيق على الجهاز التاني — هيتوصلوا تلقائياً خلال ثانية!</p>
         </div>`;
+      if (pairHtml) wirePairCardEvents();
       return;
     }
-    el.innerHTML = rooms.map(r => {
+    el.innerHTML = pairHtml + rooms.map(r => {
       const title = roomTitle(r);
       const letter = (title[0] || "و").toUpperCase();
       const prev = r.lastPreview || (r.partnerName ? "تم الربط — ابدأ المحادثة 👋" : `في انتظار الطرف الآخر • ${r.displayCode}`);
@@ -904,63 +1236,63 @@
           </div>
         </div>`;
     }).join("");
+    if (pairHtml) wirePairCardEvents();
     el.querySelectorAll(".room-card").forEach(card => {
       card.onclick = () => openRoom(card.dataset.hash);
     });
   }
 
-  // --- Create Room ---
-  $("btnNewRoom").onclick = () => {
-    if (!LS.name()) return showWelcome(() => $("btnNewRoom").click());
-    let autoCode = generateCode();
-    let mode = "auto";
+  // --- Auto-pair & Short 4-digit PIN buttons ---
+  $("btnAutoPair").onclick = () => startAutoPair(null);
+
+  $("btnShortPin").onclick = () => {
+    if (!LS.name()) return showWelcome(() => $("btnShortPin").click());
+    const newPin = genShortPin();
     openModal(`
-      <h3>إنشاء محادثة ثنائية جديدة</h3>
-      <p class="sub">الغرفة مقفولة على جهازين فقط وكل الرسايل مشفّرة بالكود.</p>
+      <h3>ربط برقم قصير (4 أرقام)</h3>
+      <p class="sub">مفيد لو في أكتر من جهاز فاتح في نفس اللحظة — 4 أرقام بس وتشفير كامل 256-بت.</p>
       <div class="tabs">
-        <button class="tab active" id="tabAuto">كود تلقائي آمن</button>
-        <button class="tab" id="tabCustom">كود سهل مخصص</button>
+        <button class="tab active" id="pTabEnter">أكتب 4 أرقام</button>
+        <button class="tab" id="pTabShow">اطلعلي 4 أرقام</button>
       </div>
-      <div id="autoBox">
-        <div class="code-box" id="genCodeText">${autoCode}</div>
-        <button class="btn btn-soft btn-sm" style="width:100%;margin-bottom:10px;" id="btnRegen">تغيير الكود ↻</button>
+      <div id="pEnterBox">
+        <div class="field">
+          <label>الرقم المكوّن من 4 أرقام (مثلاً 4829)</label>
+          <input id="pPinInput" inputmode="numeric" maxlength="6" style="direction:ltr;text-align:center;font-family:monospace;font-size:24px;letter-spacing:.3em;" placeholder="4829" />
+        </div>
+        <div class="err-msg" id="pErr"></div>
+        <button class="btn btn-primary" style="width:100%;" id="pConnect">اتصال الآن ⚡</button>
       </div>
-      <div id="customBox" style="display:none;">
-        <div class="field"><label>كود الغرفة (6 حروف/أرقام على الأقل)</label><input id="cCode" maxlength="40" placeholder="مثلاً: cairo2026" /></div>
-        <div class="field"><label>رقم سري PIN (اختياري)</label><input id="cPin" maxlength="12" placeholder="مثلاً: 4829" /></div>
+      <div id="pShowBox" style="display:none;">
+        <div class="pin-big">${newPin}</div>
+        <button class="btn btn-primary" style="width:100%;" id="pHostStart">انتظار الجهاز التاني بهذا الرقم</button>
       </div>
-      <div class="field"><label>اسم المحادثة (اختياري)</label><input id="cLabel" maxlength="40" placeholder="مثلاً: محمد" /></div>
-      <div class="err-msg" id="cErr"></div>
-      <button class="btn btn-primary" style="width:100%;" id="cConfirm">إنشاء المحادثة</button>
+      <button class="btn btn-soft btn-sm" style="width:100%;margin-top:10px;" id="pLegacy">عندي كود قديم (WS-...)</button>
     `);
-    $("tabAuto").onclick = () => { mode="auto"; $("tabAuto").classList.add("active"); $("tabCustom").classList.remove("active"); $("autoBox").style.display="block"; $("customBox").style.display="none"; };
-    $("tabCustom").onclick = () => { mode="custom"; $("tabCustom").classList.add("active"); $("tabAuto").classList.remove("active"); $("autoBox").style.display="none"; $("customBox").style.display="block"; };
-    $("btnRegen").onclick = () => { autoCode = generateCode(); $("genCodeText").textContent = autoCode; };
-    $("cConfirm").onclick = async () => {
-      const displayCode = mode === "auto" ? autoCode : $("cCode").value.trim();
-      const pin = mode === "auto" ? "" : normDigits($("cPin").value.trim());
-      if (displayCode.length < 6) { $("cErr").textContent = "اكتب كود من 6 حروف أو أرقام على الأقل"; $("cErr").style.display = "block"; return; }
-      const label = $("cLabel").value.trim();
-      $("cConfirm").disabled = true; $("cErr").style.display = "none";
-      const secret = normalizeSecret(displayCode, pin);
-      const hash = await deriveRoomHash(secret);
-      const key = await deriveKey(secret, hash);
-      const nameEnc = await encryptStr(LS.name(), key);
-      const labelEnc = label ? await encryptStr(label, key) : null;
-      const res = await rpc("wesal_create_room", { p_room_hash: hash, p_device_id: LS.deviceId(), p_display_name_enc: nameEnc, p_room_label_enc: labelEnc });
-      if (!res.ok) { $("cConfirm").disabled = false; $("cErr").textContent = res.msg; $("cErr").style.display = "block"; return; }
-      const room = { roomHash: hash, displayCode, pin, normalizedSecret: secret, customLabel: label, partnerName: "", lastPreview: "", lastMessageAt: 0, lastReadId: 0, unreadCount: 0, createdAt: Date.now() };
-      LS.upsertRoom(room); renderRooms(); closeModal();
-      openRoom(hash);
-      showShareModal(room);
+    $("pTabEnter").onclick = () => { $("pTabEnter").classList.add("active"); $("pTabShow").classList.remove("active"); $("pEnterBox").style.display="block"; $("pShowBox").style.display="none"; };
+    $("pTabShow").onclick = () => { $("pTabShow").classList.add("active"); $("pTabEnter").classList.remove("active"); $("pEnterBox").style.display="none"; $("pShowBox").style.display="block"; };
+    $("pConnect").onclick = async () => {
+      const pin = normDigits($("pPinInput").value.trim());
+      if (!/^[0-9]{4,6}$/.test(pin)) { $("pErr").textContent = "اكتب 4 أرقام صحيحة"; $("pErr").style.display = "block"; return; }
+      $("pConnect").disabled = true; $("pErr").style.display = "none";
+      const ecdh = await getOrCreatePendingEcdh();
+      const res = await rpc("wesal_pair_join_pin", { p_pin_code: pin, p_guest_device_id: LS.deviceId(), p_guest_name: LS.name(), p_guest_pub_spki: ecdh.pub });
+      if (!res.ok) { $("pConnect").disabled = false; $("pErr").textContent = res.msg; $("pErr").style.display = "block"; return; }
+      closeModal();
+      pairActive = true; pairHostPin = null; pairAutoKnock = true;
+      pairState = { mode: "knocking", host_name: res.host_name };
+      clearTimeout(pairTimer);
+      renderRooms();
+      runPairHeartbeat();
     };
+    $("pHostStart").onclick = () => { closeModal(); startAutoPair(newPin); };
+    $("pLegacy").onclick = () => { closeModal(); openLegacyJoinModal(); };
   };
 
-  // --- Join Room ---
-  $("btnJoinRoom").onclick = () => {
-    if (!LS.name()) return showWelcome(() => $("btnJoinRoom").click());
+  // --- Legacy Join Room (v1.0.0 compatibility) ---
+  function openLegacyJoinModal() {
     openModal(`
-      <h3>دخول محادثة بكود</h3>
+      <h3>دخول محادثة بكود قديم</h3>
       <p class="sub">اكتب الكود أو الصق رسالة الدعوة كاملة.</p>
       <div class="field">
         <label>كود المحادثة</label>
@@ -973,7 +1305,7 @@
       <div class="err-msg" id="jErr"></div>
       <button class="btn btn-primary" style="width:100%;" id="jConfirm">دخول المحادثة</button>
     `);
-    $("jCode").addEventListener("paste", e => {
+    $("jCode").addEventListener("paste", () => {
       setTimeout(() => {
         const raw = $("jCode").value;
         $("jCode").value = extractCode(raw);
@@ -995,11 +1327,25 @@
       const pName = res.partner?.display_name_enc ? (await decryptStr(res.partner.display_name_enc, key) || "") : "";
       const label = res.room_label_enc ? (await decryptStr(res.room_label_enc, key) || "") : "";
       LS.upsertRoom({ roomHash: hash, displayCode: extracted, pin, normalizedSecret: secret, customLabel: label, partnerName: pName, partnerOnline: !!res.partner?.is_online, createdAt: Date.now(), lastReadId: 0, unreadCount: 0 });
-      renderRooms(); closeModal(); openRoom(hash);
+      stopAutoPair(true); closeModal(); openRoom(hash);
     };
-  };
+  }
 
   function showShareModal(room) {
+    if (isAutoPairedRoom(room)) {
+      openModal(`
+        <h3>🔒 محادثة مربوطة تلقائياً</h3>
+        <p class="sub" style="line-height:1.7;">
+          هذه المحادثة مربوطة ومقفولة على جهازك وجهاز <b>${escHtml(roomTitle(room))}</b> فقط.<br/>
+          • تبادل المفاتيح: <b>ECDH P-256</b> تلقائي<br/>
+          • التشفير: <b>AES-256-GCM</b> (طرف لطرف)<br/>
+          • بصمة الغرفة: <code style="direction:ltr;">${escHtml(room.roomHash.slice(0,12).toUpperCase())}</code>
+        </p>
+        <button class="btn btn-primary" style="width:100%;" id="mOk">تمام</button>
+      `);
+      $("mOk").onclick = closeModal;
+      return;
+    }
     openModal(`
       <h3>🔐 كود المحادثة السري</h3>
       <p class="sub">ابعت الكود ده للشخص التاني (على تطبيق الأندرويد APK أو الويب). بمجرد دخوله الغرفة بتتقفل عليكم انتو الاتنين!</p>
@@ -1089,7 +1435,7 @@
       st.style.color = "var(--muted)";
       $("typingStrip").style.display = "none";
     }
-    $("waitingBanner").style.display = (!partner && memberCount < 2) ? "flex" : "none";
+    $("waitingBanner").style.display = (!isAutoPairedRoom(r) && !partner && memberCount < 2) ? "flex" : "none";
     $("offlineBar").style.display = failCount >= 2 ? "block" : "none";
   }
 
@@ -1511,6 +1857,7 @@
     if (!activeHash || !confirm("مغادرة وحذف المحادثة؟")) return;
     await rpc("wesal_leave_room", { p_room_hash: activeHash, p_device_id: LS.deviceId() });
     LS.deleteRoom(activeHash); $("btnBack").click(); toast("تمت المغادرة");
+    if (!LS.rooms().length) startAutoPair(null);
   };
   $("lightboxClose").onclick = () => $("lightbox").classList.remove("show");
   $("lightbox").onclick = e => { if (e.target === $("lightbox")) $("lightbox").classList.remove("show"); };
@@ -1556,8 +1903,29 @@
   }
 
   refreshGreeting();
-  renderRooms();
-  if (!LS.name()) showWelcome();
+  const initialRooms = LS.rooms();
+  if (!LS.name()) {
+    renderRooms();
+    showWelcome(() => {
+      if (!LS.rooms().length) startAutoPair(null);
+      else openRoom(LS.rooms()[0].roomHash);
+    });
+  } else if (!initialRooms.length) {
+    startAutoPair(null);
+  } else {
+    renderRooms();
+    if (initialRooms.length === 1) openRoom(initialRooms[0].roomHash);
+  }
+  window.addEventListener("beforeunload", () => {
+    if (pairActive) {
+      fetch(`${SUPABASE_URL}/rest/v1/rpc/wesal_pair_cancel`, {
+        method: "POST",
+        keepalive: true,
+        headers: { "apikey": SUPABASE_ANON, "Authorization": `Bearer ${SUPABASE_ANON}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ p_device_id: LS.deviceId() })
+      }).catch(() => {});
+    }
+  });
   pollHome();
 })();
 </script>

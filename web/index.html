@@ -1,0 +1,1565 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#111B21" />
+<title>وصال — رسائل ثنائية خاصة ومشفّرة</title>
+<style>
+  :root[data-theme="dark"] {
+    --brand: #00A884;
+    --brand-dark: #008F70;
+    --brand-soft: #123931;
+    --brand-on: #041F19;
+    --bg: #0B141A;
+    --bg-chat: #0B141A;
+    --surface: #111B21;
+    --elevated: #18252D;
+    --input: #1F2C34;
+    --pill: #182229;
+    --banner: #102A26;
+    --divider: #222F37;
+    --bubble-out: #005C4B;
+    --bubble-in: #1F2C34;
+    --reply-bg: rgba(0,0,0,0.22);
+    --text: #E9EDEF;
+    --muted: #8696A0;
+    --out-meta: #9DC4BC;
+    --online: #25D366;
+    --read: #53BDEB;
+    --warn: #F59E0B;
+    --danger: #F87171;
+  }
+  :root[data-theme="light"] {
+    --brand: #008069;
+    --brand-dark: #006452;
+    --brand-soft: #D9F2EC;
+    --brand-on: #FFFFFF;
+    --bg: #F5F7F8;
+    --bg-chat: #EFEAE2;
+    --surface: #FFFFFF;
+    --elevated: #F0F2F5;
+    --input: #FFFFFF;
+    --pill: #E4ECE9;
+    --banner: #E6F4F1;
+    --divider: #E0E6E9;
+    --bubble-out: #D9FDD3;
+    --bubble-in: #FFFFFF;
+    --reply-bg: rgba(0,0,0,0.07);
+    --text: #111B21;
+    --muted: #667781;
+    --out-meta: #4F6D59;
+    --online: #1FA855;
+    --read: #34B7F1;
+    --warn: #D97706;
+    --danger: #DC2626;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    height: 100%;
+    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    overflow: hidden;
+  }
+
+  .app {
+    display: flex;
+    height: 100dvh;
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    background: var(--bg);
+    box-shadow: 0 0 40px rgba(0,0,0,0.28);
+  }
+
+  /* Sidebar / Home */
+  .sidebar {
+    width: 380px;
+    min-width: 310px;
+    background: var(--bg);
+    border-left: 1px solid var(--divider);
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .topbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--divider);
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 64px;
+    flex-shrink: 0;
+  }
+
+  .logo {
+    width: 40px; height: 40px; border-radius: 50%;
+    background: linear-gradient(135deg, #005F4B, #009677, #00C89E);
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .logo svg { width: 25px; height: 25px; }
+
+  .topbar-info { flex: 1; min-width: 0; }
+  .topbar-title { font-size: 19px; font-weight: 800; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-sub { font-size: 12px; color: var(--brand); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .icon-btn {
+    width: 38px; height: 38px; border-radius: 50%; border: none;
+    background: transparent; color: var(--text); cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 18px; transition: background .15s;
+    flex-shrink: 0;
+  }
+  .icon-btn:hover { background: var(--elevated); }
+
+  .actions-strip {
+    display: flex; gap: 10px; padding: 12px 14px 8px;
+  }
+
+  .btn {
+    border: none; border-radius: 13px; padding: 11px 14px;
+    font-size: 14px; font-weight: 700; cursor: pointer;
+    font-family: inherit; display: inline-flex; align-items: center;
+    justify-content: center; gap: 6px; transition: transform .08s, opacity .15s;
+    text-decoration: none;
+  }
+  .btn:active { transform: scale(0.98); }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn-primary { background: var(--brand); color: var(--brand-on); flex: 1; }
+  .btn-primary:hover { background: var(--brand-dark); }
+  .btn-outline { background: transparent; color: var(--brand); border: 1.5px solid var(--brand); flex: 1; }
+  .btn-soft { background: var(--elevated); color: var(--text); }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-sm { padding: 7px 12px; font-size: 12.5px; border-radius: 10px; }
+
+  .apk-strip {
+    margin: 2px 14px 8px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    background: var(--brand-soft);
+    border: 1px solid rgba(0, 168, 132, 0.35);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 12.5px;
+  }
+  .apk-strip a {
+    background: var(--brand); color: var(--brand-on);
+    padding: 5px 11px; border-radius: 9px; font-weight: 700;
+    text-decoration: none; white-space: nowrap; font-size: 12px;
+  }
+
+  .greeting-bar {
+    padding: 4px 16px 8px; font-size: 12.5px; color: var(--muted);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+
+  .rooms-list {
+    flex: 1; overflow-y: auto; padding: 4px 12px 20px;
+  }
+
+  .room-card {
+    background: var(--surface);
+    border: 1px solid var(--divider);
+    border-radius: 16px;
+    padding: 12px 13px;
+    margin-bottom: 8px;
+    display: flex; align-items: center; gap: 12px;
+    cursor: pointer; transition: border-color .15s, background .15s;
+  }
+  .room-card:hover { background: var(--elevated); }
+  .room-card.active { border-color: var(--brand); background: var(--elevated); }
+
+  .avatar-wrap { position: relative; width: 46px; height: 46px; flex-shrink: 0; }
+  .avatar {
+    width: 100%; height: 100%; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 800; font-size: 18px;
+  }
+  .online-dot {
+    position: absolute; bottom: 0; left: 0;
+    width: 13px; height: 13px; border-radius: 50%;
+    background: var(--online); border: 2px solid var(--surface);
+  }
+
+  .room-body { flex: 1; min-width: 0; }
+  .room-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .room-name { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .room-time { font-size: 11px; color: var(--muted); flex-shrink: 0; }
+  .room-preview { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
+  .badge {
+    background: var(--brand); color: var(--brand-on);
+    font-size: 11px; font-weight: 800; min-width: 20px; height: 20px;
+    border-radius: 10px; padding: 0 6px;
+    display: inline-flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .empty-home {
+    padding: 26px 18px; text-align: center; color: var(--muted);
+  }
+  .empty-home h3 { color: var(--text); font-size: 18px; margin: 12px 0 6px; }
+  .empty-home p { font-size: 13.5px; line-height: 1.6; }
+  .guide-card {
+    background: var(--surface); border: 1px solid var(--divider);
+    border-radius: 16px; padding: 15px; text-align: right;
+    margin-top: 16px; font-size: 13px; line-height: 1.9; color: var(--text);
+  }
+  .guide-card b { color: var(--brand); display: block; margin-bottom: 4px; }
+
+  /* Chat pane */
+  .chat-pane {
+    flex: 1; display: flex; flex-direction: column;
+    background: var(--bg-chat); height: 100%; min-width: 0;
+    position: relative;
+  }
+  .chat-placeholder {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 30px;
+    text-align: center; color: var(--muted); gap: 10px;
+  }
+  .chat-placeholder h2 { color: var(--text); font-size: 22px; }
+
+  .chat-active { display: none; flex-direction: column; height: 100%; }
+  .chat-active.show { display: flex; }
+
+  .back-btn { display: none; }
+
+  .waiting-banner {
+    background: var(--banner); border-bottom: 1px solid var(--divider);
+    padding: 9px 14px; display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap;
+  }
+  .waiting-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; direction: ltr; font-size: 13px; font-weight: 700; }
+
+  .search-bar {
+    background: var(--elevated); border-bottom: 1px solid var(--divider);
+    padding: 7px 14px; display: none; align-items: center; gap: 8px;
+  }
+  .search-bar.show { display: flex; }
+  .search-bar input {
+    flex: 1; background: transparent; border: none; outline: none;
+    color: var(--text); font-size: 14px; font-family: inherit;
+  }
+
+  .offline-bar {
+    background: var(--warn); color: #111B21; text-align: center;
+    font-size: 12px; font-weight: 700; padding: 4px; display: none;
+  }
+
+  .messages {
+    flex: 1; overflow-y: auto; padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+
+  .e2e-pill, .date-pill {
+    align-self: center; font-size: 11.5px; color: var(--muted);
+    background: var(--pill); padding: 5px 13px; border-radius: 11px;
+    margin: 7px 0; text-align: center; max-width: 90%;
+  }
+  .e2e-pill { background: var(--banner); padding: 7px 14px; }
+
+  .msg-row {
+    display: flex; flex-direction: column; max-width: 80%;
+    position: relative; padding: 2px 0;
+  }
+  .msg-row.out { align-self: flex-start; align-items: flex-start; }
+  .msg-row.in  { align-self: flex-end; align-items: flex-end; }
+  .msg-row.highlight .bubble { outline: 2.5px solid var(--brand); }
+
+  .bubble {
+    background: var(--bubble-in); color: var(--text);
+    padding: 8px 11px 6px; border-radius: 15px;
+    border-top-left-radius: 4px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.14);
+    min-width: 82px; word-break: break-word; position: relative;
+  }
+  .msg-row.out .bubble {
+    background: var(--bubble-out);
+    border-top-left-radius: 15px; border-top-right-radius: 4px;
+  }
+  .bubble.deleted { font-style: italic; color: var(--muted); font-size: 13.5px; }
+
+  .reply-quote {
+    background: var(--reply-bg);
+    border-right: 3.5px solid var(--brand);
+    border-radius: 7px; padding: 4px 8px; margin-bottom: 5px;
+    font-size: 12px; cursor: pointer;
+  }
+  .reply-quote b { color: var(--brand); display: block; font-size: 11.5px; }
+  .reply-quote span { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+
+  .msg-img {
+    max-width: 250px; max-height: 290px; border-radius: 10px;
+    display: block; margin-bottom: 4px; cursor: pointer; object-fit: cover;
+  }
+  .msg-audio { width: 225px; height: 36px; margin-bottom: 2px; display: block; }
+  .msg-text { font-size: 15px; line-height: 1.48; white-space: pre-wrap; }
+  .msg-text.emoji-big { font-size: 32px; line-height: 1.2; }
+  .msg-text a { color: var(--read); }
+  .msg-text mark { background: rgba(250,204,21,0.55); color: inherit; border-radius: 3px; padding: 0 2px; }
+
+  .msg-meta {
+    display: flex; align-items: center; justify-content: flex-end;
+    gap: 4px; font-size: 10.5px; color: var(--muted); margin-top: 3px;
+  }
+  .msg-row.out .msg-meta { color: var(--out-meta); }
+  .tick-read { color: var(--read); font-weight: 800; }
+  .tick-fail { color: var(--danger); font-weight: 800; cursor: pointer; }
+
+  .msg-actions-hover {
+    display: none; gap: 2px; margin-top: 2px;
+    background: var(--surface); border: 1px solid var(--divider);
+    border-radius: 12px; padding: 2px 5px; font-size: 14px;
+  }
+  .msg-row:hover .msg-actions-hover, .msg-row.open-actions .msg-actions-hover { display: inline-flex; }
+  .msg-actions-hover button {
+    background: none; border: none; color: var(--text); cursor: pointer;
+    padding: 3px 5px; border-radius: 7px; font-size: 14px;
+  }
+  .msg-actions-hover button:hover { background: var(--elevated); }
+
+  .rx-pill {
+    margin-top: -6px; margin-inline: 8px;
+    background: var(--elevated); border: 1px solid var(--divider);
+    border-radius: 12px; padding: 1px 7px; font-size: 12.5px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2); z-index: 1; cursor: pointer;
+  }
+
+  .typing-strip {
+    padding: 0 16px 6px; font-size: 12.5px; color: var(--brand); font-weight: 700; display: none;
+  }
+
+  .reply-bar {
+    background: var(--surface); border-top: 1px solid var(--divider);
+    padding: 8px 14px; display: none; align-items: center; gap: 10px;
+  }
+  .reply-bar.show { display: flex; }
+  .reply-bar-line { width: 4px; height: 34px; background: var(--brand); border-radius: 2px; }
+
+  .composer {
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    display: flex; align-items: flex-end; gap: 8px;
+    background: var(--bg-chat);
+  }
+  .composer-box {
+    flex: 1; background: var(--input); border: 1px solid var(--divider);
+    border-radius: 24px; padding: 4px 10px;
+    display: flex; align-items: flex-end; gap: 4px; min-height: 46px;
+  }
+  .composer-box textarea {
+    flex: 1; background: transparent; border: none; outline: none;
+    color: var(--text); font-size: 15px; font-family: inherit;
+    resize: none; max-height: 120px; padding: 8px 6px; line-height: 1.35;
+  }
+  .send-btn {
+    width: 46px; height: 46px; border-radius: 50%; border: none;
+    background: var(--brand); color: var(--brand-on);
+    font-size: 19px; cursor: pointer; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .rec-bar {
+    flex: 1; background: var(--input); border: 1px solid var(--divider);
+    border-radius: 24px; padding: 6px 14px; height: 46px;
+    display: none; align-items: center; gap: 10px;
+  }
+  .rec-dot { width: 11px; height: 11px; border-radius: 50%; background: #EF4444; animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.25} }
+
+  /* Modals */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.62);
+    display: none; align-items: center; justify-content: center;
+    z-index: 100; padding: 16px;
+  }
+  .modal-backdrop.show { display: flex; }
+  .modal {
+    background: var(--surface); border: 1px solid var(--divider);
+    border-radius: 22px; padding: 22px; width: 100%; max-width: 420px;
+    max-height: 90dvh; overflow-y: auto;
+  }
+  .modal h3 { font-size: 19px; margin-bottom: 6px; }
+  .modal p.sub { font-size: 13px; color: var(--muted); margin-bottom: 14px; line-height: 1.5; }
+
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 5px; }
+  .field input {
+    width: 100%; padding: 11px 13px; border-radius: 12px;
+    border: 1px solid var(--divider); background: var(--input);
+    color: var(--text); font-size: 14.5px; font-family: inherit; outline: none;
+  }
+  .field input:focus { border-color: var(--brand); }
+
+  .code-box {
+    background: var(--brand-soft); border: 1.5px solid var(--brand);
+    border-radius: 14px; padding: 14px; text-align: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    direction: ltr; font-size: 17px; font-weight: 800; letter-spacing: 1px;
+    user-select: all; margin: 12px 0;
+  }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tab {
+    flex: 1; padding: 9px; border-radius: 11px; border: 1px solid var(--divider);
+    background: var(--elevated); color: var(--muted); font-weight: 700;
+    cursor: pointer; font-family: inherit; font-size: 13px;
+  }
+  .tab.active { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+
+  .err-msg { color: var(--danger); font-size: 13px; margin: 8px 0; display: none; }
+  .row-btns { display: flex; gap: 8px; margin-top: 14px; }
+
+  .lightbox {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.92);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    z-index: 200; padding: 20px;
+  }
+  .lightbox.show { display: flex; }
+  .lightbox img { max-width: 96vw; max-height: 82vh; border-radius: 10px; }
+
+  .toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: #1F2C34; color: #fff; padding: 9px 18px; border-radius: 20px;
+    font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+    opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 300;
+  }
+  .toast.show { opacity: 1; }
+
+  @media (max-width: 780px) {
+    .sidebar { width: 100%; border-left: none; }
+    .chat-pane { display: none; width: 100%; }
+    .app.in-chat .sidebar { display: none; }
+    .app.in-chat .chat-pane { display: flex; }
+    .back-btn { display: inline-flex; }
+    .msg-row { max-width: 88%; }
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <!-- Sidebar / Rooms -->
+  <aside class="sidebar">
+    <div class="topbar">
+      <div class="logo">
+        <svg viewBox="0 0 108 108">
+          <path fill="rgba(255,255,255,0.72)" d="M45,30 L75,30 C82,30 88,36 88,43 L88,60 C88,67 82,73 75,73 L71,73 L77,82 L63,73 L45,73 C38,73 32,67 32,60 L32,43 C32,36 38,30 45,30 Z"/>
+          <path fill="#fff" d="M33,36 L62,36 C69,36 75,42 75,49 L75,64 C75,71 69,77 62,77 L43,77 L30,86 L35,77 L33,77 C26,77 20,71 20,64 L20,49 C20,42 26,36 33,36 Z"/>
+          <circle cx="36" cy="56" r="3.6" fill="#008069"/>
+          <circle cx="47.5" cy="56" r="3.6" fill="#008069"/>
+          <circle cx="59" cy="56" r="3.6" fill="#008069"/>
+        </svg>
+      </div>
+      <div class="topbar-info">
+        <div class="topbar-title">وصال</div>
+        <div class="topbar-sub">تشفير طرف لطرف 🔒 • مجاني</div>
+      </div>
+      <button class="icon-btn" id="btnTheme" title="تغيير المظهر">🌙</button>
+      <button class="icon-btn" id="btnSettings" title="الإعدادات">⚙️</button>
+    </div>
+
+    <div class="actions-strip">
+      <button class="btn btn-primary" id="btnNewRoom">+ محادثة جديدة</button>
+      <button class="btn btn-outline" id="btnJoinRoom">دخول بكود</button>
+    </div>
+
+    <div class="apk-strip">
+      <span>📱 نسخه الأندرويد الرسمية</span>
+      <a href="https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.0.0/Wesal-v1.0.0.apk" target="_blank" rel="noopener">تحميل APK</a>
+    </div>
+
+    <div class="greeting-bar">
+      <span id="greetingText">أهلاً بك</span>
+      <span id="cryptoBadge">AES-256-GCM</span>
+    </div>
+
+    <div class="rooms-list" id="roomsList"></div>
+  </aside>
+
+  <!-- Main Chat Pane -->
+  <main class="chat-pane">
+    <div class="chat-placeholder" id="chatPlaceholder">
+      <div class="logo" style="width:74px;height:74px;">
+        <svg viewBox="0 0 108 108" style="width:46px;height:46px;">
+          <path fill="rgba(255,255,255,0.72)" d="M45,30 L75,30 C82,30 88,36 88,43 L88,60 C88,67 82,73 75,73 L71,73 L77,82 L63,73 L45,73 C38,73 32,67 32,60 L32,43 C32,36 38,30 45,30 Z"/>
+          <path fill="#fff" d="M33,36 L62,36 C69,36 75,42 75,49 L75,64 C75,71 69,77 62,77 L43,77 L30,86 L35,77 L33,77 C26,77 20,71 20,64 L20,49 C20,42 26,36 33,36 Z"/>
+          <circle cx="36" cy="56" r="3.6" fill="#008069"/>
+          <circle cx="47.5" cy="56" r="3.6" fill="#008069"/>
+          <circle cx="59" cy="56" r="3.6" fill="#008069"/>
+        </svg>
+      </div>
+      <h2>وصال — محادثات بين طرفين</h2>
+      <p style="max-width:360px;line-height:1.6;">
+        اختر محادثة أو أنشئ كوداً جديداً وتحدث مباشرة مع تطبيق الأندرويد APK أو أي متصفح آخر بنفس الكود والتشفير.
+      </p>
+    </div>
+
+    <div class="chat-active" id="chatActive">
+      <div class="topbar">
+        <button class="icon-btn back-btn" id="btnBack" title="رجوع">➜</button>
+        <div class="avatar-wrap" style="width:40px;height:40px;">
+          <div class="avatar" id="chatAvatar" style="font-size:16px;">و</div>
+          <div class="online-dot" id="chatOnlineDot" style="display:none;"></div>
+        </div>
+        <div class="topbar-info" id="chatHeaderInfo" style="cursor:pointer;">
+          <div class="topbar-title" id="chatTitle" style="font-size:16px;">محادثة خاصة</div>
+          <div class="topbar-sub" id="chatStatus" style="color:var(--muted);">جاري الاتصال...</div>
+        </div>
+        <button class="icon-btn" id="btnShowCode" title="الكود والمشاركة">🔐</button>
+        <button class="icon-btn" id="btnToggleSearch" title="بحث">🔍</button>
+        <button class="icon-btn" id="btnClearChat" title="مسح المحادثة">🧹</button>
+        <button class="icon-btn" id="btnLeaveChat" title="مغادرة المحادثة">🚪</button>
+      </div>
+
+      <div class="search-bar" id="searchBar">
+        <input id="searchInput" placeholder="ابحث في الرسائل..." />
+        <span id="searchCount" style="font-size:12px;color:var(--muted);"></span>
+        <button class="icon-btn" id="btnCloseSearch">✕</button>
+      </div>
+
+      <div class="waiting-banner" id="waitingBanner" style="display:none;">
+        <div>
+          <div style="font-size:12.5px;font-weight:700;color:var(--brand);">في انتظار انضمام الطرف الآخر</div>
+          <div class="waiting-code" id="waitingCodeText"></div>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-soft btn-sm" id="btnBannerCopy">نسخ</button>
+          <button class="btn btn-primary btn-sm" id="btnBannerShare">مشاركة</button>
+        </div>
+      </div>
+
+      <div class="offline-bar" id="offlineBar">لا يوجد اتصال بالإنترنت — جاري إعادة المحاولة...</div>
+
+      <div class="messages" id="messagesEl"></div>
+      <div class="typing-strip" id="typingStrip">يكتب الآن...</div>
+
+      <div class="reply-bar" id="replyBar">
+        <div class="reply-bar-line"></div>
+        <div style="flex:1;min-width:0;">
+          <div id="replySender" style="font-size:12px;font-weight:700;color:var(--brand);"></div>
+          <div id="replyPreview" style="font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+        </div>
+        <button class="icon-btn" id="btnCancelReply">✕</button>
+      </div>
+
+      <div class="composer">
+        <div class="composer-box" id="composerNormal">
+          <textarea id="msgInput" rows="1" placeholder="اكتب رسالة..." maxlength="4000"></textarea>
+          <input type="file" id="imgPicker" accept="image/*" hidden />
+          <button class="icon-btn" id="btnImg" title="إرسال صورة">📷</button>
+        </div>
+        <div class="rec-bar" id="recBar">
+          <div class="rec-dot"></div>
+          <span id="recTimer" style="font-family:monospace;font-weight:700;">0:00</span>
+          <span style="flex:1;font-size:12px;color:var(--muted);">جاري التسجيل...</span>
+          <button class="btn btn-soft btn-sm" id="btnCancelRec" style="color:var(--danger);">إلغاء</button>
+          <button class="btn btn-primary btn-sm" id="btnSendRec">إرسال</button>
+        </div>
+        <button class="send-btn" id="btnSendOrMic" title="تسجيل أو إرسال">🎤</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Modals -->
+<div class="modal-backdrop" id="modalBackdrop">
+  <div class="modal" id="modalContent"></div>
+</div>
+
+<!-- Fullscreen Image Viewer -->
+<div class="lightbox" id="lightbox">
+  <img id="lightboxImg" src="" alt="صورة" />
+  <div class="row-btns">
+    <a class="btn btn-primary btn-sm" id="lightboxSave" download="wesal-photo.jpg">حفظ الصورة 💾</a>
+    <button class="btn btn-soft btn-sm" id="lightboxClose">إغلاق</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const SUPABASE_URL = "https://rwxfdtlsllzdgxrujcsb.supabase.co";
+  const SUPABASE_ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ3eGZkdGxzbGx6ZGd4cnVqY3NiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5MjEyOTgsImV4cCI6MjEwNzQ5NzI5OH0.WHKZXHsKpA9EuizJFTivOHOQKgxETKzotkrmGceMN80";
+  const PBKDF2_ITERS = 10000;
+  const ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+  const AUTO_RE = /WS[\s\-_]?([A-Za-z0-9]{4})[\s\-_]?([A-Za-z0-9]{4})[\s\-_]?([A-Za-z0-9]{4})/i;
+  const AUTO_FULL = /^WS[\s\-_]?([A-Za-z0-9]{4})[\s\-_]?([A-Za-z0-9]{4})[\s\-_]?([A-Za-z0-9]{4})$/i;
+  const COLORS = ["#00897B","#1E88E5","#8E24AA","#D81B60","#3949AB","#00ACC1","#F4511E","#43A047"];
+
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const keyCache = new Map();
+
+  // --- Storage ---
+  const LS = {
+    deviceId() {
+      let id = localStorage.getItem("wesal_device_id");
+      if (!id) {
+        id = "web_" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g,"") : Math.random().toString(36).slice(2) + Date.now().toString(36));
+        localStorage.setItem("wesal_device_id", id);
+      }
+      return id;
+    },
+    name: () => (localStorage.getItem("wesal_name") || "").trim(),
+    setName: v => localStorage.setItem("wesal_name", v.trim()),
+    theme: () => localStorage.getItem("wesal_theme") || "dark",
+    setTheme: v => { localStorage.setItem("wesal_theme", v); document.documentElement.dataset.theme = v; },
+    rooms() {
+      try {
+        const list = JSON.parse(localStorage.getItem("wesal_rooms") || "[]");
+        return list.sort((a,b) => Math.max(b.lastMessageAt||0, b.createdAt||0) - Math.max(a.lastMessageAt||0, a.createdAt||0));
+      } catch { return []; }
+    },
+    saveRooms: list => localStorage.setItem("wesal_rooms", JSON.stringify(list)),
+    upsertRoom(room) {
+      const list = LS.rooms();
+      const i = list.findIndex(r => r.roomHash === room.roomHash);
+      if (i >= 0) list[i] = { ...list[i], ...room };
+      else list.push(room);
+      LS.saveRooms(list);
+    },
+    deleteRoom(hash) {
+      LS.saveRooms(LS.rooms().filter(r => r.roomHash !== hash));
+      localStorage.removeItem("wesal_rev_" + hash);
+    },
+    rev: h => Number(localStorage.getItem("wesal_rev_" + h) || 0),
+    setRev: (h, v) => localStorage.setItem("wesal_rev_" + h, String(v))
+  };
+
+  // --- Cross-platform Crypto (exact match with Android CryptoManager.kt) ---
+  function normDigits(s) {
+    return String(s || "")
+      .replace(/[\u0660-\u0669]/g, c => String(c.charCodeAt(0) - 0x0660))
+      .replace(/[\u06F0-\u06F9]/g, c => String(c.charCodeAt(0) - 0x06F0));
+  }
+  function generateCode() {
+    const arr = new Uint8Array(12);
+    crypto.getRandomValues(arr);
+    let out = "WS";
+    for (let i = 0; i < 12; i++) {
+      if (i % 4 === 0) out += "-";
+      out += ALPHABET[arr[i] % ALPHABET.length];
+    }
+    return out;
+  }
+  function extractCode(raw) {
+    const t = (raw || "").trim();
+    const m = t.match(AUTO_RE);
+    if (m) return `WS-${m[1].toUpperCase()}-${m[2].toUpperCase()}-${m[3].toUpperCase()}`;
+    for (const line of t.split(/\r?\n/).map(x => x.trim())) {
+      if (line.startsWith("الكود:") || line.startsWith("الكود :")) return line.slice(line.indexOf(":") + 1).trim();
+    }
+    return t;
+  }
+  function normalizeSecret(rawCode, rawPin = "") {
+    const clean = normDigits(rawCode.trim()).replace(/\s+/g, " ");
+    const m = clean.match(AUTO_FULL);
+    const canon = m ? `WS-${m[1].toUpperCase()}-${m[2].toUpperCase()}-${m[3].toUpperCase()}` : clean.toLowerCase();
+    const pin = normDigits(rawPin.trim()).replace(/\s+/g, "");
+    return pin ? `${canon}#${pin}` : canon;
+  }
+  function bytesToHex(buf) {
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  function bytesToB64(bytes) {
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+  function b64ToBytes(b64) {
+    const bin = atob(b64.replace(/\s+/g, ""));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  async function deriveRoomHash(secret) {
+    const digest = await crypto.subtle.digest("SHA-256", enc.encode("wesal:v1:room:" + secret));
+    return bytesToHex(digest);
+  }
+  async function deriveKey(secret, roomHash) {
+    if (keyCache.has(roomHash)) return keyCache.get(roomHash);
+    const baseKey = await crypto.subtle.importKey("raw", enc.encode(secret), "PBKDF2", false, ["deriveKey"]);
+    const aesKey = await crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: enc.encode("wesal:v1:salt:" + roomHash), iterations: PBKDF2_ITERS, hash: "SHA-256" },
+      baseKey,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    );
+    keyCache.set(roomHash, aesKey);
+    return aesKey;
+  }
+  async function encryptStr(plain, key) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(plain));
+    return `${bytesToB64(iv)}:${bytesToB64(new Uint8Array(ct))}`;
+  }
+  async function decryptStr(encoded, key) {
+    if (!encoded || !encoded.includes(":")) return null;
+    try {
+      const [ivB64, ctB64] = encoded.split(":");
+      const iv = b64ToBytes(ivB64);
+      const ct = b64ToBytes(ctB64);
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+      return dec.decode(plain);
+    } catch { return null; }
+  }
+
+  // --- Supabase RPC ---
+  const ERR_AR = {
+    room_already_exists: "الكود ده مستخدم قبل كده — اختر كود تاني أو غيّره ↻",
+    room_not_found: "الكود غير صحيح أو المحادثة غير موجودة",
+    room_full: "المحادثة مكتملة (طرفان فقط بالفعل) ولا يمكن دخول جهاز ثالث 🔒",
+    not_member: "أنت غير منضم لهذه المحادثة",
+    payload_too_large: "حجم الملف كبير جداً — جرّب صورة أصغر أو تسجيل أقصر",
+    network: "تأكد من الاتصال بالإنترنت وحاول مرة أخرى"
+  };
+  async function rpc(fn, body) {
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+        method: "POST",
+        headers: {
+          "apikey": SUPABASE_ANON,
+          "Authorization": `Bearer ${SUPABASE_ANON}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) return { ok: false, error: `http_${res.status}`, msg: `خطأ بالسيرفر (${res.status})` };
+      const data = await res.json();
+      if (!data.ok) return { ok: false, error: data.error, msg: ERR_AR[data.error] || `خطأ (${data.error})` };
+      return data;
+    } catch {
+      return { ok: false, error: "network", msg: ERR_AR.network };
+    }
+  }
+
+  // --- State ---
+  let activeHash = null;
+  let messages = [];
+  let partner = null;
+  let memberCount = 1;
+  let serverNowMs = Date.now();
+  let lastActivityMs = Date.now();
+  let failCount = 0;
+  let activeReply = null;
+  let searchQuery = "";
+  let isTyping = false;
+  let typingTimer = null;
+  let syncTimer = null;
+  let homeTimer = null;
+  let mediaRecorder = null;
+  let recChunks = [];
+  let recStartMs = 0;
+  let recInterval = null;
+  let nameDirty = true;
+
+  const $ = id => document.getElementById(id);
+  const escHtml = s => String(s || "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c]));
+  const colorFor = seed => {
+    let h = 0;
+    for (let i = 0; i < seed.length; i++) h = ((h << 5) - h + seed.charCodeAt(i)) | 0;
+    return COLORS[Math.abs(h) % COLORS.length];
+  };
+  const fmtTime = ms => {
+    const d = new Date(ms);
+    let h = d.getHours();
+    const m = String(d.getMinutes()).padStart(2, "0");
+    const p = h < 12 ? "ص" : "م";
+    h = h === 0 ? 12 : h > 12 ? h - 12 : h;
+    return `${h}:${m} ${p}`;
+  };
+  const fmtDur = s => `${Math.floor((s||0)/60)}:${String(Math.max(0, s||0)%60).padStart(2,"0")}`;
+  const fmtDay = ms => {
+    const d = new Date(ms), now = new Date();
+    if (d.toDateString() === now.toDateString()) return "اليوم";
+    const y = new Date(now); y.setDate(now.getDate()-1);
+    if (d.toDateString() === y.toDateString()) return "أمس";
+    return d.toLocaleDateString("ar-EG", { day: "numeric", month: "long" });
+  };
+  const fmtLastSeen = (ms, now) => {
+    const sec = Math.max(0, Math.floor((now - ms) / 1000));
+    if (sec < 60) return "آخر ظهور منذ لحظات";
+    if (sec < 120) return "آخر ظهور منذ دقيقة";
+    if (sec < 3600) return `آخر ظهور منذ ${Math.floor(sec/60)} دقيقة`;
+    return `آخر ظهور ${fmtDay(ms)} ${fmtTime(ms)}`;
+  };
+  const roomTitle = r => r.partnerName || r.customLabel || "محادثة خاصة";
+  const inviteText = r => `انضم ليا في محادثة خاصة ومشفّرة على تطبيق وصال 🔒\nالكود: ${r.displayCode}${r.pin ? `\nالرقم السري (PIN): ${r.pin}` : ""}\nافتح تطبيق وصال واضغط «دخول بكود» والصق الرسالة.`;
+
+  function toast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove("show"), 2400);
+  }
+  function chime() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.setValueAtTime(680, ctx.currentTime);
+      o.frequency.exponentialRampToValueAtTime(920, ctx.currentTime + 0.09);
+      g.gain.setValueAtTime(0.08, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+      o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.19);
+    } catch {}
+  }
+
+  function openModal(html, closable = true) {
+    $("modalContent").innerHTML = html;
+    $("modalBackdrop").classList.add("show");
+    $("modalBackdrop").onclick = closable ? (e => { if (e.target === $("modalBackdrop")) closeModal(); }) : null;
+  }
+  function closeModal() { $("modalBackdrop").classList.remove("show"); }
+
+  // --- Check Secure Context ---
+  if (!window.crypto || !crypto.subtle) {
+    openModal(`<h3>⚠️ يلزم رابط HTTPS آمن</h3><p class="sub">التشفير AES-256-GCM يحتاج فتح الصفحة عبر HTTPS أو localhost.</p>`, false);
+    return;
+  }
+
+  // --- Theme & Onboarding ---
+  LS.setTheme(LS.theme());
+  $("btnTheme").textContent = LS.theme() === "dark" ? "☀️" : "🌙";
+  $("btnTheme").onclick = () => {
+    const next = LS.theme() === "dark" ? "light" : "dark";
+    LS.setTheme(next);
+    $("btnTheme").textContent = next === "dark" ? "☀️" : "🌙";
+  };
+
+  function refreshGreeting() {
+    const n = LS.name();
+    $("greetingText").textContent = n ? `أهلاً، ${n}` : "اكتب اسمك من الإعدادات";
+  }
+
+  function showWelcome(cb) {
+    openModal(`
+      <h3>أهلاً بك في وصال 👋</h3>
+      <p class="sub">اكتب اسمك عشان يظهر للشخص اللي بتكلمه (بدون رقم تليفون ولا حساب).</p>
+      <div class="field">
+        <label>اسمك</label>
+        <input id="wName" maxlength="32" placeholder="مثلاً: أحمد" value="${escHtml(LS.name())}" />
+      </div>
+      <div class="err-msg" id="wErr"></div>
+      <button class="btn btn-primary" style="width:100%;" id="wSave">ابدأ الآن</button>
+    `, Boolean(LS.name()));
+    const inp = $("wName");
+    setTimeout(() => inp.focus(), 60);
+    $("wSave").onclick = () => {
+      const v = inp.value.trim();
+      if (v.length < 2) { $("wErr").textContent = "اكتب اسم من حرفين على الأقل"; $("wErr").style.display = "block"; return; }
+      LS.setName(v); nameDirty = true; refreshGreeting(); closeModal();
+      if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(()=>{});
+      if (cb) cb();
+    };
+  }
+
+  $("btnSettings").onclick = () => showWelcome();
+
+  // --- Render Rooms ---
+  function renderRooms() {
+    const rooms = LS.rooms();
+    const el = $("roomsList");
+    if (!rooms.length) {
+      el.innerHTML = `
+        <div class="empty-home">
+          <h3>ابدأ أول محادثة خاصة</h3>
+          <p>ابعت رسايل وصور ورسايل صوتية أونلاين مجاناً بين جهازين فقط — متوافق 100% مع تطبيق الأندرويد APK.</p>
+          <div class="guide-card">
+            <b>إزاي تبدأ في 10 ثواني؟</b>
+            1️⃣ اضغط «محادثة جديدة» وخد الكود.<br/>
+            2️⃣ ابعت الكود للشخص التاني.<br/>
+            3️⃣ يفتح تطبيق وصال ويدوس «دخول بكود» — وتتقفل عليكم انتو الاتنين 🔒
+          </div>
+        </div>`;
+      return;
+    }
+    el.innerHTML = rooms.map(r => {
+      const title = roomTitle(r);
+      const letter = (title[0] || "و").toUpperCase();
+      const prev = r.lastPreview || (r.partnerName ? "تم الربط — ابدأ المحادثة 👋" : `في انتظار الطرف الآخر • ${r.displayCode}`);
+      const t = r.lastMessageAt ? fmtTime(r.lastMessageAt) : "";
+      const active = r.roomHash === activeHash ? "active" : "";
+      return `
+        <div class="room-card ${active}" data-hash="${r.roomHash}">
+          <div class="avatar-wrap">
+            <div class="avatar" style="background:${colorFor(r.roomHash)}">${escHtml(letter)}</div>
+            ${r.partnerOnline ? '<div class="online-dot"></div>' : ''}
+          </div>
+          <div class="room-body">
+            <div class="room-row">
+              <div class="room-name">${escHtml(title)}</div>
+              <div class="room-time">${escHtml(t)}</div>
+            </div>
+            <div class="room-row">
+              <div class="room-preview">${escHtml(prev)}</div>
+              ${r.unreadCount > 0 ? `<div class="badge">${r.unreadCount}</div>` : ''}
+            </div>
+          </div>
+        </div>`;
+    }).join("");
+    el.querySelectorAll(".room-card").forEach(card => {
+      card.onclick = () => openRoom(card.dataset.hash);
+    });
+  }
+
+  // --- Create Room ---
+  $("btnNewRoom").onclick = () => {
+    if (!LS.name()) return showWelcome(() => $("btnNewRoom").click());
+    let autoCode = generateCode();
+    let mode = "auto";
+    openModal(`
+      <h3>إنشاء محادثة ثنائية جديدة</h3>
+      <p class="sub">الغرفة مقفولة على جهازين فقط وكل الرسايل مشفّرة بالكود.</p>
+      <div class="tabs">
+        <button class="tab active" id="tabAuto">كود تلقائي آمن</button>
+        <button class="tab" id="tabCustom">كود سهل مخصص</button>
+      </div>
+      <div id="autoBox">
+        <div class="code-box" id="genCodeText">${autoCode}</div>
+        <button class="btn btn-soft btn-sm" style="width:100%;margin-bottom:10px;" id="btnRegen">تغيير الكود ↻</button>
+      </div>
+      <div id="customBox" style="display:none;">
+        <div class="field"><label>كود الغرفة (6 حروف/أرقام على الأقل)</label><input id="cCode" maxlength="40" placeholder="مثلاً: cairo2026" /></div>
+        <div class="field"><label>رقم سري PIN (اختياري)</label><input id="cPin" maxlength="12" placeholder="مثلاً: 4829" /></div>
+      </div>
+      <div class="field"><label>اسم المحادثة (اختياري)</label><input id="cLabel" maxlength="40" placeholder="مثلاً: محمد" /></div>
+      <div class="err-msg" id="cErr"></div>
+      <button class="btn btn-primary" style="width:100%;" id="cConfirm">إنشاء المحادثة</button>
+    `);
+    $("tabAuto").onclick = () => { mode="auto"; $("tabAuto").classList.add("active"); $("tabCustom").classList.remove("active"); $("autoBox").style.display="block"; $("customBox").style.display="none"; };
+    $("tabCustom").onclick = () => { mode="custom"; $("tabCustom").classList.add("active"); $("tabAuto").classList.remove("active"); $("autoBox").style.display="none"; $("customBox").style.display="block"; };
+    $("btnRegen").onclick = () => { autoCode = generateCode(); $("genCodeText").textContent = autoCode; };
+    $("cConfirm").onclick = async () => {
+      const displayCode = mode === "auto" ? autoCode : $("cCode").value.trim();
+      const pin = mode === "auto" ? "" : normDigits($("cPin").value.trim());
+      if (displayCode.length < 6) { $("cErr").textContent = "اكتب كود من 6 حروف أو أرقام على الأقل"; $("cErr").style.display = "block"; return; }
+      const label = $("cLabel").value.trim();
+      $("cConfirm").disabled = true; $("cErr").style.display = "none";
+      const secret = normalizeSecret(displayCode, pin);
+      const hash = await deriveRoomHash(secret);
+      const key = await deriveKey(secret, hash);
+      const nameEnc = await encryptStr(LS.name(), key);
+      const labelEnc = label ? await encryptStr(label, key) : null;
+      const res = await rpc("wesal_create_room", { p_room_hash: hash, p_device_id: LS.deviceId(), p_display_name_enc: nameEnc, p_room_label_enc: labelEnc });
+      if (!res.ok) { $("cConfirm").disabled = false; $("cErr").textContent = res.msg; $("cErr").style.display = "block"; return; }
+      const room = { roomHash: hash, displayCode, pin, normalizedSecret: secret, customLabel: label, partnerName: "", lastPreview: "", lastMessageAt: 0, lastReadId: 0, unreadCount: 0, createdAt: Date.now() };
+      LS.upsertRoom(room); renderRooms(); closeModal();
+      openRoom(hash);
+      showShareModal(room);
+    };
+  };
+
+  // --- Join Room ---
+  $("btnJoinRoom").onclick = () => {
+    if (!LS.name()) return showWelcome(() => $("btnJoinRoom").click());
+    openModal(`
+      <h3>دخول محادثة بكود</h3>
+      <p class="sub">اكتب الكود أو الصق رسالة الدعوة كاملة.</p>
+      <div class="field">
+        <label>كود المحادثة</label>
+        <input id="jCode" style="direction:ltr;font-family:monospace;" placeholder="WS-XXXX-XXXX-XXXX" />
+      </div>
+      <div class="field">
+        <label>الرقم السري PIN (فقط لو موجود)</label>
+        <input id="jPin" maxlength="12" placeholder="اختياري" />
+      </div>
+      <div class="err-msg" id="jErr"></div>
+      <button class="btn btn-primary" style="width:100%;" id="jConfirm">دخول المحادثة</button>
+    `);
+    $("jCode").addEventListener("paste", e => {
+      setTimeout(() => {
+        const raw = $("jCode").value;
+        $("jCode").value = extractCode(raw);
+        const pLine = raw.split(/\r?\n/).find(l => /pin/i.test(l) && l.includes(":"));
+        if (pLine) $("jPin").value = pLine.slice(pLine.indexOf(":") + 1).trim();
+      }, 10);
+    });
+    $("jConfirm").onclick = async () => {
+      const extracted = extractCode($("jCode").value);
+      const pin = normDigits($("jPin").value.trim());
+      if (extracted.length < 4) { $("jErr").textContent = "اكتب أو الصق كود المحادثة"; $("jErr").style.display = "block"; return; }
+      $("jConfirm").disabled = true; $("jErr").style.display = "none";
+      const secret = normalizeSecret(extracted, pin);
+      const hash = await deriveRoomHash(secret);
+      const key = await deriveKey(secret, hash);
+      const nameEnc = await encryptStr(LS.name(), key);
+      const res = await rpc("wesal_join_room", { p_room_hash: hash, p_device_id: LS.deviceId(), p_display_name_enc: nameEnc });
+      if (!res.ok) { $("jConfirm").disabled = false; $("jErr").textContent = res.msg; $("jErr").style.display = "block"; return; }
+      const pName = res.partner?.display_name_enc ? (await decryptStr(res.partner.display_name_enc, key) || "") : "";
+      const label = res.room_label_enc ? (await decryptStr(res.room_label_enc, key) || "") : "";
+      LS.upsertRoom({ roomHash: hash, displayCode: extracted, pin, normalizedSecret: secret, customLabel: label, partnerName: pName, partnerOnline: !!res.partner?.is_online, createdAt: Date.now(), lastReadId: 0, unreadCount: 0 });
+      renderRooms(); closeModal(); openRoom(hash);
+    };
+  };
+
+  function showShareModal(room) {
+    openModal(`
+      <h3>🔐 كود المحادثة السري</h3>
+      <p class="sub">ابعت الكود ده للشخص التاني (على تطبيق الأندرويد APK أو الويب). بمجرد دخوله الغرفة بتتقفل عليكم انتو الاتنين!</p>
+      <div class="code-box">${escHtml(room.displayCode)}</div>
+      ${room.pin ? `<div style="text-align:center;color:var(--brand);font-size:13px;margin-top:-6px;">PIN: <b>${escHtml(room.pin)}</b></div>` : ''}
+      <div class="row-btns">
+        <button class="btn btn-outline" id="mCopy">نسخ الكود</button>
+        <button class="btn btn-primary" id="mShare">مشاركة الدعوة</button>
+      </div>
+    `);
+    $("mCopy").onclick = () => copyStr(room.pin ? `${room.displayCode}\nPIN: ${room.pin}` : room.displayCode, "تم نسخ الكود ✓");
+    $("mShare").onclick = () => shareRoom(room);
+  }
+
+  function copyStr(text, label) {
+    navigator.clipboard?.writeText(text).then(() => toast(label)).catch(() => {
+      const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); toast(label);
+    });
+  }
+  function shareRoom(room) {
+    const txt = inviteText(room);
+    if (navigator.share) navigator.share({ title: "دعوة وصال", text: txt }).catch(() => copyStr(txt, "تم نسخ رسالة الدعوة ✓"));
+    else copyStr(txt, "تم نسخ رسالة الدعوة ✓");
+  }
+
+  // --- Open Room & Sync ---
+  function getActiveRoom() { return LS.rooms().find(r => r.roomHash === activeHash) || null; }
+
+  async function openRoom(hash) {
+    activeHash = hash;
+    messages = []; partner = null; memberCount = 1; failCount = 0; activeReply = null; searchQuery = ""; nameDirty = true;
+    LS.setRev(hash, 0);
+    $("replyBar").classList.remove("show");
+    $("searchBar").classList.remove("show");
+    $("searchInput").value = "";
+    $("chatPlaceholder").style.display = "none";
+    $("chatActive").classList.add("show");
+    $("app").classList.add("in-chat");
+    const r = getActiveRoom();
+    if (!r) return;
+    $("waitingCodeText").textContent = r.pin ? `${r.displayCode} • PIN: ${r.pin}` : r.displayCode;
+    updateChatHeader();
+    renderRooms();
+    renderMessages(true);
+    clearTimeout(syncTimer);
+    runSyncLoop();
+  }
+
+  $("btnBack").onclick = () => {
+    clearTimeout(syncTimer);
+    activeHash = null;
+    $("app").classList.remove("in-chat");
+    $("chatActive").classList.remove("show");
+    $("chatPlaceholder").style.display = "flex";
+    renderRooms();
+  };
+
+  function updateChatHeader() {
+    const r = getActiveRoom();
+    if (!r) return;
+    const title = roomTitle(r);
+    $("chatTitle").textContent = title;
+    $("chatAvatar").textContent = (title[0] || "و").toUpperCase();
+    $("chatAvatar").style.background = colorFor(r.roomHash);
+    const st = $("chatStatus");
+    if (failCount >= 2) {
+      $("chatOnlineDot").style.display = "none";
+      st.textContent = "جاري إعادة الاتصال..."; st.style.color = "var(--warn)";
+      $("typingStrip").style.display = "none";
+    } else if (!partner) {
+      $("chatOnlineDot").style.display = "none";
+      st.textContent = memberCount < 2 ? "في انتظار انضمام الطرف الآخر..." : "متصل 🔒";
+      st.style.color = "var(--muted)";
+      $("typingStrip").style.display = "none";
+    } else if (partner.is_typing) {
+      $("chatOnlineDot").style.display = "block";
+      st.textContent = "يكتب الآن..."; st.style.color = "var(--brand)";
+      $("typingStrip").textContent = `${title} يكتب الآن...`;
+      $("typingStrip").style.display = "block";
+    } else if (partner.is_online) {
+      $("chatOnlineDot").style.display = "block";
+      st.textContent = "متصل الآن"; st.style.color = "var(--online)";
+      $("typingStrip").style.display = "none";
+    } else {
+      $("chatOnlineDot").style.display = "none";
+      st.textContent = fmtLastSeen(Date.parse(partner.last_seen_at), serverNowMs);
+      st.style.color = "var(--muted)";
+      $("typingStrip").style.display = "none";
+    }
+    $("waitingBanner").style.display = (!partner && memberCount < 2) ? "flex" : "none";
+    $("offlineBar").style.display = failCount >= 2 ? "block" : "none";
+  }
+
+  async function decryptRaw(raw, key) {
+    const base = {
+      id: raw.id, rev: raw.rev || raw.id, clientMsgId: raw.client_msg_id || "",
+      sender: raw.sender_device_id, type: raw.msg_type || "text",
+      text: "", media: "", mime: "", dur: 0, reply: null,
+      reactions: raw.reactions || {}, isDeleted: !!raw.is_deleted,
+      createdAt: Date.parse(raw.created_at) || Date.now(), state: "sent"
+    };
+    if (raw.is_deleted) return base;
+    const plain = await decryptStr(raw.payload_enc, key);
+    if (plain === null) return { ...base, decryptFailed: true };
+    try {
+      const p = JSON.parse(plain);
+      return { ...base, type: p.k || base.type, text: p.t || "", media: p.m || "", mime: p.mm || "", dur: p.d || 0, reply: p.r || null };
+    } catch {
+      return { ...base, text: plain };
+    }
+  }
+
+  async function runSyncLoop() {
+    const hash = activeHash;
+    const r = getActiveRoom();
+    if (!hash || !r) return;
+    const key = await deriveKey(r.normalizedSecret, hash);
+    const maxId = messages.reduce((a,m) => Math.max(a, m.id || 0), 0) || null;
+    const nameEnc = nameDirty && LS.name() ? await encryptStr(LS.name(), key) : null;
+    const res = await rpc("wesal_sync", {
+      p_room_hash: hash,
+      p_device_id: LS.deviceId(),
+      p_after_rev: LS.rev(hash),
+      p_mark_read_id: maxId,
+      p_is_typing: isTyping ? true : null,
+      p_display_name_enc: nameEnc,
+      p_passive: false,
+      p_limit: 150
+    });
+    if (activeHash !== hash) return;
+    if (res.ok) {
+      failCount = 0; nameDirty = false;
+      serverNowMs = Date.parse(res.server_now) || Date.now();
+      memberCount = res.member_count || 1;
+      partner = res.partner || null;
+      if (partner?.display_name_enc) {
+        const pn = await decryptStr(partner.display_name_enc, key);
+        if (pn && pn !== r.partnerName) { LS.upsertRoom({ roomHash: hash, partnerName: pn }); renderRooms(); }
+      }
+      let changed = false, incoming = 0;
+      if (res.cleared_before_id > 0) {
+        const before = messages.length;
+        messages = messages.filter(m => !m.id || m.id > res.cleared_before_id);
+        if (messages.length !== before) changed = true;
+      }
+      for (const raw of (res.messages || [])) {
+        const dm = await decryptRaw(raw, key);
+        const idx = messages.findIndex(m => (m.id && m.id === dm.id) || (dm.clientMsgId && m.clientMsgId === dm.clientMsgId && m.sender === dm.sender));
+        if (idx >= 0) {
+          messages[idx] = dm; changed = true;
+        } else {
+          messages.push(dm); changed = true;
+          if (dm.sender !== LS.deviceId() && !dm.isDeleted) incoming++;
+        }
+      }
+      if (res.max_rev > LS.rev(hash)) LS.setRev(hash, res.max_rev);
+      if (changed) {
+        messages.sort((a,b) => (a.id && b.id) ? a.id - b.id : (a.id ? -1 : b.id ? 1 : a.createdAt - b.createdAt));
+        const last = messages[messages.length - 1];
+        const latestId = messages.reduce((a,m) => Math.max(a, m.id || 0), 0);
+        LS.upsertRoom({
+          roomHash: hash,
+          lastPreview: last ? msgSummary(last).slice(0, 90) : "",
+          lastMessageAt: last ? last.createdAt : 0,
+          lastReadId: Math.max(r.lastReadId || 0, latestId),
+          unreadCount: 0,
+          partnerOnline: !!partner?.is_online
+        });
+        renderRooms();
+        const box = $("messagesEl");
+        const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 110;
+        renderMessages(nearBottom || incoming === 0 && messages.length <= 20);
+        if (incoming > 0 && LS.rev(hash) > 0) {
+          chime();
+          rpc("wesal_sync", { p_room_hash: hash, p_device_id: LS.deviceId(), p_after_rev: LS.rev(hash), p_mark_read_id: latestId });
+        }
+        lastActivityMs = Date.now();
+      } else {
+        updateReadTicksOnly();
+      }
+      updateChatHeader();
+    } else if (res.error === "not_member") {
+      toast("لم تعد عضواً في هذه المحادثة");
+      LS.deleteRoom(hash); $("btnBack").click(); return;
+    } else {
+      failCount++; updateChatHeader();
+    }
+    const idle = Date.now() - lastActivityMs;
+    const wait = failCount >= 3 ? 4000 : partner?.is_typing ? 1000 : idle < 25000 ? 1300 : 2500;
+    syncTimer = setTimeout(runSyncLoop, wait);
+  }
+
+  function msgSummary(m) {
+    if (m.isDeleted) return "🚫 رسالة محذوفة";
+    if (m.decryptFailed) return "🔒 رسالة مشفّرة";
+    if (m.type === "image") return m.text ? `📷 ${m.text}` : "📷 صورة";
+    if (m.type === "voice") return `🎤 رسالة صوتية (${fmtDur(m.dur)})`;
+    return m.text;
+  }
+
+  function linkify(str) {
+    let out = escHtml(str);
+    if (searchQuery) {
+      const re = new RegExp(searchQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+      out = out.replace(re, m => `<mark>${m}</mark>`);
+    }
+    return out.replace(/(https?:\/\/[^\s<]+)/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+  }
+
+  function isBigEmoji(t) {
+    const s = (t || "").trim();
+    if (!s || s.length > 10) return false;
+    return !/[A-Za-z0-9\u0600-\u06FF]/.test(s);
+  }
+
+  function renderMessages(scrollEnd = false) {
+    const el = $("messagesEl");
+    const myId = LS.deviceId();
+    const pRead = partner?.last_read_msg_id || 0;
+    const list = searchQuery
+      ? messages.filter(m => !m.isDeleted && m.text.toLowerCase().includes(searchQuery.toLowerCase()))
+      : messages;
+
+    let html = `<div class="e2e-pill">🔒 الرسائل والصور والصوتيات مشفّرة بالكامل بينكما فقط (جهازين فقط)</div>`;
+    let lastDay = "";
+    for (const m of list) {
+      const day = fmtDay(m.createdAt);
+      if (day !== lastDay) { lastDay = day; html += `<div class="date-pill">${escHtml(day)}</div>`; }
+      const mine = m.sender === myId;
+      const cls = mine ? "out" : "in";
+      const key = escHtml(m.clientMsgId || ("id_" + m.id));
+      if (m.isDeleted) {
+        html += `<div class="msg-row ${cls}" data-id="${m.id}"><div class="bubble deleted">🚫 تم حذف هذه الرسالة<div class="msg-meta">${fmtTime(m.createdAt)}</div></div></div>`;
+        continue;
+      }
+      if (m.decryptFailed) {
+        html += `<div class="msg-row ${cls}" data-id="${m.id}"><div class="bubble deleted">🔒 تعذر فك التشفير<div class="msg-meta">${fmtTime(m.createdAt)}</div></div></div>`;
+        continue;
+      }
+      const repHtml = m.reply ? `<div class="reply-quote" data-jump="${m.reply.id||0}"><b>${escHtml(m.reply.s||"رسالة")}</b><span>${escHtml(m.reply.p||"")}</span></div>` : "";
+      const imgHtml = (m.type === "image" && m.media) ? `<img class="msg-img" src="data:${escHtml(m.mime||"image/jpeg")};base64,${m.media}" alt="صورة" />` : "";
+      const audHtml = (m.type === "voice" && m.media) ? `<audio class="msg-audio" controls preload="metadata" src="data:${escHtml(m.mime||"audio/mp4")};base64,${m.media}"></audio>` : "";
+      const txtHtml = m.text ? `<div class="msg-text ${m.type==='text'&&!m.reply&&isBigEmoji(m.text)?'emoji-big':''}">${linkify(m.text)}</div>` : "";
+      let tick = "";
+      if (mine) {
+        if (m.state === "sending") tick = `<span>⏱</span>`;
+        else if (m.state === "failed") tick = `<span class="tick-fail" data-retry="${key}">! إعادة</span>`;
+        else if (m.id && m.id <= pRead) tick = `<span class="tick-read" data-tick="${m.id}">✓✓</span>`;
+        else tick = `<span data-tick="${m.id}">✓</span>`;
+      }
+      const rxCounts = {};
+      Object.values(m.reactions || {}).filter(Boolean).forEach(e => rxCounts[e] = (rxCounts[e]||0)+1);
+      const rxEntries = Object.entries(rxCounts);
+      const rxHtml = rxEntries.length ? `<div class="rx-pill">${rxEntries.map(([e,c]) => c>1?`${e} ${c}`:e).join(" ")}</div>` : "";
+      const acts = m.id ? `
+        <div class="msg-actions-hover">
+          ${["❤️","😂","👍","😮","🙏"].map(e => `<button data-rx="${e}" data-mid="${m.id}">${e}</button>`).join("")}
+          <button data-reply="${m.id}" title="رد">↩️</button>
+          ${mine ? `<button data-del="${m.id}" title="حذف للجميع">🗑️</button>` : ""}
+        </div>` : "";
+
+      html += `
+        <div class="msg-row ${cls}" data-id="${m.id}">
+          <div class="bubble">${repHtml}${imgHtml}${audHtml}${txtHtml}<div class="msg-meta"><span>${fmtTime(m.createdAt)}</span>${tick}</div></div>
+          ${rxHtml}${acts}
+        </div>`;
+    }
+    el.innerHTML = html;
+
+    // Bind events
+    el.querySelectorAll(".msg-img").forEach(img => {
+      img.onclick = () => {
+        $("lightboxImg").src = img.src;
+        $("lightboxSave").href = img.src;
+        $("lightbox").classList.add("show");
+      };
+    });
+    el.querySelectorAll("[data-rx]").forEach(btn => {
+      btn.onclick = () => sendReaction(Number(btn.dataset.mid), btn.dataset.rx);
+    });
+    el.querySelectorAll("[data-reply]").forEach(btn => {
+      btn.onclick = () => {
+        const m = messages.find(x => x.id === Number(btn.dataset.reply));
+        if (!m) return;
+        const r = getActiveRoom();
+        const who = m.sender === myId ? "أنت" : roomTitle(r);
+        activeReply = { id: m.id, s: who, p: msgSummary(m).slice(0, 110) };
+        $("replySender").textContent = `رد على ${who}`;
+        $("replyPreview").textContent = activeReply.p;
+        $("replyBar").classList.add("show");
+        $("msgInput").focus();
+      };
+    });
+    el.querySelectorAll("[data-del]").forEach(btn => {
+      btn.onclick = async () => {
+        if (!confirm("حذف الرسالة للجميع نهائياً؟")) return;
+        const id = Number(btn.dataset.del);
+        const res = await rpc("wesal_delete_message", { p_room_hash: activeHash, p_device_id: myId, p_message_id: id });
+        if (res.ok) {
+          const idx = messages.findIndex(x => x.id === id);
+          if (idx >= 0) messages[idx] = { ...messages[idx], isDeleted: true, text: "", media: "", reactions: {} };
+          renderMessages(false);
+        }
+      };
+    });
+    el.querySelectorAll("[data-jump]").forEach(q => {
+      q.onclick = () => {
+        const target = el.querySelector(`.msg-row[data-id="${q.dataset.jump}"]`);
+        if (target) { target.scrollIntoView({ behavior: "smooth", block: "center" }); target.classList.add("highlight"); setTimeout(() => target.classList.remove("highlight"), 1400); }
+      };
+    });
+    el.querySelectorAll("[data-retry]").forEach(btn => {
+      btn.onclick = () => {
+        const m = messages.find(x => x.clientMsgId === btn.dataset.retry);
+        if (m) { m.state = "sending"; renderMessages(false); uploadMsg(m); }
+      };
+    });
+
+    if (scrollEnd) el.scrollTop = el.scrollHeight;
+  }
+
+  function updateReadTicksOnly() {
+    const pRead = partner?.last_read_msg_id || 0;
+    document.querySelectorAll("[data-tick]").forEach(el => {
+      const id = Number(el.dataset.tick);
+      if (id > 0 && id <= pRead) { el.textContent = "✓✓"; el.classList.add("tick-read"); }
+    });
+  }
+
+  async function sendReaction(mid, emoji) {
+    const myId = LS.deviceId();
+    const m = messages.find(x => x.id === mid);
+    if (m) {
+      const rx = { ...(m.reactions || {}) };
+      if (rx[myId] === emoji) delete rx[myId]; else rx[myId] = emoji;
+      m.reactions = rx; renderMessages(false);
+    }
+    await rpc("wesal_react_message", { p_room_hash: activeHash, p_device_id: myId, p_message_id: mid, p_emoji: emoji });
+  }
+
+  // --- Send Text / Image / Voice ---
+  function updateComposerBtn() {
+    const hasText = $("msgInput").value.trim().length > 0;
+    $("btnSendOrMic").textContent = hasText ? "➤" : "🎤";
+  }
+  $("msgInput").addEventListener("input", () => {
+    const ta = $("msgInput");
+    ta.style.height = "auto";
+    ta.style.height = Math.min(120, ta.scrollHeight) + "px";
+    updateComposerBtn();
+    const has = ta.value.trim().length > 0;
+    if (has) {
+      lastActivityMs = Date.now();
+      isTyping = true;
+      clearTimeout(typingTimer);
+      typingTimer = setTimeout(() => { isTyping = false; }, 3200);
+    } else {
+      isTyping = false;
+    }
+  });
+  $("msgInput").addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      if ($("msgInput").value.trim()) triggerSendText();
+    }
+  });
+  $("btnSendOrMic").onclick = () => {
+    if ($("msgInput").value.trim()) triggerSendText();
+    else startRecording();
+  };
+  $("btnCancelReply").onclick = () => { activeReply = null; $("replyBar").classList.remove("show"); };
+
+  function makeCid() { return crypto.randomUUID ? crypto.randomUUID() : ("w_" + Date.now() + "_" + Math.random().toString(36).slice(2)); }
+
+  function triggerSendText() {
+    const txt = $("msgInput").value.trim();
+    if (!txt || !activeHash) return;
+    $("msgInput").value = ""; $("msgInput").style.height = "auto";
+    isTyping = false; updateComposerBtn();
+    const m = { id: 0, rev: 0, clientMsgId: makeCid(), sender: LS.deviceId(), type: "text", text: txt, media: "", mime: "", dur: 0, reply: activeReply, reactions: {}, isDeleted: false, createdAt: Date.now(), state: "sending" };
+    activeReply = null; $("replyBar").classList.remove("show");
+    messages.push(m); renderMessages(true); uploadMsg(m);
+  }
+
+  async function uploadMsg(m) {
+    const r = getActiveRoom();
+    if (!r) return;
+    lastActivityMs = Date.now();
+    const key = await deriveKey(r.normalizedSecret, r.roomHash);
+    const payload = { k: m.type };
+    if (m.text) payload.t = m.text;
+    if (m.media) payload.m = m.media;
+    if (m.mime) payload.mm = m.mime;
+    if (m.dur) payload.d = m.dur;
+    if (m.reply) payload.r = m.reply;
+    const encPayload = await encryptStr(JSON.stringify(payload), key);
+    const res = await rpc("wesal_send_message", {
+      p_room_hash: r.roomHash, p_device_id: LS.deviceId(),
+      p_client_msg_id: m.clientMsgId, p_msg_type: m.type, p_payload_enc: encPayload
+    });
+    if (res.ok && res.message) {
+      m.id = res.message.id; m.rev = res.message.rev;
+      m.createdAt = Date.parse(res.message.created_at) || m.createdAt;
+      m.state = "sent";
+      LS.upsertRoom({ roomHash: r.roomHash, lastPreview: msgSummary(m).slice(0,90), lastMessageAt: m.createdAt, lastReadId: Math.max(r.lastReadId||0, m.id) });
+      renderRooms();
+    } else {
+      m.state = "failed"; toast(res.msg || "فشل الإرسال");
+    }
+    renderMessages(false);
+  }
+
+  // Image compress <= 250KB
+  $("btnImg").onclick = () => $("imgPicker").click();
+  $("imgPicker").onchange = async e => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !activeHash) return;
+    toast("جاري تجهيز وتشفير الصورة...");
+    try {
+      const bmp = await createImageBitmap(file);
+      let maxDim = 1200, b64 = null;
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      for (let s = 0; s < 4 && !b64; s++) {
+        const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+        canvas.width = Math.max(1, Math.round(bmp.width * scale));
+        canvas.height = Math.max(1, Math.round(bmp.height * scale));
+        ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+        for (let q = 0.8; q >= 0.35; q -= 0.12) {
+          const dataUrl = canvas.toDataURL("image/jpeg", q);
+          const raw = dataUrl.split(",")[1];
+          if (raw.length * 0.75 <= 250000) { b64 = raw; break; }
+        }
+        maxDim = Math.round(maxDim * 0.72);
+      }
+      if (!b64) return toast("الصورة كبيرة جداً");
+      const caption = $("msgInput").value.trim();
+      $("msgInput").value = ""; updateComposerBtn();
+      const m = { id: 0, rev: 0, clientMsgId: makeCid(), sender: LS.deviceId(), type: "image", text: caption, media: b64, mime: "image/jpeg", dur: 0, reply: activeReply, reactions: {}, isDeleted: false, createdAt: Date.now(), state: "sending" };
+      activeReply = null; $("replyBar").classList.remove("show");
+      messages.push(m); renderMessages(true); uploadMsg(m);
+    } catch { toast("تعذر قراءة الصورة"); }
+  };
+
+  // Voice recording
+  async function startRecording() {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast("المتصفح لا يدعم التسجيل الصوتي");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" : "audio/webm";
+      mediaRecorder = new MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: 24000 });
+      recChunks = [];
+      mediaRecorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
+      mediaRecorder.start();
+      recStartMs = Date.now();
+      $("composerNormal").style.display = "none";
+      $("btnSendOrMic").style.display = "none";
+      $("recBar").style.display = "flex";
+      $("recTimer").textContent = "0:00";
+      recInterval = setInterval(() => {
+        const sec = Math.floor((Date.now() - recStartMs) / 1000);
+        $("recTimer").textContent = fmtDur(sec);
+        if (sec >= 45) finishRecording(true);
+      }, 300);
+    } catch { toast("يرجى السماح بصلاحية الميكروفون"); }
+  }
+  function finishRecording(send) {
+    clearInterval(recInterval);
+    const mr = mediaRecorder;
+    mediaRecorder = null;
+    $("recBar").style.display = "none";
+    $("composerNormal").style.display = "flex";
+    $("btnSendOrMic").style.display = "inline-flex";
+    if (!mr) return;
+    const dur = Math.max(1, Math.floor((Date.now() - recStartMs) / 1000));
+    mr.onstop = async () => {
+      mr.stream.getTracks().forEach(t => t.stop());
+      if (!send) return;
+      const blob = new Blob(recChunks, { type: mr.mimeType || "audio/webm" });
+      if (blob.size === 0 || blob.size > 280000) return toast("التسجيل طويل جداً أو فارغ");
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      const m = { id: 0, rev: 0, clientMsgId: makeCid(), sender: LS.deviceId(), type: "voice", text: "", media: bytesToB64(buf), mime: blob.type, dur, reply: activeReply, reactions: {}, isDeleted: false, createdAt: Date.now(), state: "sending" };
+      activeReply = null; $("replyBar").classList.remove("show");
+      messages.push(m); renderMessages(true); uploadMsg(m);
+    };
+    try { mr.stop(); } catch {}
+  }
+  $("btnCancelRec").onclick = () => finishRecording(false);
+  $("btnSendRec").onclick = () => finishRecording(true);
+
+  // Header buttons
+  $("btnShowCode").onclick = $("chatHeaderInfo").onclick = () => { const r = getActiveRoom(); if (r) showShareModal(r); };
+  $("btnBannerCopy").onclick = () => { const r = getActiveRoom(); if (r) copyStr(r.pin ? `${r.displayCode}\nPIN: ${r.pin}` : r.displayCode, "تم نسخ الكود ✓"); };
+  $("btnBannerShare").onclick = () => { const r = getActiveRoom(); if (r) shareRoom(r); };
+  $("btnToggleSearch").onclick = () => { $("searchBar").classList.toggle("show"); if ($("searchBar").classList.contains("show")) $("searchInput").focus(); else { searchQuery=""; $("searchInput").value=""; renderMessages(false); } };
+  $("btnCloseSearch").onclick = () => { $("searchBar").classList.remove("show"); searchQuery=""; $("searchInput").value=""; $("searchCount").textContent=""; renderMessages(false); };
+  $("searchInput").oninput = () => {
+    searchQuery = $("searchInput").value.trim();
+    renderMessages(false);
+    $("searchCount").textContent = searchQuery ? `${messages.filter(m => !m.isDeleted && m.text.toLowerCase().includes(searchQuery.toLowerCase())).length} نتيجة` : "";
+  };
+  $("btnClearChat").onclick = async () => {
+    if (!activeHash || !confirm("مسح كل رسائل المحادثة للطرفين؟")) return;
+    const res = await rpc("wesal_clear_chat", { p_room_hash: activeHash, p_device_id: LS.deviceId() });
+    if (res.ok) { messages = []; LS.setRev(activeHash, 0); LS.upsertRoom({ roomHash: activeHash, lastPreview: "" }); renderMessages(false); renderRooms(); toast("تم مسح المحادثة ✓"); }
+  };
+  $("btnLeaveChat").onclick = async () => {
+    if (!activeHash || !confirm("مغادرة وحذف المحادثة؟")) return;
+    await rpc("wesal_leave_room", { p_room_hash: activeHash, p_device_id: LS.deviceId() });
+    LS.deleteRoom(activeHash); $("btnBack").click(); toast("تمت المغادرة");
+  };
+  $("lightboxClose").onclick = () => $("lightbox").classList.remove("show");
+  $("lightbox").onclick = e => { if (e.target === $("lightbox")) $("lightbox").classList.remove("show"); };
+
+  // Home unread poll
+  async function pollHome() {
+    const rooms = LS.rooms();
+    if (rooms.length) {
+      const res = await rpc("wesal_check_unread", {
+        p_rooms: rooms.slice(0,20).map(r => ({ room_hash: r.roomHash, after_id: r.lastReadId || 0 })),
+        p_device_id: LS.deviceId()
+      });
+      if (res.ok) {
+        for (const info of (res.rooms || [])) {
+          const saved = rooms.find(x => x.roomHash === info.room_hash);
+          if (!saved || !info.is_member) continue;
+          const key = await deriveKey(saved.normalizedSecret, saved.roomHash);
+          const pName = info.partner?.display_name_enc ? (await decryptStr(info.partner.display_name_enc, key) || saved.partnerName) : saved.partnerName;
+          let prev = saved.lastPreview;
+          const lm = info.latest_message;
+          if (lm?.id) {
+            if (lm.is_deleted) prev = "🚫 رسالة محذوفة";
+            else if (lm.msg_type === "image") prev = "📷 صورة";
+            else if (lm.msg_type === "voice") prev = "🎤 رسالة صوتية";
+            else if (lm.payload_enc) {
+              const p = await decryptStr(lm.payload_enc, key);
+              if (p) { try { prev = JSON.parse(p).t || p; } catch { prev = p; } }
+            }
+          }
+          const unread = saved.roomHash === activeHash ? 0 : (info.unread_count || 0);
+          if (unread > (saved.unreadCount || 0) && saved.roomHash !== activeHash) {
+            chime();
+            if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
+              new Notification(pName || "وصال", { body: prev || "رسالة جديدة" });
+            }
+          }
+          LS.upsertRoom({ roomHash: saved.roomHash, partnerName: pName, partnerOnline: !!info.partner?.is_online, unreadCount: unread, lastPreview: prev, lastMessageAt: lm?.created_at ? Date.parse(lm.created_at) : saved.lastMessageAt });
+        }
+        renderRooms();
+      }
+    }
+    homeTimer = setTimeout(pollHome, 6500);
+  }
+
+  refreshGreeting();
+  renderRooms();
+  if (!LS.name()) showWelcome();
+  pollHome();
+})();
+</script>
+</body>
+</html>

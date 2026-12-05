@@ -1,0 +1,125 @@
+name: Build Wesal Android APK
+
+on:
+  push:
+    branches:
+      - 'arena/73910536-repo'
+      - 'main'
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    if: hashFiles('android/settings.gradle.kts') != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Generate Android signing keystore (deterministic release/debug-signed APK)
+        working-directory: android
+        run: |
+          if [ -n "${{ secrets.WESAL_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.WESAL_KEYSTORE_BASE64 }}" | base64 -d > app/wesal-release.jks
+            echo "KEYSTORE_PASS=${{ secrets.WESAL_KEYSTORE_PASS }}" >> $GITHUB_ENV
+            echo "KEY_ALIAS=${{ secrets.WESAL_KEY_ALIAS }}" >> $GITHUB_ENV
+            echo "KEY_PASS=${{ secrets.WESAL_KEY_PASS }}" >> $GITHUB_ENV
+          else
+            keytool -genkeypair -v \
+              -keystore app/wesal-release.jks \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias wesal \
+              -storepass wesal2026 \
+              -keypass wesal2026 \
+              -dname "CN=Wesal Chat, OU=Mobile, O=Wesal, L=Cairo, C=EG"
+            echo "KEYSTORE_PASS=wesal2026" >> $GITHUB_ENV
+            echo "KEY_ALIAS=wesal" >> $GITHUB_ENV
+            echo "KEY_PASS=wesal2026" >> $GITHUB_ENV
+          fi
+
+      - name: Run Kotlin unit tests (crypto, protocol, code formatting)
+        working-directory: android
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Build signed Release APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APK signature and contents
+        working-directory: android
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK_PATH"
+          ls -lh "$APK_PATH"
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          "$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$APK_PATH"
+          "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | head -n 15
+          cp "$APK_PATH" ../Wesal-v1.0.0.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wesal-v1.0.0-apk
+          path: Wesal-v1.0.0.apk
+          retention-days: 90
+
+      - name: Live Supabase RPC smoke test
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, hashlib, uuid
+
+          BASE = "https://rwxfdtlsllzdgxrujcsb.supabase.co/rest/v1/rpc"
+          ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ3eGZkdGxzbGx6ZGd4cnVqY3NiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5MjEyOTgsImV4cCI6MjEwNzQ5NzI5OH0.WHKZXHsKpA9EuizJFTivOHOQKgxETKzotkrmGceMN80"
+
+          def rpc(name, body):
+            req = urllib.request.Request(
+              f"{BASE}/{name}",
+              data=json.dumps(body).encode(),
+              headers={
+                "apikey": ANON,
+                "Authorization": f"Bearer {ANON}",
+                "Content-Type": "application/json",
+              },
+              method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+              return json.loads(resp.read().decode())
+
+          code = "CI-SMOKE-" + uuid.uuid4().hex[:8]
+          h = hashlib.sha256(f"wesal:v1:room:{code}".encode()).hexdigest()
+          d1, d2, d3 = "ci_dev_1_" + uuid.uuid4().hex[:8], "ci_dev_2_" + uuid.uuid4().hex[:8], "ci_dev_3_" + uuid.uuid4().hex[:8]
+          try:
+            r = rpc("wesal_create_room", {"p_room_hash": h, "p_device_id": d1, "p_display_name_enc": "enc1"})
+            assert r.get("ok") is True, r
+            r = rpc("wesal_join_room", {"p_room_hash": h, "p_device_id": d2, "p_display_name_enc": "enc2"})
+            assert r.get("ok") is True and r.get("role") == 2, r
+            r = rpc("wesal_join_room", {"p_room_hash": h, "p_device_id": d3, "p_display_name_enc": "enc3"})
+            assert r.get("ok") is False and r.get("error") == "room_full", r
+            s = rpc("wesal_send_message", {"p_room_hash": h, "p_device_id": d1, "p_client_msg_id": "msg_smoke_1", "p_msg_type": "text", "p_payload_enc": "iv:ct"})
+            assert s.get("ok") is True, s
+            sy = rpc("wesal_sync", {"p_room_hash": h, "p_device_id": d2, "p_after_rev": 0})
+            assert sy.get("ok") is True and len(sy["messages"]) == 1, sy
+            print("SUPABASE_LIVE_REST_RPC_OK")
+          finally:
+            rpc("wesal_leave_room", {"p_room_hash": h, "p_device_id": d1})
+            rpc("wesal_leave_room", {"p_room_hash": h, "p_device_id": d2})
+          PY

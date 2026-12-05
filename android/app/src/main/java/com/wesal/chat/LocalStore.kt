@@ -39,6 +39,32 @@ class LocalStore(context: Context) {
         prefs.edit().putBoolean(KEY_LIVE_BG, enabled).apply()
     }
 
+    fun isAutoOpenEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_OPEN, true)
+
+    fun setAutoOpenEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_OPEN, enabled).apply()
+    }
+
+    @Synchronized
+    fun getOrCreatePendingEcdhPair(): CryptoManager.EncodedEcdhPair {
+        val priv = prefs.getString(KEY_PENDING_PRIV, null)
+        val pub = prefs.getString(KEY_PENDING_PUB, null)
+        if (!priv.isNullOrBlank() && !pub.isNullOrBlank()) {
+            return CryptoManager.EncodedEcdhPair(priv, pub)
+        }
+        return rotatePendingEcdhPair()
+    }
+
+    @Synchronized
+    fun rotatePendingEcdhPair(): CryptoManager.EncodedEcdhPair {
+        val created = CryptoManager.generateEcdhKeyPair()
+        prefs.edit()
+            .putString(KEY_PENDING_PRIV, created.privatePkcs8B64)
+            .putString(KEY_PENDING_PUB, created.publicSpkiB64)
+            .apply()
+        return created
+    }
+
     fun getDraft(roomHash: String): String =
         prefs.getString("draft_$roomHash", "").orEmpty()
 
@@ -150,6 +176,9 @@ class LocalStore(context: Context) {
         private const val KEY_DISPLAY_NAME = "display_name"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_LIVE_BG = "live_bg"
+        private const val KEY_AUTO_OPEN = "auto_open_chat"
+        private const val KEY_PENDING_PRIV = "pending_ecdh_priv"
+        private const val KEY_PENDING_PUB = "pending_ecdh_pub"
         private const val KEY_ROOMS = "saved_rooms_v1"
 
         fun avatarColorFor(seed: String): Int {

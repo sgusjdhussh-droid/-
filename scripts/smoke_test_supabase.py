@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end smoke test verifying Supabase REST RPC endpoints and RLS lock-down."""
+"""End-to-end smoke test verifying Supabase REST RPC endpoints, auto-pairing, and RLS lock-down."""
 
 import hashlib
 import json
@@ -30,7 +30,7 @@ def rpc(name: str, body: dict) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def main() -> None:
+def test_messaging_flow() -> None:
     code = "CI-SMOKE-" + uuid.uuid4().hex[:8].upper()
     room_hash = hashlib.sha256(f"wesal:v1:room:{code}".encode("utf-8")).hexdigest()
     d1 = "ci_dev_1_" + uuid.uuid4().hex[:10]
@@ -44,7 +44,6 @@ def main() -> None:
         r = rpc("wesal_join_room", {"p_room_hash": room_hash, "p_device_id": d2, "p_display_name_enc": "enc_bob"})
         assert r.get("ok") is True and r.get("role") == 2, f"join2 failed: {r}"
 
-        # 3rd device MUST be rejected (strictly 2-party room)
         r = rpc("wesal_join_room", {"p_room_hash": room_hash, "p_device_id": d3, "p_display_name_enc": "enc_intruder"})
         assert r.get("ok") is False and r.get("error") == "room_full", f"join3 should fail: {r}"
 
@@ -87,14 +86,55 @@ def main() -> None:
 
         dm = rpc("wesal_delete_message", {"p_room_hash": room_hash, "p_device_id": d1, "p_message_id": msg_id})
         assert dm.get("ok") is True, f"delete failed: {dm}"
-
-        print("SUPABASE_LIVE_REST_RPC_OK")
+        print("SUPABASE_MESSAGING_RPC_OK")
     finally:
         rpc("wesal_leave_room", {"p_room_hash": room_hash, "p_device_id": d1})
         rpc("wesal_leave_room", {"p_room_hash": room_hash, "p_device_id": d2})
 
-    # Verify direct anon table access is blocked
-    for table in ("wesal_rooms", "wesal_members", "wesal_messages"):
+
+def test_auto_pairing_flow() -> None:
+    d1 = "ci_pair_1_" + uuid.uuid4().hex[:10]
+    d2 = "ci_pair_2_" + uuid.uuid4().hex[:10]
+    d3 = "ci_pair_3_" + uuid.uuid4().hex[:10]
+    pub1 = "M" * 120
+    pub2 = "N" * 120
+    room_hash = hashlib.sha256(("ci-ecdh-" + uuid.uuid4().hex).encode("utf-8")).hexdigest()
+    pin = str(100000 + (int(uuid.uuid4().hex[:6], 16) % 899999))  # 6-digit isolated CI pin
+
+    try:
+        # Host & join via PIN (isolated so we never collide with a real user waiting in the live lobby)
+        r1 = rpc("wesal_pair_auto_heartbeat", {"p_device_id": d1, "p_name": "CI_Host", "p_pub_spki": pub1, "p_auto_knock": False, "p_pin_code": pin})
+        assert r1.get("ok") is True and r1.get("mode") == "waiting", r1
+
+        r2 = rpc("wesal_pair_join_pin", {"p_pin_code": pin, "p_guest_device_id": d2, "p_guest_name": "CI_Guest", "p_guest_pub_spki": pub2})
+        assert r2.get("ok") is True and r2.get("host_name") == "CI_Host", r2
+
+        r3 = rpc("wesal_pair_auto_heartbeat", {"p_device_id": d1, "p_name": "CI_Host", "p_pub_spki": pub1, "p_auto_knock": False, "p_pin_code": pin})
+        assert r3.get("ok") is True and r3.get("mode") == "incoming_knock" and r3.get("guest_pub_spki") == pub2, r3
+        pair_id = r3["pair_id"]
+
+        r4 = rpc("wesal_pair_approve", {"p_pair_id": pair_id, "p_host_device_id": d1, "p_room_hash": room_hash, "p_host_name_enc": "enc_h", "p_guest_name_enc": "enc_g"})
+        assert r4.get("ok") is True, r4
+
+        # 3rd intruder MUST be blocked immediately after approve
+        rj = rpc("wesal_join_room", {"p_room_hash": room_hash, "p_device_id": d3, "p_display_name_enc": "enc_bad"})
+        assert rj.get("ok") is False and rj.get("error") == "room_full", rj
+
+        r5 = rpc("wesal_pair_auto_heartbeat", {"p_device_id": d2, "p_name": "CI_Guest", "p_pub_spki": pub2, "p_auto_knock": False})
+        assert r5.get("ok") is True and r5.get("mode") == "approved_guest" and r5.get("room_hash") == room_hash and r5.get("host_pub_spki") == pub1, r5
+
+        rc = rpc("wesal_pair_consume", {"p_pair_id": pair_id, "p_guest_device_id": d2})
+        assert rc.get("ok") is True, rc
+        print("SUPABASE_AUTO_PAIRING_RPC_OK")
+    finally:
+        rpc("wesal_pair_cancel", {"p_device_id": d1})
+        rpc("wesal_pair_cancel", {"p_device_id": d2})
+        rpc("wesal_leave_room", {"p_room_hash": room_hash, "p_device_id": d1})
+        rpc("wesal_leave_room", {"p_room_hash": room_hash, "p_device_id": d2})
+
+
+def test_rls_blocked() -> None:
+    for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions"):
         req = urllib.request.Request(
             f"{BASE_URL}/rest/v1/{table}?select=*",
             headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
@@ -105,6 +145,12 @@ def main() -> None:
         except urllib.error.HTTPError as exc:
             assert exc.code in (401, 403), f"Expected 401/403 on {table}, got {exc.code}"
     print("RLS_BLOCKED_DIRECT_TABLE_ACCESS_OK")
+
+
+def main() -> None:
+    test_messaging_flow()
+    test_auto_pairing_flow()
+    test_rls_blocked()
 
 
 if __name__ == "__main__":

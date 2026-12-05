@@ -46,7 +46,7 @@
                 android:id="@+id/tvSubtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="تشفير طرف لطرف 🔒"
+                android:text="تشفير تلقائي طرف لطرف 🔒"
                 android:textColor="@color/brand_primary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -75,93 +75,14 @@
         android:layout_height="1dp"
         android:background="@color/divider" />
 
-    <!-- Dual Action Strip (always visible when user has rooms) -->
-    <LinearLayout
-        android:id="@+id/actionStrip"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingHorizontal="14dp"
-        android:paddingTop="14dp"
-        android:paddingBottom="8dp">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnCreateRoom"
-            android:layout_width="0dp"
-            android:layout_height="50dp"
-            android:layout_marginEnd="6dp"
-            android:layout_weight="1"
-            android:text="+ محادثة جديدة"
-            android:textColor="@color/brand_on_primary"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            app:backgroundTint="@color/brand_primary"
-            app:cornerRadius="14dp" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnJoinRoom"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="0dp"
-            android:layout_height="50dp"
-            android:layout_marginStart="6dp"
-            android:layout_weight="1"
-            android:text="دخول بكود"
-            android:textColor="@color/brand_primary"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            app:cornerRadius="14dp"
-            app:strokeColor="@color/brand_primary"
-            app:strokeWidth="1.5dp" />
-    </LinearLayout>
-
-    <!-- User Profile Pill -->
-    <LinearLayout
-        android:id="@+id/profileBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="4dp">
-
-        <TextView
-            android:id="@+id/tvGreeting"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/tvBgStatus"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_date_pill"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="4dp"
-            android:text="🔔 الإشعارات الفورية: مفعّلة"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <!-- Main content container -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/rvRooms"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:paddingHorizontal="12dp"
-            android:paddingTop="6dp"
-            android:paddingBottom="24dp" />
-
-        <!-- Empty State Hero -->
+        <!-- 1. FIRST-LAUNCH INLINE ONBOARDING (no popup, 1 tap to auto-connect!) -->
         <ScrollView
-            android:id="@+id/emptyState"
+            android:id="@+id/onboardingView"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:fillViewport="true"
@@ -175,8 +96,8 @@
                 android:padding="28dp">
 
                 <ImageView
-                    android:layout_width="86dp"
-                    android:layout_height="86dp"
+                    android:layout_width="92dp"
+                    android:layout_height="92dp"
                     android:contentDescription="@string/app_name"
                     android:src="@mipmap/ic_launcher_round" />
 
@@ -184,10 +105,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="18dp"
-                    android:gravity="center"
-                    android:text="أهلاً بك في وصال"
+                    android:text="أهلاً بك في وصال 👋"
                     android:textColor="@color/text_primary"
-                    android:textSize="24sp"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -196,46 +116,426 @@
                     android:layout_marginTop="8dp"
                     android:gravity="center"
                     android:lineSpacingExtra="4dp"
-                    android:text="ابعت رسايل وصور ورسايل صوتية بين جهازك وجهاز تاني أونلاين مجاناً — بدون رقم تليفون ولا حساب."
+                    android:text="افتح التطبيق على جهازك والجهاز التاني وهيتوصلوا ببعض تلقائياً — بدون أكواد ولا لصق ولا رقم تليفون!"
                     android:textColor="@color/text_secondary"
-                    android:textSize="14sp" />
+                    android:textSize="14.5sp" />
 
-                <!-- 3-step guide card -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="22dp"
+                    android:layout_marginTop="28dp"
                     android:background="@drawable/bg_card"
                     android:orientation="vertical"
-                    android:padding="18dp">
+                    android:padding="20dp">
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="إزاي تبدأ في 10 ثواني؟"
-                        android:textColor="@color/brand_primary"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <TextView
+                    <com.google.android.material.textfield.TextInputLayout
+                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:lineSpacingExtra="6dp"
-                        android:text="1️⃣ اضغط «محادثة جديدة» وهيطلعلك كود سري.\n2️⃣ ابعت الكود للشخص التاني (بالمشاركة أو النسخ).\n3️⃣ يفتح التطبيق ويدوس «دخول بكود» — وتتقفل الغرفة عليكم انتو الاتنين بس 🔒"
-                        android:textColor="@color/text_primary"
-                        android:textSize="13.5sp" />
+                        android:hint="اكتب اسمك (مثلاً: أحمد)"
+                        app:boxCornerRadiusBottomEnd="14dp"
+                        app:boxCornerRadiusBottomStart="14dp"
+                        app:boxCornerRadiusTopEnd="14dp"
+                        app:boxCornerRadiusTopStart="14dp">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/etOnboardName"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:imeOptions="actionDone"
+                            android:inputType="textPersonName"
+                            android:maxLength="32"
+                            android:maxLines="1"
+                            android:textSize="16sp" />
+                    </com.google.android.material.textfield.TextInputLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOnboardStart"
+                        android:layout_width="match_parent"
+                        android:layout_height="54dp"
+                        android:layout_marginTop="14dp"
+                        android:text="دخول واتصال تلقائي ⚡"
+                        android:textColor="@color/brand_on_primary"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/brand_primary"
+                        app:cornerRadius="14dp" />
                 </LinearLayout>
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
+                    android:layout_marginTop="18dp"
                     android:gravity="center"
-                    android:text="🔒 مشفّر بالكامل AES-256-GCM • مقفول لطرفين فقط"
+                    android:text="🔒 مشفّر تلقائياً ECDH + AES-256 • مقفول لطرفين فقط"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
         </ScrollView>
+
+        <!-- 2. LIVE ZERO-CODE AUTO-PAIRING RADAR SCREEN -->
+        <ScrollView
+            android:id="@+id/autoPairView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingHorizontal="20dp"
+                android:paddingVertical="18dp">
+
+                <!-- Back to saved chats (visible only when user already has chats) -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnBackToRooms"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_gravity="start"
+                    android:text="← رجوع لمحادثاتي"
+                    android:textColor="@color/brand_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <!-- Active 4-digit PIN pill (only shown if user chose short-PIN hosting) -->
+                <LinearLayout
+                    android:id="@+id/activePinBanner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="14dp"
+                    android:background="@drawable/bg_code_box"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="14dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="قول للشخص التاني الرقم ده بس:"
+                        android:textColor="@color/brand_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvActivePin"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:letterSpacing="0.28"
+                        android:text="4829"
+                        android:textColor="@color/text_primary"
+                        android:textDirection="ltr"
+                        android:textSize="34sp"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnExitPinMode"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:text="رجوع للبحث التلقائي ⚡"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12.5sp" />
+                </LinearLayout>
+
+                <!-- INCOMING KNOCK APPROVAL CARD (Device 1 gets 1-tap Accept!) -->
+                <LinearLayout
+                    android:id="@+id/incomingKnockCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_code_box"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:padding="24dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvKnockAvatar"
+                        android:layout_width="68dp"
+                        android:layout_height="68dp"
+                        android:background="@drawable/bg_avatar_circle"
+                        android:gravity="center"
+                        android:text="م"
+                        android:textColor="#FFFFFF"
+                        android:textSize="28sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="🔔 جهاز جاهز للاتصال!"
+                        android:textColor="@color/brand_primary"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvKnockName"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:text="منى عايزة تبدأ المحادثة معاك"
+                        android:textColor="@color/text_primary"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center"
+                        android:text="بضغطة «قبول» بتتشفّر المحادثة وتتقفل عليكم انتو الاتنين بس 🔒"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnApproveKnock"
+                        android:layout_width="match_parent"
+                        android:layout_height="54dp"
+                        android:layout_marginTop="18dp"
+                        android:text="قبول وبدء الشات الآن ✓"
+                        android:textColor="@color/brand_on_primary"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/brand_primary"
+                        app:cornerRadius="14dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRejectKnock"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:text="رفض (مش الشخص ده)"
+                        android:textColor="@color/status_danger"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <!-- WAITING / KNOCKING RADAR CARD -->
+                <LinearLayout
+                    android:id="@+id/radarCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/bg_card"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:padding="26dp">
+
+                    <FrameLayout
+                        android:layout_width="136dp"
+                        android:layout_height="136dp">
+
+                        <View
+                            android:id="@+id/radarRingOuter"
+                            android:layout_width="132dp"
+                            android:layout_height="132dp"
+                            android:layout_gravity="center"
+                            android:alpha="0.35"
+                            android:background="@drawable/bg_radar_ring" />
+
+                        <View
+                            android:id="@+id/radarRingInner"
+                            android:layout_width="96dp"
+                            android:layout_height="96dp"
+                            android:layout_gravity="center"
+                            android:alpha="0.65"
+                            android:background="@drawable/bg_radar_ring" />
+
+                        <TextView
+                            android:id="@+id/tvRadarIcon"
+                            android:layout_width="64dp"
+                            android:layout_height="64dp"
+                            android:layout_gravity="center"
+                            android:background="@drawable/bg_circle_brand"
+                            android:gravity="center"
+                            android:text="⚡"
+                            android:textSize="28sp" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:id="@+id/tvRadarTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="18dp"
+                        android:gravity="center"
+                        android:text="جاهز للاتصال التلقائي..."
+                        android:textColor="@color/text_primary"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvRadarDesc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:lineSpacingExtra="4dp"
+                        android:text="افتح تطبيق «وصال» على الجهاز التاني بس — هيلاقيك تلقائياً خلال ثانية من غير أي كود!"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="14sp" />
+
+                    <ProgressBar
+                        android:id="@+id/pbRadar"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:layout_marginTop="14dp"
+                        android:visibility="gone" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRadarAction"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="14dp"
+                        android:paddingHorizontal="20dp"
+                        android:text="إلغاء الطلب"
+                        android:textColor="@color/brand_primary"
+                        android:visibility="gone"
+                        app:cornerRadius="12dp"
+                        app:strokeColor="@color/brand_primary" />
+
+                    <!-- Nearby hosts list (shown when >1 waiting device is online) -->
+                    <LinearLayout
+                        android:id="@+id/nearbyContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="18dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="8dp"
+                            android:text="أجهزة جاهزة الآن — اضغط للاتصال:"
+                            android:textColor="@color/brand_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:id="@+id/nearbyList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Simple 2-step hint -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:gravity="center"
+                    android:lineSpacingExtra="3dp"
+                    android:text="✨ بعد أول ربط، التطبيق هيفتح جوه الشات مباشرة تلقائياً كل مرة!"
+                    android:textColor="@color/brand_primary"
+                    android:textSize="12.5sp" />
+
+                <!-- Optional Short 4-Digit PIN fallback -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnShortPin"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="10dp"
+                    android:text="خيارات أخرى: ربط برقم 4 أرقام"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- 3. SAVED CHATS VIEW (when user already has 1+ paired chats) -->
+        <LinearLayout
+            android:id="@+id/roomsView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp"
+                android:paddingTop="14dp"
+                android:paddingBottom="8dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnStartAutoPair"
+                    android:layout_width="0dp"
+                    android:layout_height="50dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1.5"
+                    android:text="⚡ ربط جهاز جديد تلقائياً"
+                    android:textColor="@color/brand_on_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/brand_primary"
+                    app:cornerRadius="14dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRoomsShortPin"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="50dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="0.85"
+                    android:text="4 أرقام"
+                    android:textColor="@color/brand_primary"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="14dp"
+                    app:strokeColor="@color/brand_primary"
+                    app:strokeWidth="1.5dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="4dp">
+
+                <TextView
+                    android:id="@+id/tvGreeting"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/tvBgStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_date_pill"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp"
+                    android:text="🔔 الإشعارات: مفعّلة"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvRooms"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:paddingHorizontal="12dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="24dp" />
+        </LinearLayout>
     </FrameLayout>
 </LinearLayout>

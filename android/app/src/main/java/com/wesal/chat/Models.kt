@@ -18,6 +18,8 @@ data class SavedRoom(
     val partnerOnline: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 ) {
+    fun isAutoPaired(): Boolean = normalizedSecret.startsWith(CryptoManager.ECDH_PREFIX)
+
     fun effectiveTitle(): String = when {
         partnerName.isNotBlank() -> partnerName
         customLabel.isNotBlank() -> customLabel
@@ -231,6 +233,24 @@ data class UnreadRoomResult(
     val latestCreatedAtMs: Long,
     val partnerNameEnc: String?,
     val partnerOnline: Boolean
+)
+
+data class NearbyHost(
+    val pairId: String,
+    val hostName: String
+)
+
+data class PairHeartbeatResult(
+    val mode: String, // "waiting" | "knocking" | "incoming_knock" | "approved_guest" | "approved_host" | "rejected"
+    val pairId: String = "",
+    val pinCode: String = "",
+    val hostName: String = "",
+    val hostPubSpki: String = "",
+    val guestDeviceId: String = "",
+    val guestName: String = "",
+    val guestPubSpki: String = "",
+    val roomHash: String = "",
+    val nearbyHosts: List<NearbyHost> = emptyList()
 )
 
 sealed class ApiResult<out T> {

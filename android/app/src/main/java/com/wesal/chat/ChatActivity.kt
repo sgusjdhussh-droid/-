@@ -208,12 +208,21 @@ class ChatActivity : AppCompatActivity() {
 
     private fun setupHeader() {
         updateHeaderText()
-        b.btnBack.setOnClickListener { finish() }
+        b.btnBack.setOnClickListener {
+            if (isTaskRoot) {
+                startActivity(
+                    Intent(this, MainActivity::class.java)
+                        .putExtra(MainActivity.EXTRA_STAY_HOME, true)
+                )
+            }
+            finish()
+        }
+        b.btnShareCode.visibility = if (room.isAutoPaired()) View.GONE else View.VISIBLE
         b.btnShareCode.setOnClickListener { showShareCodeDialog() }
         b.headerTitleBox.setOnClickListener { showShareCodeDialog() }
         b.btnMore.setOnClickListener { anchor ->
             val menu = PopupMenu(this, anchor)
-            menu.menu.add(0, 1, 0, "🔐 كود المحادثة والمشاركة")
+            menu.menu.add(0, 1, 0, if (room.isAutoPaired()) "🔒 معلومات التشفير" else "🔐 كود المحادثة والمشاركة")
             menu.menu.add(0, 2, 1, "🔍 بحث في الرسائل")
             menu.menu.add(0, 3, 2, "🧹 مسح المحادثة للطرفين")
             menu.menu.add(0, 4, 3, "🚪 مغادرة وحذف المحادثة")
@@ -271,7 +280,7 @@ class ChatActivity : AppCompatActivity() {
             }
         }
 
-        b.waitingBanner.visibility = if (memberCount < 2 && ps == null) View.VISIBLE else View.GONE
+        b.waitingBanner.visibility = if (!room.isAutoPaired() && memberCount < 2 && ps == null) View.VISIBLE else View.GONE
         b.tvOfflineBar.visibility = if (consecutiveFailures >= 2) View.VISIBLE else View.GONE
     }
 
@@ -1123,6 +1132,19 @@ class ChatActivity : AppCompatActivity() {
     // --- Helpers ---
 
     private fun showShareCodeDialog() {
+        if (room.isAutoPaired()) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("🔒 محادثة خاصة ومشفّرة")
+                .setMessage(
+                    "مربوطة تلقائياً ومقفولة على جهازك وجهاز «${room.effectiveTitle()}» فقط.\n\n" +
+                        "• تبادل المفاتيح: ECDH P-256\n" +
+                        "• التشفير: AES-256-GCM (طرف لطرف)\n" +
+                        "• بصمة الغرفة: ${room.roomHash.take(12).uppercase()}"
+                )
+                .setPositiveButton("تمام", null)
+                .show()
+            return
+        }
         val db = DialogShareCodeBinding.inflate(layoutInflater)
         db.tvCode.text = room.displayCode
         if (room.pin.isNotEmpty()) {

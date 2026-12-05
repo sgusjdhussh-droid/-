@@ -109,4 +109,53 @@ class CryptoManagerTest {
         assertEquals("c118e1b025450cd141130e7d2158d8f692b265505569b4cb6a2110990410abc9", hash)
         assertEquals("9c5e8a3af510ad8baa51a3318e26f56914f77ef1c7d02fbb3956ea7340f3d982", keyHex)
     }
+
+    @Test
+    fun ecdhP256KeyExchangeRoundTripAndEncrypt() {
+        val alice = CryptoManager.generateEcdhKeyPair()
+        val bob = CryptoManager.generateEcdhKeyPair()
+        val roomHash = CryptoManager.generateRandomRoomHash()
+        assertEquals(64, roomHash.length)
+
+        val secretAlice = CryptoManager.deriveEcdhRoomSecret(alice.privatePkcs8B64, bob.publicSpkiB64, roomHash)
+        val secretBob = CryptoManager.deriveEcdhRoomSecret(bob.privatePkcs8B64, alice.publicSpkiB64, roomHash)
+        assertEquals(secretAlice, secretBob)
+        assertTrue(secretAlice.startsWith(CryptoManager.ECDH_PREFIX))
+
+        val keyAlice = CryptoManager.deriveAesKey(secretAlice, roomHash)
+        val keyBob = CryptoManager.deriveAesKey(secretBob, roomHash)
+        val ct = CryptoManager.encryptString("دخول تلقائي مشفّر ⚡🔒", keyAlice)
+        assertEquals("دخول تلقائي مشفّر ⚡🔒", CryptoManager.decryptString(ct, keyBob))
+
+        val pin = CryptoManager.generateShortPin()
+        assertTrue(pin.matches(Regex("^[1-9][0-9]{3}$")))
+    }
+
+    @Test
+    fun ecdhP256MatchesWebCryptoVector() {
+        // Generated using Node.js Web Crypto API (ECDH P-256 PKCS#8 + SPKI)
+        val pkcs8 = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgQFanDFgfYIAEYAqXaXo43Z2Z7oj7OJFa7oI2tdWf2UyhRANCAATUUKPuP0YYPtvGkFfOKw8JZi3sPcWb6QK3VG58K9a9u/ZiSMhGS2vRGFnfUUaCoyitSbN79J7EJStMch07RxGO"
+        val peerSpki = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE//jW/QLpW87FCgEhv4VcxwUgtFdN02PszPgsNGPlbdriDUwH1HblvDR/5c7obFE3CJ2b807gMURobRaCtNK59w=="
+        val roomHash = "a".repeat(64)
+        val secret = CryptoManager.deriveEcdhRoomSecret(pkcs8, peerSpki, roomHash)
+        val key = CryptoManager.deriveAesKey(secret, roomHash)
+        assertEquals(
+            "2109c8e2d01ba987d435545dc7de1649f4f43b54a2dd0eca0257291fa3100147",
+            CryptoManager.bytesToHex(key.encoded)
+        )
+    }
+
+    @Test
+    fun normalizeTo32BytesHandlesShortAndSignByte() {
+        val short = byteArrayOf(1, 2, 3)
+        val padded = CryptoManager.normalizeTo32Bytes(short)
+        assertEquals(32, padded.size)
+        assertEquals(0, padded[0].toInt())
+        assertEquals(3, padded[31].toInt())
+
+        val withSign = ByteArray(33).apply { this[0] = 0; this[32] = 0x7F }
+        val trimmed = CryptoManager.normalizeTo32Bytes(withSign)
+        assertEquals(32, trimmed.size)
+        assertEquals(0x7F, trimmed[31].toInt())
+    }
 }

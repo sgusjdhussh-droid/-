@@ -64,6 +64,11 @@ object SupabaseApi {
         "not_member" -> "أنت غير منضم لهذه المحادثة"
         "payload_too_large" -> "حجم الملف كبير جداً — جرّب صورة أصغر أو تسجيل أقصر"
         "invalid_name" -> "يرجى كتابة اسم صالح"
+        "invalid_pin" -> "اكتب 4 أرقام صحيحة"
+        "pin_not_found" -> "الرقم غير صحيح أو الشخص التاني قفل شاشة الربط"
+        "pin_in_use" -> "الرقم مستخدم حالياً — جرّب رقم تاني"
+        "pair_unavailable" -> "الجهاز لم يعد متاحاً للربط — حاول مرة أخرى"
+        "pair_not_found" -> "انتهى طلب الربط — اطلب من الطرف التاني المحاولة مرة أخرى"
         "network" -> "لا يوجد اتصال بالإنترنت"
         else -> "حدث خطأ ($code) — حاول مرة أخرى"
     }
@@ -277,6 +282,143 @@ object SupabaseApi {
                 }
                 ApiResult.Success(out)
             }
+            is ApiResult.Error -> res
+        }
+    }
+
+    // --- Zero-Code Automatic Pairing (ECDH P-256) ---
+
+    suspend fun pairAutoHeartbeat(
+        deviceId: String,
+        name: String,
+        pubSpki: String,
+        autoKnock: Boolean = true,
+        pinCode: String? = null
+    ): ApiResult<PairHeartbeatResult> {
+        val body = JSONObject().apply {
+            put("p_device_id", deviceId)
+            put("p_name", name)
+            put("p_pub_spki", pubSpki)
+            put("p_auto_knock", autoKnock)
+            put("p_pin_code", pinCode ?: JSONObject.NULL)
+        }
+        return when (val res = callRpc("wesal_pair_auto_heartbeat", body)) {
+            is ApiResult.Success -> {
+                val o = res.data
+                val nearbyArr = o.optJSONArray("nearby_hosts") ?: JSONArray()
+                val nearby = ArrayList<NearbyHost>(nearbyArr.length())
+                for (i in 0 until nearbyArr.length()) {
+                    val item = nearbyArr.getJSONObject(i)
+                    nearby.add(
+                        NearbyHost(
+                            pairId = item.optString("pair_id", ""),
+                            hostName = item.optString("host_name", "جهاز")
+                        )
+                    )
+                }
+                ApiResult.Success(
+                    PairHeartbeatResult(
+                        mode = o.optString("mode", "waiting"),
+                        pairId = o.optString("pair_id", ""),
+                        pinCode = o.optString("pin_code", ""),
+                        hostName = o.optString("host_name", ""),
+                        hostPubSpki = o.optString("host_pub_spki", ""),
+                        guestDeviceId = o.optString("guest_device_id", ""),
+                        guestName = o.optString("guest_name", ""),
+                        guestPubSpki = o.optString("guest_pub_spki", ""),
+                        roomHash = o.optString("room_hash", ""),
+                        nearbyHosts = nearby
+                    )
+                )
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun pairKnock(
+        pairId: String,
+        guestDeviceId: String,
+        guestName: String,
+        guestPubSpki: String
+    ): ApiResult<String> {
+        val body = JSONObject().apply {
+            put("p_pair_id", pairId)
+            put("p_guest_device_id", guestDeviceId)
+            put("p_guest_name", guestName)
+            put("p_guest_pub_spki", guestPubSpki)
+        }
+        return when (val res = callRpc("wesal_pair_knock", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optString("host_name", ""))
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun pairJoinPin(
+        pinCode: String,
+        guestDeviceId: String,
+        guestName: String,
+        guestPubSpki: String
+    ): ApiResult<String> {
+        val body = JSONObject().apply {
+            put("p_pin_code", pinCode)
+            put("p_guest_device_id", guestDeviceId)
+            put("p_guest_name", guestName)
+            put("p_guest_pub_spki", guestPubSpki)
+        }
+        return when (val res = callRpc("wesal_pair_join_pin", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optString("host_name", ""))
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun pairApprove(
+        pairId: String,
+        hostDeviceId: String,
+        roomHash: String,
+        hostNameEnc: String,
+        guestNameEnc: String
+    ): ApiResult<String> {
+        val body = JSONObject().apply {
+            put("p_pair_id", pairId)
+            put("p_host_device_id", hostDeviceId)
+            put("p_room_hash", roomHash)
+            put("p_host_name_enc", hostNameEnc)
+            put("p_guest_name_enc", guestNameEnc)
+        }
+        return when (val res = callRpc("wesal_pair_approve", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optString("room_hash", roomHash))
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun pairReject(pairId: String, hostDeviceId: String): ApiResult<Unit> {
+        val body = JSONObject().apply {
+            put("p_pair_id", pairId)
+            put("p_host_device_id", hostDeviceId)
+        }
+        return when (val res = callRpc("wesal_pair_reject", body)) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun pairConsume(pairId: String, guestDeviceId: String): ApiResult<Unit> {
+        val body = JSONObject().apply {
+            put("p_pair_id", pairId)
+            put("p_guest_device_id", guestDeviceId)
+        }
+        return when (val res = callRpc("wesal_pair_consume", body)) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun pairCancel(deviceId: String): ApiResult<Unit> {
+        val body = JSONObject().apply {
+            put("p_device_id", deviceId)
+        }
+        return when (val res = callRpc("wesal_pair_cancel", body)) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
             is ApiResult.Error -> res
         }
     }

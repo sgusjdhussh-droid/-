@@ -1,9 +1,15 @@
 package com.wesal.chat
 
 import java.nio.charset.StandardCharsets
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.X509EncodedKeySpec
 import javax.crypto.Cipher
+import javax.crypto.KeyAgreement
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -11,14 +17,19 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * End-to-End Encryption manager (cross-compatible with the Wesal Web Companion).
  *
- * Protocol v1:
- *  - normalizedSecret = canonical form of room code (+ optional "#PIN")
- *  - roomHash = hex(SHA-256("wesal:v1:room:" + normalizedSecret))
- *  - aesKey = PBKDF2-HMAC-SHA256(normalizedSecret, "wesal:v1:salt:" + roomHash, 10000, 32 bytes)
- *  - ciphertext string = Base64(iv_12_bytes) + ":" + Base64(aes_256_gcm_ct_plus_tag_16_bytes)
+ * Supports two seamless room key modes:
+ *  1. v2 Automatic ECDH P-256 ("ecdh:<base64_32_byte_key>"):
+ *     - Keypair generated per pairing session using secp256r1 (P-256).
+ *     - Public key exchanged as X.509 SPKI Base64.
+ *     - Shared secret normalized to 32 big-endian bytes.
+ *     - aesKey = SHA-256("wesal:v2:ecdh:" + hex(shared32) + ":" + roomHash)
+ *  2. v1 Passphrase / Code (PBKDF2-HMAC-SHA256, 10,000 iterations) — backward compatible.
+ *
+ * Ciphertext format: Base64(iv_12_bytes) + ":" + Base64(aes_256_gcm_ct_plus_tag_16_bytes)
  */
 object CryptoManager {
 
+    const val ECDH_PREFIX = "ecdh:"
     private const val CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
     private const val GCM_IV_LEN = 12
     private const val GCM_TAG_BITS = 128
@@ -32,7 +43,67 @@ object CryptoManager {
             size > 24
     }
 
-    /** Generates a high-entropy, easy-to-read pairing code like WS-4K9M-X7P2-R3Q8 (~60 bits). */
+    data class EncodedEcdhPair(
+        val privatePkcs8B64: String,
+        val publicSpkiB64: String
+    )
+
+    /** Generates a P-256 (secp256r1) ECDH keypair encoded as PKCS#8 (private) & X.509 SPKI (public). */
+    fun generateEcdhKeyPair(): EncodedEcdhPair {
+        val kpg = KeyPairGenerator.getInstance("EC")
+        kpg.initialize(ECGenParameterSpec("secp256r1"), secureRandom)
+        val kp = kpg.generateKeyPair()
+        return EncodedEcdhPair(
+            privatePkcs8B64 = encodeBase64(kp.private.encoded),
+            publicSpkiB64 = encodeBase64(kp.public.encoded)
+        )
+    }
+
+    /** Generates a cryptographically random 64-char hex room hash (256-bit). */
+    fun generateRandomRoomHash(): String {
+        val buf = ByteArray(32)
+        secureRandom.nextBytes(buf)
+        return bytesToHex(buf)
+    }
+
+    /** Generates an easy 4-digit numeric PIN (1000..9999) for optional short-PIN pairing. */
+    fun generateShortPin(): String = (1000 + secureRandom.nextInt(9000)).toString()
+
+    /**
+     * Computes the exact same 256-bit AES room secret on both Android and Web Crypto API:
+     *   "ecdh:" + Base64(SHA-256("wesal:v2:ecdh:" + hex(shared32) + ":" + roomHash))
+     */
+    fun deriveEcdhRoomSecret(
+        myPrivatePkcs8B64: String,
+        peerPublicSpkiB64: String,
+        roomHash: String
+    ): String {
+        val kf = KeyFactory.getInstance("EC")
+        val privKey = kf.generatePrivate(PKCS8EncodedKeySpec(decodeBase64(myPrivatePkcs8B64)))
+        val peerPub = kf.generatePublic(X509EncodedKeySpec(decodeBase64(peerPublicSpkiB64)))
+        val ka = KeyAgreement.getInstance("ECDH")
+        ka.init(privKey)
+        ka.doPhase(peerPub, true)
+        val shared32 = normalizeTo32Bytes(ka.generateSecret())
+        val material = "wesal:v2:ecdh:${bytesToHex(shared32)}:$roomHash".toByteArray(StandardCharsets.UTF_8)
+        val aesRaw = MessageDigest.getInstance("SHA-256").digest(material)
+        return ECDH_PREFIX + encodeBase64(aesRaw)
+    }
+
+    internal fun normalizeTo32Bytes(raw: ByteArray): ByteArray {
+        if (raw.size == 32) return raw
+        val out = ByteArray(32)
+        if (raw.size > 32) {
+            // Strip any leading zero sign byte(s) while preserving the lowest 32 big-endian bytes
+            System.arraycopy(raw, raw.size - 32, out, 0, 32)
+        } else {
+            // Left-pad with zeros to 32 big-endian bytes
+            System.arraycopy(raw, 0, out, 32 - raw.size, raw.size)
+        }
+        return out
+    }
+
+    /** Generates a high-entropy pairing code like WS-4K9M-X7P2-R3Q8 (legacy/optional). */
     fun generatePairingCode(): String {
         val sb = StringBuilder("WS")
         repeat(3) {
@@ -54,7 +125,6 @@ object CryptoManager {
             val g3 = match.groupValues[3].uppercase()
             return "WS-$g1-$g2-$g3"
         }
-        // Fallback: look for a line labeled "الكود:" or return cleaned single text
         val lines = trimmed.lines().map { it.trim() }.filter { it.isNotEmpty() }
         for (line in lines) {
             if (line.startsWith("الكود:") || line.startsWith("الكود :")) {
@@ -99,15 +169,22 @@ object CryptoManager {
     }
 
     fun deriveAesKey(normalizedSecret: String, roomHash: String = deriveRoomHash(normalizedSecret)): SecretKeySpec {
+        val cacheKey = "$roomHash:${normalizedSecret.hashCode()}"
         synchronized(keyCache) {
-            keyCache[roomHash]?.let { return it }
+            keyCache[cacheKey]?.let { return it }
         }
-        val password = normalizedSecret.toByteArray(StandardCharsets.UTF_8)
-        val salt = "wesal:v1:salt:$roomHash".toByteArray(StandardCharsets.UTF_8)
-        val rawKey = pbkdf2HmacSha256(password, salt, AppConfig.PBKDF2_ITERATIONS, 32)
+        val rawKey = if (normalizedSecret.startsWith(ECDH_PREFIX)) {
+            val decoded = decodeBase64(normalizedSecret.removePrefix(ECDH_PREFIX))
+            require(decoded.size == 32) { "Invalid ECDH AES key length: ${decoded.size}" }
+            decoded
+        } else {
+            val password = normalizedSecret.toByteArray(StandardCharsets.UTF_8)
+            val salt = "wesal:v1:salt:$roomHash".toByteArray(StandardCharsets.UTF_8)
+            pbkdf2HmacSha256(password, salt, AppConfig.PBKDF2_ITERATIONS, 32)
+        }
         val spec = SecretKeySpec(rawKey, "AES")
         synchronized(keyCache) {
-            keyCache[roomHash] = spec
+            keyCache[cacheKey] = spec
         }
         return spec
     }
@@ -146,7 +223,6 @@ object CryptoManager {
         dkLen: Int
     ): ByteArray {
         val mac = Mac.getInstance("HmacSHA256")
-        // In HMAC, an empty key is mathematically identical to a zero byte (block zero-padded)
         val keyBytes = if (password.isEmpty()) byteArrayOf(0) else password
         mac.init(SecretKeySpec(keyBytes, "HmacSHA256"))
         val hLen = 32
@@ -193,7 +269,6 @@ object CryptoManager {
         for (i in B64_ALPHA.indices) this[B64_ALPHA[i].code] = i
     }
 
-    /** Pure RFC 4648 Base64 encoder (no line wraps, safe on API 24+ and JVM tests). */
     fun encodeBase64(data: ByteArray): String {
         if (data.isEmpty()) return ""
         val out = StringBuilder(((data.size + 2) / 3) * 4)
@@ -213,7 +288,6 @@ object CryptoManager {
         return out.toString()
     }
 
-    /** Pure RFC 4648 Base64 decoder (ignores whitespace, safe on API 24+ and JVM tests). */
     fun decodeBase64(input: String): ByteArray {
         val cleaned = input.filter { !it.isWhitespace() }
         if (cleaned.isEmpty()) return ByteArray(0)

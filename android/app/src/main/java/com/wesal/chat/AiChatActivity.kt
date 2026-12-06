@@ -18,7 +18,8 @@ import com.wesal.chat.databinding.ActivityAiChatBinding
 import kotlinx.coroutines.launch
 
 /**
- * Wesal AI assistant: free by default (no key), optional own API key.
+ * Wesal AI assistant: free with no key (online free services with automatic
+ * failover to the on-device LocalAi), optional own API key.
  * It only processes text the user types/pastes here — it never reads chats.
  */
 class AiChatActivity : AppCompatActivity() {
@@ -40,7 +41,8 @@ class AiChatActivity : AppCompatActivity() {
             addBubble(
                 "ai",
                 "أهلاً! أنا مساعد وصال 🤖\n" +
-                    "أقدر أترجم، ألخّص، أعيد صياغة كلامك، أو أقترح ردود — اكتب أو الصق أي نص تحت.\n" +
+                    "أقدر أترجم، ألخّص، أعيد صياغة كلامك، أقترح ردود، وأحسب — اكتب أو الصق أي نص تحت.\n" +
+                    "✨ مجاني بالكامل ومن غير مفتاح، ولو النت قطع بكمل على جهازك من غير إنترنت.\n" +
                     "🔒 ملحوظة خصوصية: أنا مش بقرأ محادثاتك لوحدي أبداً؛ بشتغل بس على النص اللي تبعته هنا بنفسك.",
                 animate = false
             )
@@ -100,7 +102,7 @@ class AiChatActivity : AppCompatActivity() {
             AiHelper.PROVIDER_GEMINI -> "Gemini بمفتاحك الخاص 🔑"
             AiHelper.PROVIDER_GROQ -> "Groq بمفتاحك الخاص 🔑"
             AiHelper.PROVIDER_OPENAI -> "OpenAI بمفتاحك الخاص 🔑"
-            else -> "وضع مجاني — من غير مفتاح ✨"
+            else -> "مجاني ✨ أونلاين + محلي بدون إنترنت"
         }
     }
 
@@ -108,12 +110,31 @@ class AiChatActivity : AppCompatActivity() {
         val input = b.etAiInput.text?.toString()?.trim().orEmpty()
         if (input.isBlank()) return
         b.etAiInput.text?.clear()
-        // give the AI the last few turns as context
-        val context = history.takeLast(4).joinToString("\n") { (role, text) ->
-            (if (role == "user") "المستخدم: " else "المساعد: ") + text.take(600)
+        sendChat(input)
+    }
+
+    /** Multi-turn chat: real conversation history goes to the provider chain. */
+    private fun sendChat(userText: String) {
+        if (sending) return
+        sending = true
+        val pastHistory = ArrayList(history)
+        addBubble("user", userText, animate = true)
+        history.add("user" to userText)
+        val typingBubble = addTypingBubble()
+        lifecycleScope.launch {
+            val res = AiHelper.chat(store, pastHistory, userText)
+            typingBubble?.let { b.aiMessages.removeView(it) }
+            sending = false
+            when (res) {
+                is ApiResult.Success -> {
+                    addBubble("ai", res.data, animate = true)
+                    history.add("ai" to res.data)
+                }
+                is ApiResult.Error -> addBubble("ai", "⚠️ ${res.message}", animate = true)
+            }
+            store.saveAiHistory(history)
+            scrollDown()
         }
-        val prompt = if (context.isBlank()) input else "سياق محادثتنا:\n$context\n\nطلب المستخدم دلوقتي:\n$input"
-        sendPrompt(prompt, displayText = input)
     }
 
     private fun sendPrompt(prompt: String, displayText: String) {
@@ -204,7 +225,7 @@ class AiChatActivity : AppCompatActivity() {
 
     private fun showAiSettings() {
         val providers = arrayOf(
-            "✨ مجاني (من غير مفتاح) — Pollinations",
+            "✨ مجاني بالكامل (من غير مفتاح) — أونلاين + محلي",
             "🔑 Google Gemini (مفتاح مجاني من AI Studio)",
             "🔑 Groq (مفتاح مجاني)",
             "🔑 OpenAI (مدفوع)"

@@ -8,24 +8,24 @@
     android:layoutDirection="rtl"
     android:orientation="vertical">
 
-    <!-- Top App Bar -->
+    <!-- Top App Bar (reference design: logo heart + round white buttons) -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/bg_surface"
-        android:elevation="2dp"
         android:gravity="center_vertical"
-        android:minHeight="62dp"
+        android:minHeight="66dp"
         android:orientation="horizontal"
         android:paddingHorizontal="16dp"
         android:paddingVertical="10dp">
 
         <ImageView
-            android:layout_width="38dp"
-            android:layout_height="38dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_app_logo"
             android:contentDescription="@string/app_name"
-            android:src="@mipmap/ic_launcher_round" />
+            android:padding="11dp"
+            android:src="@drawable/ic_heart" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -48,7 +48,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="تشفير طرف لطرف 🔒 • مجاني"
+                android:text="مشفرة 🔒"
                 android:textColor="@color/brand_primary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -85,36 +85,36 @@
 
         <ImageButton
             android:id="@+id/btnAi"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_circle_brand"
             android:contentDescription="Wesal AI"
-            android:padding="8dp"
+            android:elevation="2dp"
+            android:padding="9dp"
             android:src="@drawable/ic_ai" />
 
         <ImageButton
             android:id="@+id/btnTheme"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_icon_circle"
             android:contentDescription="تغيير المظهر"
-            android:padding="8dp"
+            android:elevation="1dp"
+            android:padding="9dp"
             android:src="@drawable/ic_theme" />
 
         <ImageButton
             android:id="@+id/btnSettings"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:background="@drawable/bg_icon_circle"
             android:contentDescription="الإعدادات"
-            android:padding="8dp"
-            android:src="@drawable/ic_settings" />
+            android:elevation="1dp"
+            android:padding="9dp"
+            android:src="@drawable/ic_sliders" />
     </LinearLayout>
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/divider" />
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -361,6 +361,7 @@
             android:id="@+id/roomsView"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:clipChildren="false"
             android:orientation="vertical"
             android:visibility="gone">
 
@@ -379,11 +380,12 @@
                     android:orientation="horizontal" />
             </HorizontalScrollView>
 
-            <!-- Quick Actions: Add by Phone + Phonebook Contacts -->
+            <!-- Quick Actions (visible entry points live in the bottom nav) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
+                android:visibility="gone"
                 android:paddingHorizontal="14dp"
                 android:paddingTop="12dp"
                 android:paddingBottom="8dp">
@@ -425,6 +427,7 @@
                 android:layout_marginHorizontal="14dp"
                 android:layout_marginBottom="6dp"
                 android:text="👥 إنشاء مجموعة مع أصدقائك"
+                android:visibility="gone"
                 android:textColor="@color/brand_primary"
                 android:textSize="13.5sp"
                 android:textStyle="bold"
@@ -436,10 +439,10 @@
             <!-- Room search -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:layout_marginHorizontal="14dp"
-                android:layout_marginTop="2dp"
-                android:layout_marginBottom="8dp"
+                android:layout_height="54dp"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="10dp"
                 android:background="@drawable/bg_search_pill"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -458,7 +461,7 @@
                     android:layout_marginStart="10dp"
                     android:layout_weight="1"
                     android:background="@null"
-                    android:hint="ابحث في محادثاتك..."
+                    android:hint="ابحث"
                     android:imeOptions="actionSearch"
                     android:inputType="text"
                     android:maxLines="1"
@@ -473,7 +476,8 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="16dp"
-                android:paddingVertical="4dp">
+                android:paddingVertical="4dp"
+                android:visibility="gone">
 
                 <TextView
                     android:id="@+id/tvGreeting"
@@ -621,8 +625,102 @@
                 android:layout_height="0dp"
                 android:layout_weight="1"
                 android:clipToPadding="false"
-                android:paddingTop="4dp"
+                android:paddingTop="6dp"
                 android:paddingBottom="24dp" />
+            <!-- Bottom navigation (reference design): أصدقاء | محادثة جديدة | مجموعة -->
+            <LinearLayout
+                android:id="@+id/bottomNav"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_bottom_nav"
+                android:clipChildren="false"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="20dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp">
+
+                <LinearLayout
+                    android:id="@+id/navFriends"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:paddingVertical="4dp">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:contentDescription="أصدقاء"
+                        android:src="@drawable/ic_group" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="أصدقاء"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/navNewChat"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clipChildren="false"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <ImageButton
+                        android:id="@+id/btnNavNewChat"
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
+                        android:layout_marginTop="-24dp"
+                        android:background="@drawable/bg_fab_pink"
+                        android:contentDescription="محادثة جديدة"
+                        android:elevation="6dp"
+                        android:padding="15dp"
+                        android:src="@drawable/ic_chat_new" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="محادثة جديدة"
+                        android:textColor="@color/accent_pink"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/navGroups"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:paddingVertical="4dp">
+
+                    <ImageView
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:contentDescription="مجموعة"
+                        android:src="@drawable/ic_group" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="مجموعة"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
 
         <!-- 3. OPTIONAL LEGACY NEARBY RADAR AUTO-PAIRING (reachable from Settings / Skip link) -->

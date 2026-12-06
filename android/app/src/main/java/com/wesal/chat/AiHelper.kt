@@ -9,8 +9,15 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * Wesal AI — free by default (Pollinations, no key), optionally the user's own
- * free Gemini/Groq/OpenAI key. The AI NEVER reads chats on its own: it only
+ * Wesal AI — smart, free, and always on.
+ *
+ * No API key is required. In free mode we try several free online services in
+ * order (Pollinations with two models, then DuckDuckGo AI), and if the network
+ * or a service fails we fall back to the on-device [LocalAi], so the assistant
+ * answers every time — offline and unlimited. If the user adds their own free
+ * Gemini/Groq/OpenAI key it takes priority, with the same fallbacks behind it.
+ *
+ * Privacy rule (unchanged): the AI NEVER reads chats on its own; it only
  * processes text the user explicitly types, pastes, or confirms to summarize.
  */
 object AiHelper {
@@ -21,7 +28,7 @@ object AiHelper {
     const val PROVIDER_OPENAI = "openai"
 
     const val SYSTEM_PROMPT =
-        "أنت «مساعد وصال» الذكي داخل تطبيق محادثات. رد بنفس لغة المستخدم (وبلهجة مصرية ودودة لو بيكتب مصري)، باختصار مفيد وبدون مقدمات طويلة."
+        "أنت «مساعد وصال» الذكي داخل تطبيق محادثات اسمه وصال. رد بنفس لغة المستخدم (وبلهجة مصرية ودودة لو بيكتب مصري)، باختصار مفيد وبدون مقدمات طويلة. لو مش متأكد من معلومة قول إنك مش متأكد بدل ما تخترع."
 
     fun buildTranslatePrompt(text: String, toEnglish: Boolean): String =
         if (toEnglish) "ترجم النص التالي إلى الإنجليزية ترجمة طبيعية، وأعد الترجمة فقط بدون شرح:\n\n$text"
@@ -43,87 +50,144 @@ object AiHelper {
         return arabic > letters.length / 2
     }
 
-    /** Sends a single user prompt to the configured provider. Blocking network on IO. */
-    suspend fun ask(store: LocalStore, userPrompt: String): ApiResult<String> =
-        withContext(Dispatchers.IO) {
-            val provider = store.getAiProvider()
-            val key = store.getAiApiKey()
-            try {
-                val text = when (provider) {
-                    PROVIDER_GEMINI -> askGemini(userPrompt, key)
-                    PROVIDER_GROQ -> askOpenAiCompatible(
-                        "https://api.groq.com/openai/v1/chat/completions",
-                        key, "llama-3.3-70b-versatile", userPrompt
-                    )
-                    PROVIDER_OPENAI -> askOpenAiCompatible(
-                        "https://api.openai.com/v1/chat/completions",
-                        key, "gpt-4o-mini", userPrompt
-                    )
-                    else -> askPollinations(userPrompt)
-                }
-                val clean = text.trim()
-                if (clean.isBlank()) ApiResult.Error("ai_empty", "وصل رد فاضي من خدمة الذكاء — جرب تاني")
-                else ApiResult.Success(clean)
-            } catch (e: Throwable) {
-                ApiResult.Error("ai_error", mapAiError(e, provider))
-            }
-        }
+    // ---------------- public API ----------------
 
-    private fun mapAiError(e: Throwable, provider: String): String {
-        val msg = e.message.orEmpty()
+    /** Single-prompt ask (translation / summary / rewrite from chat screens). Never fails: local fallback. */
+    suspend fun ask(store: LocalStore, userPrompt: String): ApiResult<String> =
+        chat(store, emptyList(), userPrompt)
+
+    /**
+     * Multi-turn chat. [history] is past (role, text) pairs with role "user"/"ai".
+     * Tries the configured/key provider, then the free online chain, then LocalAi.
+     */
+    suspend fun chat(
+        store: LocalStore,
+        history: List<Pair<String, String>>,
+        newUserText: String
+    ): ApiResult<String> = withContext(Dispatchers.IO) {
+        val provider = store.getAiProvider()
+        val key = store.getAiApiKey()
+        val messages = buildMessages(history, newUserText)
+
+        // 1) user's own key first (if configured)
+        val keyAnswer: String? = when {
+            provider == PROVIDER_GEMINI && key.isNotBlank() ->
+                runCatching { askGemini(messages, key) }.getOrNull()
+            provider == PROVIDER_GROQ && key.isNotBlank() ->
+                runCatching {
+                    askOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", key, "llama-3.3-70b-versatile", messages)
+                }.getOrNull()
+            provider == PROVIDER_OPENAI && key.isNotBlank() ->
+                runCatching {
+                    askOpenAiCompatible("https://api.openai.com/v1/chat/completions", key, "gpt-4o-mini", messages)
+                }.getOrNull()
+            else -> null
+        }
+        if (!keyAnswer.isNullOrBlank()) return@withContext ApiResult.Success(keyAnswer.trim())
+
+        // 2) free online chain (no key): Pollinations x2 models -> DuckDuckGo AI
+        val freeAnswer: String? =
+            runCatching { askPollinations(messages, "openai") }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: runCatching { askPollinations(messages, "mistral") }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: runCatching { askDuckDuckGo(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (!freeAnswer.isNullOrBlank()) return@withContext ApiResult.Success(freeAnswer.trim())
+
+        // 3) on-device assistant: always answers, offline & unlimited
+        ApiResult.Success(localFallback(newUserText))
+    }
+
+    private fun buildMessages(history: List<Pair<String, String>>, newUserText: String): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        out.add("system" to SYSTEM_PROMPT)
+        for ((role, text) in history.takeLast(8)) {
+            out.add((if (role == "user") "user" else "assistant") to text.take(1200))
+        }
+        out.add("user" to newUserText)
+        return out
+    }
+
+    /** Recognizes the app's built task prompts so local mode stays useful. */
+    internal fun localFallback(prompt: String): String {
+        val p = prompt.trim()
         return when {
-            msg.contains("401") || msg.contains("403") ->
-                "مفتاح الـ API غير صحيح أو منتهي — راجعه من إعدادات وصال AI"
-            msg.contains("429") -> "الخدمة مشغولة دلوقتي (حد مجاني) — استنى شوية وجرب تاني"
-            msg.contains("timeout", ignoreCase = true) || msg.contains("Unable to resolve") ->
-                "تعذر الاتصال بخدمة الذكاء — اتأكد من الإنترنت"
-            provider != PROVIDER_POLLINATIONS && msg.contains("key_missing") ->
-                "حط مفتاح API الأول من إعدادات وصال AI، أو ارجع للوضع المجاني"
-            else -> "حصلت مشكلة مع خدمة الذكاء: ${msg.take(120)}"
+            p.contains("لخّص المحادثة التالية") ->
+                LocalAi.summarize(p.substringAfter("\n\n", p))
+            p.contains("ترجم النص التالي إلى الإنجليزية") ->
+                LocalAi.translate(p.substringAfter("\n\n", p), toEnglish = true)
+                    ?: "📴 الترجمة الكاملة محتاجة إنترنت والخدمة مش متاحة اللحظة دي. جرّب تاني كمان شوية — العبارات الشائعة (سلام، شكراً، عامل إيه...) أترجمها لك محلياً فوراً."
+            p.contains("ترجم النص التالي إلى العربية") ->
+                LocalAi.translate(p.substringAfter("\n\n", p), toEnglish = false)
+                    ?: "📴 Full translation needs internet and the service is busy right now. Try again in a bit — common phrases I translate locally instantly."
+            p.contains("أعد صياغة النص التالي") -> {
+                val original = p.substringAfter("\n\n", p)
+                "✍️ صياغة مرتبة (وضع محلي):\n" + LocalAi.rewrite(original)
+            }
+            p.contains("اقترح 3 ردود") -> {
+                val incoming = p.substringAfter("«", "").substringBefore("»").ifBlank { p }
+                LocalAi.suggestReplies(incoming)
+            }
+            else -> LocalAi.respond(p)
         }
     }
 
-    private fun httpPostJson(url: String, body: JSONObject, headers: Map<String, String> = emptyMap()): String {
+    // ---------------- HTTP helpers ----------------
+
+    private fun httpPostJson(
+        url: String,
+        body: JSONObject,
+        headers: Map<String, String> = emptyMap(),
+        readTimeoutMs: Int = 30_000
+    ): String {
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 15_000
-                readTimeout = 45_000
+                connectTimeout = 12_000
+                this.readTimeout = readTimeoutMs
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("User-Agent", "WesalApp/1.10 Android")
                 for ((k, v) in headers) setRequestProperty(k, v)
             }
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) throw RuntimeException("HTTP $code: ${text.take(160)}")
+            if (code !in 200..299) throw RuntimeException("HTTP $code")
             return text
         } finally {
             conn?.disconnect()
         }
     }
 
-    /** Free, no key: Pollinations text API (OpenAI-style messages). */
-    private fun askPollinations(userPrompt: String): String {
+    private fun messagesJson(messages: List<Pair<String, String>>): JSONArray {
+        val arr = JSONArray()
+        for ((role, content) in messages) {
+            arr.put(JSONObject().put("role", role).put("content", content))
+        }
+        return arr
+    }
+
+    // ---------------- free online providers (no key) ----------------
+
+    private fun askPollinations(messages: List<Pair<String, String>>, model: String): String {
         val body = JSONObject().apply {
-            put("model", "openai")
-            put("messages", JSONArray().apply {
-                put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
-                put(JSONObject().put("role", "user").put("content", userPrompt))
-            })
+            put("model", model)
+            put("messages", messagesJson(messages))
+            put("private", true)
         }
         val raw = try {
             httpPostJson("https://text.pollinations.ai/", body)
         } catch (e: Throwable) {
-            // GET fallback
-            val q = URLEncoder.encode("$SYSTEM_PROMPT\n\n$userPrompt", "UTF-8")
+            // GET fallback with the last user turn only
+            val lastUser = messages.lastOrNull { it.first == "user" }?.second.orEmpty()
+            val q = URLEncoder.encode("$SYSTEM_PROMPT\n\n$lastUser", "UTF-8")
             var conn: HttpURLConnection? = null
             try {
                 conn = (URL("https://text.pollinations.ai/$q").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15_000
-                    readTimeout = 45_000
+                    connectTimeout = 12_000
+                    readTimeout = 30_000
+                    setRequestProperty("User-Agent", "WesalApp/1.10 Android")
                 }
                 if (conn.responseCode !in 200..299) throw e
                 conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -134,33 +198,111 @@ object AiHelper {
         return extractOpenAiText(raw)
     }
 
-    private fun askGemini(userPrompt: String, key: String): String {
-        if (key.isBlank()) throw RuntimeException("key_missing")
+    /**
+     * DuckDuckGo AI chat (free, no key). Unofficial handshake: fetch a vqd token
+     * from /status, then stream from /chat. Defensive: any failure throws so the
+     * caller moves on to the next provider / local mode.
+     */
+    private fun askDuckDuckGo(messages: List<Pair<String, String>>): String {
+        var statusConn: HttpURLConnection? = null
+        val vqd: String
+        try {
+            statusConn = (URL("https://duckduckgo.com/duckchat/v1/status").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
+                setRequestProperty("Accept", "*/*")
+                setRequestProperty("x-vqd-accept", "1")
+            }
+            if (statusConn.responseCode !in 200..299) throw RuntimeException("ddg status")
+            vqd = statusConn.getHeaderField("x-vqd-4")?.takeIf { it.isNotBlank() }
+                ?: throw RuntimeException("ddg no vqd")
+            // drain body so the connection can close cleanly
+            runCatching { statusConn.inputStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } }
+        } finally {
+            statusConn?.disconnect()
+        }
+
         val body = JSONObject().apply {
-            put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SYSTEM_PROMPT))))
-            put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))))
+            put("model", "gpt-4o-mini")
+            put("messages", messagesJson(messages.filter { it.first != "system" }.ifEmpty { messages }))
+        }
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL("https://duckduckgo.com/duckchat/v1/chat").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 12_000
+                readTimeout = 35_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
+                setRequestProperty("Accept", "text/event-stream")
+                setRequestProperty("x-vqd-4", vqd)
+            }
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) throw RuntimeException("ddg chat ${conn.responseCode}")
+            val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            return parseDuckDuckGoStream(raw)
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    internal fun parseDuckDuckGoStream(raw: String): String {
+        val sb = StringBuilder()
+        for (line in raw.lineSequence()) {
+            val data = line.trim().removePrefix("data:").trim()
+            if (data.isEmpty() || data == "[DONE]") continue
+            try {
+                val obj = JSONObject(data)
+                if (obj.has("message")) {
+                    sb.append(obj.optString("message"))
+                } else {
+                    val delta = obj.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
+                    if (delta != null && delta.has("content")) sb.append(delta.optString("content"))
+                }
+            } catch (_: Throwable) { /* skip malformed chunk */ }
+        }
+        val out = sb.toString().trim()
+        if (out.isBlank()) throw RuntimeException("ddg empty")
+        return out
+    }
+
+    // ---------------- key providers (optional, user's own free key) ----------------
+
+    private fun askGemini(messages: List<Pair<String, String>>, key: String): String {
+        val system = messages.firstOrNull { it.first == "system" }?.second.orEmpty()
+        val contents = JSONArray()
+        for ((role, content) in messages) {
+            if (role == "system") continue
+            contents.put(JSONObject().apply {
+                put("role", if (role == "assistant") "model" else "user")
+                put("parts", JSONArray().put(JSONObject().put("text", content)))
+            })
+        }
+        val body = JSONObject().apply {
+            if (system.isNotBlank()) {
+                put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
+            }
+            put("contents", contents)
         }
         val raw = httpPostJson(
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$key",
             body
         )
         val root = JSONObject(raw)
-        val candidates = root.optJSONArray("candidates") ?: throw RuntimeException("رد غير متوقع من Gemini")
+        val candidates = root.optJSONArray("candidates") ?: throw RuntimeException("gemini shape")
         val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-            ?: throw RuntimeException("رد غير متوقع من Gemini")
+            ?: throw RuntimeException("gemini shape")
         val sb = StringBuilder()
         for (i in 0 until parts.length()) sb.append(parts.optJSONObject(i)?.optString("text", "").orEmpty())
         return sb.toString()
     }
 
-    private fun askOpenAiCompatible(url: String, key: String, model: String, userPrompt: String): String {
-        if (key.isBlank()) throw RuntimeException("key_missing")
+    private fun askOpenAiCompatible(url: String, key: String, model: String, messages: List<Pair<String, String>>): String {
         val body = JSONObject().apply {
             put("model", model)
-            put("messages", JSONArray().apply {
-                put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
-                put(JSONObject().put("role", "user").put("content", userPrompt))
-            })
+            put("messages", messagesJson(messages))
         }
         val raw = httpPostJson(url, body, mapOf("Authorization" to "Bearer $key"))
         return extractOpenAiText(raw)

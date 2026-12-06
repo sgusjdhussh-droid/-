@@ -192,6 +192,42 @@ class CryptoManagerTest {
     }
 
     @Test
+    fun localAiSummarizesLongTextExtractive() {
+        val long = (1..8).joinToString(" ") { i ->
+            "الاجتماع النهارده اتكلم عن إطلاق التطبيق وتجربة المستخدمين والأداء. نقطة رقم $i عن التطبيق."
+        } + " هل تم الاتفاق على ميعاد الإطلاق النهائي؟"
+        val summary = LocalAi.summarize(long)
+        assertTrue(summary.contains("•"))
+        assertTrue(summary.length < long.length)
+        assertTrue(LocalAi.summarize("تمام").contains("تمام"))
+    }
+
+    @Test
+    fun localAiRepliesCalculatorAndDictionary() {
+        assertEquals("🧮 الناتج: 14", LocalAi.respond("احسب 2 + 3 * 4"))
+        assertEquals("🧮 الناتج: 20", LocalAi.respond("(2 + 3) * 4"))
+        assertTrue(LocalAi.respond("سلام").contains("أهلاً"))
+        assertTrue(LocalAi.calculate("10 / 0") == null)
+        assertEquals("Thank you", LocalAi.translate("شكرا", true))
+        assertEquals("شكراً", LocalAi.translate("thank you", false))
+        assertTrue(LocalAi.suggestReplies("شكرا جزيلا").contains("العفو"))
+        assertTrue(LocalAi.rewrite("  hello   world ").startsWith("Hello"))
+    }
+
+    @Test
+    fun aiLocalFallbackUnderstandsBuiltPrompts() {
+        val chat = "أحمد: الاجتماع بكرة الساعة خمسة في المكتب الرئيسي. سارة: تمام هجيب العرض معايا. أحمد: هل أكدت الحجز مع العميل؟ سارة: أيوه أكدته وكل حاجة جاهزة."
+        val summary = AiHelper.localFallback(AiHelper.buildSummaryPrompt(chat))
+        assertTrue(summary.contains("•"))
+        val replies = AiHelper.localFallback(AiHelper.buildReplySuggestPrompt("شكرا يا صاحبي"))
+        assertTrue(replies.contains("العفو"))
+        val ddg = AiHelper.parseDuckDuckGoStream(
+            "data: {\"message\":\"أهلا \"}\n\ndata: {\"message\":\"بيك\"}\n\ndata: [DONE]"
+        )
+        assertEquals("أهلا بيك", ddg)
+    }
+
+    @Test
     fun internetSoundUrlValidationAndMimeDetection() {
         assertTrue(MediaHelper.isHttpsSoundUrl("https://example.com/sound.mp3"))
         assertTrue(MediaHelper.isHttpsSoundUrl("  https://cdn.site.net/a/b.ogg?x=1  "))

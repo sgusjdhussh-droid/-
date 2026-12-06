@@ -554,6 +554,11 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, AiChatActivity::class.java))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
+        // Bottom nav (reference design) — same actions as the legacy quick buttons
+        b.navFriends.setOnClickListener { showContactsSheet() }
+        b.navGroups.setOnClickListener { showCreateGroupSheet() }
+        b.navNewChat.setOnClickListener { showAddFriendSheet() }
+        b.btnNavNewChat.setOnClickListener { showAddFriendSheet() }
         b.etRoomSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
@@ -661,9 +666,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateToolbarButtons() {
-        val isPhoneReg = store.isPhoneRegistered()
-        b.btnAddFriend.visibility = if (isPhoneReg) View.VISIBLE else View.GONE
-        b.btnContacts.visibility = if (isPhoneReg) View.VISIBLE else View.GONE
+        // Reference design: top bar stays clean (logo + AI + theme + settings).
+        // Add-friend/contacts actions are in the bottom navigation instead.
+        b.btnAddFriend.visibility = View.GONE
+        b.btnContacts.visibility = View.GONE
     }
 
     private fun stopAllLoops() {
@@ -1489,7 +1495,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(android.graphics.Color.WHITE)
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(ContextCompat.getColor(this@MainActivity, R.color.brand_primary))
+                    setColor(ContextCompat.getColor(this@MainActivity, R.color.accent_pink))
                     setStroke(dp(2), android.graphics.Color.WHITE)
                 }
                 layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), android.view.Gravity.BOTTOM or android.view.Gravity.END)

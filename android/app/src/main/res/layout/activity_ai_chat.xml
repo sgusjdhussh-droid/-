@@ -54,7 +54,7 @@
                 android:id="@+id/tvAiProvider"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="وضع مجاني — من غير مفتاح ✨"
+                android:text="مجاني ✨ أونلاين + محلي بدون إنترنت"
                 android:textColor="@color/text_secondary"
                 android:textSize="11.5sp" />
         </LinearLayout>

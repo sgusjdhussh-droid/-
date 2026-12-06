@@ -8,6 +8,8 @@
     <color name="brand_gradient_end">#C026D3</color>
     <color name="brand_primary_soft">#EDE9FE</color>
     <color name="brand_on_primary">#FFFFFF</color>
+    <color name="accent_pink">#EC4899</color>
+    <color name="accent_pink_end">#D946EF</color>
 
     <color name="bg_app">#F6F4FB</color>
     <color name="bg_chat">#F2EFF9</color>

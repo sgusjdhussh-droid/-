@@ -2171,17 +2171,46 @@ class ChatActivity : AppCompatActivity() {
      *  [sendAtMs] even with this phone off; the local copy is just a fallback
      *  and the server dedupes by client id, so it can never be sent twice. */
     private fun uploadScheduledToServer(clientId: String, text: String, sendAtMs: Long) {
+        uploadScheduledToServer(room, clientId, text, sendAtMs)
+    }
+
+    private fun uploadScheduledToServer(target: SavedRoom, clientId: String, text: String, sendAtMs: Long) {
         lifecycleScope.launch {
             val msg = ChatMessage(
                 id = 0L, rev = 0L, clientMsgId = clientId, senderDeviceId = deviceId,
                 msgType = "text", text = text, createdAtMs = System.currentTimeMillis()
             )
             val cipher = withContext(Dispatchers.Default) {
-                val key = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
+                val key = CryptoManager.deriveAesKey(target.normalizedSecret, target.roomHash)
                 CryptoManager.encryptString(msg.toPayloadJson(), key)
             }
-            SupabaseApi.scheduleMessageServer(room.roomHash, deviceId, clientId, "text", cipher, sendAtMs)
+            SupabaseApi.scheduleMessageServer(target.roomHash, deviceId, clientId, "text", cipher, sendAtMs)
         }
+    }
+
+    private val scheduleHints = listOf("ابعت", "إبعت", "ابعتل", "فكرني", "ذكّرني", "ذكرني", "ابعتله", "ابعت لها", "جدول")
+
+    /** Resolves the person named in a schedule request to a room (defaults to
+     *  this chat) and schedules the message server-side after confirming. */
+    private fun confirmInChatSchedule(req: AiHelper.ScheduleRequest) {
+        val named = store.getRooms().filter {
+            !it.isGroup && it.effectiveTitle().contains(req.toName.trim(), ignoreCase = true)
+        }
+        val target = named.firstOrNull() ?: room
+        val timeStr = java.text.SimpleDateFormat("EEEE d MMMM، h:mm a", java.util.Locale("ar"))
+            .format(java.util.Date(req.atMs))
+        MaterialAlertDialogBuilder(this)
+            .setTitle("⏰ جدولة رسالة")
+            .setMessage("هبعت لـ ${target.effectiveTitle()} $timeStr:\n«${req.text}»\n\nمحفوظة على السيرفر — هتتبعت في معادها حتى لو موبايلك مقفول. تمام؟")
+            .setPositiveButton("تمام، جدوِلها ✓") { _, _ ->
+                val clientId = UUID.randomUUID().toString()
+                store.addScheduledMessage(ScheduledMessage(target.roomHash, clientId, req.text, req.atMs))
+                uploadScheduledToServer(target, clientId, req.text, req.atMs)
+                if (target.roomHash == room.roomHash) updateScheduledBar()
+                Toast.makeText(this, "اتجدولت ⏰✓ هتتبعت $timeStr", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     private fun nextMorning9(now: Long): Long {
@@ -2262,7 +2291,7 @@ class ChatActivity : AppCompatActivity() {
             setPadding(dp(20), dp(8), dp(20), dp(4))
             addView(input)
             addView(TextView(this@ChatActivity).apply {
-                text = "الرد هيظهر جوه المحادثة ليك انت بس — مش بيتبعت للي بتكلمه."
+                text = "الرد هيظهر كرسالة جوه المحادثة — كل اللي فيها هيشوفه ويقدروا يسألوا بعده."
                 textSize = 11.5f
                 setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
                 setPadding(0, dp(8), 0, 0)
@@ -2279,13 +2308,24 @@ class ChatActivity : AppCompatActivity() {
             .show()
     }
 
-    /** Inserts an animated local AI note into this chat (never sent / never saved). */
+    /** Asks the shared in-chat AI; the answer is posted as a real message. */
     private fun askAiInChat(question: String) {
         val noteId = nextAiNoteId++
         val nowMs = System.currentTimeMillis()
         aiNotes.add(ChatRow.AiNote(noteId, "", isTyping = true, createdAtMs = nowMs))
         renderMessages(scrollToEnd = true)
         lifecycleScope.launch {
+            // "ابعت له الساعة 1 إنه..." inside a chat = schedule it for real
+            // (server-guaranteed), not just an AI answer.
+            if (scheduleHints.any { question.contains(it) }) {
+                val req = AiHelper.extractSchedule(store, question)
+                if (req != null) {
+                    aiNotes.removeAll { it.noteId == noteId }
+                    renderMessages(scrollToEnd = false)
+                    confirmInChatSchedule(req)
+                    return@launch
+                }
+            }
             val res = AiHelper.ask(store, question)
             val answer = when (res) {
                 is ApiResult.Success -> res.data

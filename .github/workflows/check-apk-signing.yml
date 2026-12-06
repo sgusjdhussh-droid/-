@@ -11,11 +11,11 @@ on:
       older_tag:
         description: 'Older release tag'
         required: true
-        default: 'wesal-v1.46.0'
+        default: 'wesal-v1.45.0'
       newer_tag:
         description: 'Newer release tag'
         required: true
-        default: 'wesal-v1.47.0'
+        default: 'wesal-v1.46.0'
 
 permissions:
   contents: read
@@ -28,8 +28,8 @@ jobs:
       - name: Download both release APKs
         env:
           GH_TOKEN: ${{ github.token }}
-          OLDER_TAG: ${{ inputs.older_tag || 'wesal-v1.46.0' }}
-          NEWER_TAG: ${{ inputs.newer_tag || 'wesal-v1.47.0' }}
+          OLDER_TAG: ${{ inputs.older_tag || 'wesal-v1.45.0' }}
+          NEWER_TAG: ${{ inputs.newer_tag || 'wesal-v1.46.0' }}
         run: |
           mkdir -p /tmp/older /tmp/newer
           gh release download "$OLDER_TAG" --repo "${{ github.repository }}" --pattern '*.apk' --dir /tmp/older

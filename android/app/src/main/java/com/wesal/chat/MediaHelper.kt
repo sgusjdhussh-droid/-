@@ -407,6 +407,13 @@ object MediaHelper {
             }
         }
 
+        /** Peak amplitude since last call (0..32767) — used for silence detection in AI calls. */
+        fun currentAmplitude(): Int = try {
+            recorder?.maxAmplitude ?: 0
+        } catch (_: Throwable) {
+            0
+        }
+
         fun elapsedSeconds(): Int =
             if (startMs == 0L) 0 else ((System.currentTimeMillis() - startMs) / 1000L).toInt()
 

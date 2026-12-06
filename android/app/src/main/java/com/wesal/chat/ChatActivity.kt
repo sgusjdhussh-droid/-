@@ -279,6 +279,9 @@ class ChatActivity : AppCompatActivity() {
                 val blockText = if (room.iBlocked) "🔓 إلغاء الحظر" else "🔒 حظر الاتصال"
                 menu.menu.add(0, 5, 4, blockText)
             }
+            if (room.isGroup) {
+                menu.menu.add(0, 12, 11, "👥 إدارة أعضاء الجروب والمشرفين")
+            }
             menu.setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> showShareCodeDialog()
@@ -291,6 +294,7 @@ class ChatActivity : AppCompatActivity() {
                     9 -> showChatThemeSheet()
                     10 -> showStarredMessages()
                     11 -> toggleChatLock()
+                    12 -> showGroupMembersManager()
                 }
                 true
             }

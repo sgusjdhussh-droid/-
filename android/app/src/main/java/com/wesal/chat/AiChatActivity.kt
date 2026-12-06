@@ -59,7 +59,26 @@ class AiChatActivity : AppCompatActivity() {
     private var deviceTtsReady = false
     private var pendingSpeakDone: (() -> Unit)? = null
     private var orbPulse: android.animation.ObjectAnimator? = null
+    private var callSawSpeech = false
+    private var callLastSpeechMs = 0L
     private val recHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val callSilenceTick = object : Runnable {
+        override fun run() {
+            if (!callActive || !aiRecording) return
+            val amp = aiRecorder?.currentAmplitude() ?: 0
+            val now = System.currentTimeMillis()
+            if (amp > 900) {
+                callSawSpeech = true
+                callLastSpeechMs = now
+            }
+            val silentLongEnough = callSawSpeech && now - callLastSpeechMs > 1600L
+            if (silentLongEnough || recSeconds >= 45) {
+                finishAiRecording()
+                return
+            }
+            recHandler.postDelayed(this, 200L)
+        }
+    }
     private val recTick = object : Runnable {
         override fun run() {
             if (!aiRecording) return
@@ -537,9 +556,13 @@ class AiChatActivity : AppCompatActivity() {
             b.aiComposer.visibility = View.GONE
             b.aiRecBar.visibility = View.VISIBLE
         } else {
-            b.tvCallStatus.text = "🎙️ بيسمعك... دوس تاني للإرسال"
+            b.tvCallStatus.text = "🎙️ بيسمعك... اتكلم براحتك"
             setOrbPulsing(true)
+            callSawSpeech = false
+            callLastSpeechMs = System.currentTimeMillis()
+            recHandler.postDelayed(callSilenceTick, 400L)
         }
+        b.aiRecWave.start()
         recHandler.postDelayed(recTick, 1000L)
     }
 
@@ -548,6 +571,8 @@ class AiChatActivity : AppCompatActivity() {
         aiRecorder = null
         aiRecording = false
         recHandler.removeCallbacks(recTick)
+        recHandler.removeCallbacks(callSilenceTick)
+        b.aiRecWave.stop()
         b.aiRecBar.visibility = View.GONE
         if (!callActive) b.aiComposer.visibility = View.VISIBLE
         if (callActive) {
@@ -561,6 +586,8 @@ class AiChatActivity : AppCompatActivity() {
         aiRecorder = null
         aiRecording = false
         recHandler.removeCallbacks(recTick)
+        recHandler.removeCallbacks(callSilenceTick)
+        b.aiRecWave.stop()
         b.aiRecBar.visibility = View.GONE
         if (!callActive) b.aiComposer.visibility = View.VISIBLE
         setOrbPulsing(false)
@@ -717,8 +744,12 @@ class AiChatActivity : AppCompatActivity() {
         callActive = true
         b.callOverlay.visibility = View.VISIBLE
         b.tvCallTitle.text = "مكالمة مع ${store.getAiName()} 📞"
-        b.tvCallStatus.text = "دوس على المايك واتكلم 🎙️"
+        b.tvCallStatus.text = "👋 بيحيّيك..."
         Motion.pop(b.btnCallOrb)
+        // The AI greets first, then starts listening on its own: fully hands-free.
+        speakReply("أهلاً بيك! أنا سامعك، اتكلم براحتك وهرد عليك على طول") {
+            if (callActive) startCallListening()
+        }
     }
 
     private fun endCallMode() {
@@ -734,15 +765,18 @@ class AiChatActivity : AppCompatActivity() {
         when {
             aiRecording -> finishAiRecording()
             sending -> Unit // thinking: ignore taps
-            else -> checkMicAndRecord()
+            else -> {
+                stopSpeaking()
+                checkMicAndRecord()
+            }
         }
     }
 
     /** After the AI finishes speaking in a call, it listens again on its own. */
     private fun startCallListening() {
         if (!callActive || aiRecording || sending) return
-        b.tvCallStatus.text = "🎙️ بيسمعك... دوس تاني للإرسال"
-        beginAiRecording()
+        b.tvCallStatus.text = "🎙️ بيسمعك... اتكلم براحتك"
+        checkMicAndRecord()
     }
 
     private fun setOrbPulsing(on: Boolean) {

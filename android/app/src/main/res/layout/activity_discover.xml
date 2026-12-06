@@ -14,7 +14,8 @@
         android:minHeight="62dp"
         android:orientation="horizontal"
         android:paddingHorizontal="8dp"
-        android:paddingVertical="8dp">
+        android:paddingTop="16dp"
+        android:paddingBottom="8dp">
 
         <ImageButton
             android:id="@+id/btnDiscoverBack"

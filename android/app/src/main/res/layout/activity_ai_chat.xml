@@ -21,7 +21,8 @@
             android:minHeight="56dp"
             android:orientation="horizontal"
             android:paddingHorizontal="4dp"
-            android:paddingVertical="6dp">
+            android:paddingTop="14dp"
+            android:paddingBottom="6dp">
 
             <ImageButton
                 android:id="@+id/btnAiBack"
@@ -219,6 +220,7 @@
             android:id="@+id/aiRecBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@drawable/bg_composer_input"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="10dp"
@@ -242,14 +244,12 @@
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
-            <TextView
+            <com.wesal.chat.RecordingWaveView
+                android:id="@+id/aiRecWave"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
-                android:layout_weight="1"
-                android:text="بيسجل للذكاء... 🎙️"
-                android:textColor="@color/text_secondary"
-                android:textSize="12.5sp" />
+                android:layout_height="30dp"
+                android:layout_marginHorizontal="10dp"
+                android:layout_weight="1" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnAiRecDelete"

@@ -381,7 +381,9 @@ def test_social_discover_flow() -> None:
     (ha, ta), (hb, tb) = users
     directory = rpc("wesal_list_directory", {"p_phone_hash": ha, "p_auth_token_hash": ta, "p_limit": 100})
     assert directory.get("ok") is True, directory
-    assert any(u["phone_hash"] == hb for u in directory["users"]), directory
+    # CI test accounts are hidden from the people directory by design
+    # (migration hide_ci_test_accounts) so real users never see them.
+    assert all(not u["display_name"].startswith(("CI ", "CI_")) for u in directory["users"]), directory
 
     sent = rpc("wesal_send_friend_request", {"p_phone_hash": hb, "p_auth_token_hash": tb, "p_target_hash": ha})
     assert sent.get("ok") is True, sent

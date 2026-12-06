@@ -559,7 +559,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, DiscoverActivity::class.java))
             }
             .setNeutralButton("📷 حط صورتي") { _, _ ->
-                profilePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                profilePhotoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
             .setNegativeButton("بعدين", null)
             .show()

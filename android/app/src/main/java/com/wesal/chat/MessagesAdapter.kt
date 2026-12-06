@@ -127,10 +127,6 @@ class MessagesAdapter(
     }
 
     private class SimpleVH(view: View) : RecyclerView.ViewHolder(view)
-
-    companion object {
-        val POLL_EMOJIS: List<String> = listOf("1️⃣", "2️⃣", "3️⃣", "4️⃣")
-    }
     private class DateVH(val b: ItemDateHeaderBinding) : RecyclerView.ViewHolder(b.root)
 
     inner class OutVH(val b: ItemMessageOutBinding) : RecyclerView.ViewHolder(b.root) {
@@ -571,6 +567,8 @@ class MessagesAdapter(
     }
 
     companion object {
+        val POLL_EMOJIS: List<String> = listOf("1️⃣", "2️⃣", "3️⃣", "4️⃣")
+
         private const val TYPE_E2E = 0
         private const val TYPE_DATE = 1
         private const val TYPE_OUT = 2

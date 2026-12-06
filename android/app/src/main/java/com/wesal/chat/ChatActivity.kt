@@ -1403,12 +1403,12 @@ class ChatActivity : AppCompatActivity() {
             dlg.dismiss()
             pinMessage(msg)
         }
-        sb.actEdit.visibility = if (isMine && msg.msgType == "text" && msg.pollQuestion.isBlank() && msg.id > 0L && msg.text.isNotBlank()) View.VISIBLE else View.GONE
+        sb.actEdit.visibility = if (msg.senderDeviceId == deviceId && msg.msgType == "text" && msg.pollQuestion.isBlank() && msg.id > 0L && msg.text.isNotBlank()) View.VISIBLE else View.GONE
         sb.actEdit.setOnClickListener {
             dlg.dismiss()
             showEditMessageDialog(msg)
         }
-        sb.actJourney.visibility = if (isMine && msg.id > 0L) View.VISIBLE else View.GONE
+        sb.actJourney.visibility = if (msg.senderDeviceId == deviceId && msg.id > 0L) View.VISIBLE else View.GONE
         sb.actJourney.setOnClickListener {
             dlg.dismiss()
             showMessageJourney(msg)

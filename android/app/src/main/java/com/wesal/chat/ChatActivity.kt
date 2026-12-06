@@ -1213,13 +1213,28 @@ class ChatActivity : AppCompatActivity() {
                 target: androidx.recyclerview.widget.RecyclerView.ViewHolder
             ): Boolean = false
 
-            override fun getSwipeThreshold(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder): Float = 0.16f
+            override fun getSwipeThreshold(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder): Float = 0.12f
+
+            // A quick flick is enough — no need to drag far
+            override fun getSwipeVelocityThreshold(defaultValue: Float): Float = defaultValue * 0.55f
+
+            // The bubble must always settle back home; never leave it hanging offset
+            override fun clearView(
+                recyclerView: androidx.recyclerview.widget.RecyclerView,
+                viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder
+            ) {
+                viewHolder.itemView.translationX = 0f
+                viewHolder.itemView.alpha = 1f
+                super.clearView(recyclerView, viewHolder)
+            }
 
             override fun onSwiped(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder, direction: Int) {
                 val pos = viewHolder.bindingAdapterPosition
+                viewHolder.itemView.translationX = 0f
                 if (pos >= 0) {
                     adapter.requestSwipeReply(pos)
-                    adapter.notifyItemChanged(pos)
+                    // rebind on the next frame so the row snaps back instantly
+                    b.rvMessages.post { adapter.notifyItemChanged(pos) }
                 }
             }
 

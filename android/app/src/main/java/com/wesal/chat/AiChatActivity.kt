@@ -112,6 +112,16 @@ class AiChatActivity : AppCompatActivity() {
         b.rvAiMessages.layoutManager = lm
         b.rvAiMessages.adapter = adapter
 
+        // Edge-to-edge keyboard handling: lift the whole chat above the IME
+        // (same approach as the main chat) so you always see what you type.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(b.aiRoot) { _, insets ->
+            val sys = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+            b.aiRoot.setPadding(0, sys.top, 0, maxOf(sys.bottom, ime.bottom))
+            if (ime.bottom > 0) scrollToEnd(instant = true)
+            insets
+        }
+
         history.addAll(store.getAiHistory())
         if (history.isEmpty()) {
             rows.add(

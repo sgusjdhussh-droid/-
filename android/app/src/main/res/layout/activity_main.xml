@@ -14,9 +14,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:minHeight="66dp"
+        android:minHeight="68dp"
         android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
+        android:paddingHorizontal="14dp"
         android:paddingVertical="10dp">
 
         <ImageView
@@ -31,6 +31,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
+            android:layout_marginEnd="10dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -87,7 +88,7 @@
             android:id="@+id/btnAi"
             android:layout_width="42dp"
             android:layout_height="42dp"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="10dp"
             android:background="@drawable/bg_circle_brand"
             android:contentDescription="Wesal AI"
             android:elevation="2dp"
@@ -98,7 +99,7 @@
             android:id="@+id/btnTheme"
             android:layout_width="42dp"
             android:layout_height="42dp"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="10dp"
             android:background="@drawable/bg_icon_circle"
             android:contentDescription="تغيير المظهر"
             android:elevation="1dp"
@@ -641,7 +642,7 @@
                     android:background="@drawable/bg_bottom_nav"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingHorizontal="20dp">
+                    android:paddingHorizontal="10dp">
 
                     <LinearLayout
                         android:id="@+id/navFriends"

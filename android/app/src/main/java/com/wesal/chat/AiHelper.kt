@@ -84,10 +84,11 @@ object AiHelper {
         if (!keyAnswer.isNullOrBlank()) return@withContext ApiResult.Success(keyAnswer.trim())
 
         // 2) free online chain (no key, no OpenAI): Mistral -> Llama 3.3 -> local.
-        // Kept short on purpose: two fast attempts, then the always-on local brain.
-        val freeAnswer: String? =
+        // Hard ceiling: never let the user stare at "typing" for more than ~25s.
+        val freeAnswer: String? = kotlinx.coroutines.withTimeoutOrNull(25_000L) {
             runCatching { askPollinations(messages, "mistral") }.getOrNull()?.takeIf { it.isNotBlank() }
                 ?: runCatching { askDuckDuckGo(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
+        }
         if (!freeAnswer.isNullOrBlank()) return@withContext ApiResult.Success(freeAnswer.trim())
 
         // 3) on-device assistant: always answers, offline & unlimited
@@ -174,26 +175,7 @@ object AiHelper {
             put("messages", messagesJson(messages))
             put("private", true)
         }
-        val raw = try {
-            httpPostJson("https://text.pollinations.ai/", body)
-        } catch (e: Throwable) {
-            // GET fallback with the last user turn only
-            val lastUser = messages.lastOrNull { it.first == "user" }?.second.orEmpty()
-            val q = URLEncoder.encode("$SYSTEM_PROMPT\n\n$lastUser", "UTF-8")
-            var conn: HttpURLConnection? = null
-            try {
-                conn = (URL("https://text.pollinations.ai/$q").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 12_000
-                    readTimeout = 30_000
-                    setRequestProperty("User-Agent", "WesalApp/1.10 Android")
-                }
-                if (conn.responseCode !in 200..299) throw e
-                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            } finally {
-                conn?.disconnect()
-            }
-        }
-        return extractOpenAiText(raw)
+        return extractOpenAiText(httpPostJson("https://text.pollinations.ai/", body, readTimeoutMs = 16_000))
     }
 
     /**
@@ -229,8 +211,8 @@ object AiHelper {
         try {
             conn = (URL("https://duckduckgo.com/duckchat/v1/chat").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 12_000
-                readTimeout = 35_000
+                connectTimeout = 10_000
+                readTimeout = 16_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13)")

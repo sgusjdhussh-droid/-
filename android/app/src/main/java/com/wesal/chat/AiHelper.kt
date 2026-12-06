@@ -27,7 +27,6 @@ object AiHelper {
     const val PROVIDER_POLLINATIONS = "pollinations"
     const val PROVIDER_GEMINI = "gemini"
     const val PROVIDER_GROQ = "groq"
-    const val PROVIDER_OPENAI = "openai"
 
     const val SYSTEM_PROMPT =
         "أنت «وصال AI»، صاحب المستخدم المقرّب ومساعده الذكي جوه تطبيق محادثات اسمه وصال. اتكلم زي صاحب جدع: لهجة مصرية ودودة وطبيعية (إلا لو المستخدم كتب لغة تانية، رد بلغته)، خفيف الدم باعتدال، مفيد ومباشر من غير مقدمات ولا رسمية زيادة. شجّعه وساعده كأنك صاحبه اللي فاهمه. " +

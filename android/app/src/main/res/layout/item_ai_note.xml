@@ -36,7 +36,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:gravity="end"
-                android:text="ليك انت بس — مش بتتبعت لصاحبك"
+                android:text="الرد هيتنشر في المحادثة والكل هيشوفه 👥"
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp" />
         </LinearLayout>

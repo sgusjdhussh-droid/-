@@ -541,8 +541,13 @@ class ChatActivity : AppCompatActivity() {
         b.btnSticker.setOnClickListener { showStickersSheet() }
         b.btnComposerAi.setOnClickListener { onComposerAiTapped() }
 
-        b.btnCancelRec.setOnClickListener { cancelVoiceRecording() }
+        b.btnCancelRec.setOnClickListener { trashCancelRecording() }
         b.btnSendRec.setOnClickListener { finishAndSendVoiceRecording() }
+        setupRecordingGestures()
+        Motion.pressable(b.btnSendOrMic)
+        Motion.pressable(b.btnAttachImage)
+        Motion.pressable(b.btnSticker)
+        Motion.pressable(b.btnComposerAi)
         b.btnSendOrMic.setOnLongClickListener {
             showScheduleDialog()
             true
@@ -625,6 +630,9 @@ class ChatActivity : AppCompatActivity() {
         }
         option("🖼️", "صورة من المعرض") { launchPhotoPicker("image") }
         option("📸", "تصوير بكاميرا وصال") { launchAppCamera() }
+        option("🎞️", "GIF مضحكة") {
+            GifPicker.show(this) { bytes -> sendGifBytes(bytes) }
+        }
         sheet.setContentView(root)
         sheet.show()
     }
@@ -935,10 +943,84 @@ class ChatActivity : AppCompatActivity() {
         dispatchOptimisticMessage(msg)
     }
 
+    private fun sendGifBytes(bytes: ByteArray) {
+        val msg = ChatMessage(
+            id = 0L,
+            rev = 0L,
+            clientMsgId = UUID.randomUUID().toString(),
+            senderDeviceId = deviceId,
+            msgType = "image",
+            mediaBase64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
+            mediaMime = "image/gif",
+            createdAtMs = System.currentTimeMillis(),
+            sendState = SendState.SENDING
+        )
+        dispatchOptimisticMessage(msg)
+    }
+
     private fun handleSelectedImage(uri: Uri) {
-        Toast.makeText(this, "جاري تجهيز وتشفير الصورة...", Toast.LENGTH_SHORT).show()
-        val caption = b.etMessage.text?.toString()?.trim().orEmpty()
+        showImageEditorSheet(uri)
+    }
+
+    /** WhatsApp-style image editor: preview, caption, and text burned onto the photo itself. */
+    private fun showImageEditorSheet(uri: Uri) {
         val replySnap = activeReply
+        val sheet = BottomSheetDialog(this)
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(18))
+        }
+        val preview = android.widget.ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(240))
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(0xFF14101F.toInt())
+        }
+        root.addView(preview)
+        lifecycleScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (bmp != null) preview.setImageBitmap(bmp)
+        }
+        val etOverlay = android.widget.EditText(this).apply {
+            hint = "✍️ اكتب كلام على الصورة نفسها (اختياري)"
+            setSingleLine(false)
+            maxLines = 2
+        }
+        root.addView(etOverlay)
+        val etCaption = android.widget.EditText(this).apply {
+            hint = "تعليق على الصورة (اختياري)"
+            setText(b.etMessage.text?.toString().orEmpty())
+        }
+        root.addView(etCaption)
+        val btnSend = com.google.android.material.button.MaterialButton(this).apply {
+            text = "إرسال 📤"
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+            setBackgroundResource(R.drawable.bg_btn_3d)
+            backgroundTintList = null
+            setTextColor(android.graphics.Color.WHITE)
+            setOnClickListener {
+                sheet.dismiss()
+                val overlayText = etOverlay.text?.toString()?.trim().orEmpty()
+                val caption = etCaption.text?.toString()?.trim().orEmpty()
+                sendPreparedImage(uri, overlayText, caption, replySnap)
+            }
+        }
+        root.addView(btnSend)
+        sheet.setContentView(root)
+        sheet.show()
+    }
+
+    private fun sendPreparedImage(uri: Uri, overlayText: String, caption: String, replySnap: ReplyRef?) {
+        Toast.makeText(this, "جاري تجهيز وتشفير الصورة...", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val compressed = withContext(Dispatchers.IO) {
                 MediaHelper.compressImageUri(this@ChatActivity, uri)
@@ -947,7 +1029,12 @@ class ChatActivity : AppCompatActivity() {
                 Toast.makeText(this@ChatActivity, "تعذر قراءة الصورة أو حجمها كبير جداً", Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            if (caption.isNotEmpty()) {
+            val finalB64 = if (overlayText.isBlank()) {
+                compressed.base64
+            } else {
+                withContext(Dispatchers.IO) { burnTextOnImage(compressed.base64, overlayText) } ?: compressed.base64
+            }
+            if (caption.isNotEmpty() && caption == b.etMessage.text?.toString()?.trim()) {
                 b.etMessage.setText("")
                 store.setDraft(room.roomHash, "")
             }
@@ -959,14 +1046,40 @@ class ChatActivity : AppCompatActivity() {
                 senderDeviceId = deviceId,
                 msgType = "image",
                 text = caption,
-                mediaBase64 = compressed.base64,
-                mediaMime = compressed.mime,
+                mediaBase64 = finalB64,
+                mediaMime = "image/jpeg",
                 reply = replySnap,
                 createdAtMs = System.currentTimeMillis(),
                 sendState = SendState.SENDING
             )
             dispatchOptimisticMessage(msg)
         }
+    }
+
+    /** Draws the user's words onto the photo (dark band + bold white text at the bottom). */
+    private fun burnTextOnImage(base64: String, text: String): String? = try {
+        val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+        val src = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val bmp = src.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+        val canvas = android.graphics.Canvas(bmp)
+        val w = bmp.width.toFloat()
+        val h = bmp.height.toFloat()
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = (w / 15f).coerceIn(28f, 92f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textAlign = android.graphics.Paint.Align.CENTER
+            setShadowLayer(6f, 0f, 2f, android.graphics.Color.BLACK)
+        }
+        val bandH = paint.textSize * 1.7f
+        val band = android.graphics.Paint().apply { color = 0x99000000.toInt() }
+        canvas.drawRect(0f, h - bandH, w, h, band)
+        canvas.drawText(text.take(60), w / 2f, h - paint.textSize * 0.52f, paint)
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+        android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    } catch (_: Throwable) {
+        null
     }
 
     private fun checkAudioPermAndRecord() {
@@ -990,9 +1103,25 @@ class ChatActivity : AppCompatActivity() {
         }
         voiceRecorder = rec
         isRecording = true
+        recLocked = false
+        b.tvRecLock.text = "🔓"
+        b.tvRecHint.text = "اسحب لفوق للقفل 🔒"
         b.composerNormal.visibility = View.GONE
-        b.composerRecording.visibility = View.VISIBLE
+        b.composerRecording.apply {
+            visibility = View.VISIBLE
+            alpha = 1f
+            translationX = 0f
+            scaleX = 1f
+            scaleY = 1f
+        }
         b.recWave.start()
+        // WhatsApp-style: the lock icon floats up, inviting a swipe-up lock
+        b.tvRecLock.apply {
+            translationY = 26f * resources.displayMetrics.density
+            alpha = 0f
+            animate().translationY(0f).alpha(1f).setDuration(320L)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).start()
+        }
         b.tvRecTimer.text = "0:00"
         // tell the partner "recording now" so they see the wave animation
         recPresenceJob?.cancel()
@@ -1028,7 +1157,64 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    // ---- WhatsApp-style record gestures: swipe up = lock, swipe sideways = trash ----
+
+    private var recLocked: Boolean = false
+    private var recDownX: Float = 0f
+    private var recDownY: Float = 0f
+
+    private fun setupRecordingGestures() {
+        val density = resources.displayMetrics.density
+        b.composerRecording.setOnTouchListener { _, e ->
+            if (!isRecording) return@setOnTouchListener false
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    recDownX = e.rawX
+                    recDownY = e.rawY
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = (e.rawX - recDownX) / density
+                    val dy = (e.rawY - recDownY) / density
+                    if (!recLocked && dy < -55f) lockRecording()
+                    if (dx < -105f || dx > 105f) trashCancelRecording()
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    private fun lockRecording() {
+        recLocked = true
+        try {
+            b.tvRecLock.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        } catch (_: Throwable) {
+        }
+        b.tvRecLock.text = "🔒"
+        b.tvRecHint.text = "اتقفلت — سيب صباعك، التسجيل شغال 🎙️"
+        Motion.pop(b.tvRecLock)
+        Toast.makeText(this, "🔒 التسجيل اتقفل — كمّل براحتك", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Cancel with the trash animation: the bar shrinks away like WhatsApp. */
+    private fun trashCancelRecording() {
+        if (!isRecording) return
+        try {
+            b.btnCancelRec.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        } catch (_: Throwable) {
+        }
+        Motion.shake(b.btnCancelRec)
+        b.composerRecording.animate()
+            .translationX(-140f * resources.displayMetrics.density)
+            .alpha(0f).scaleX(0.85f).scaleY(0.85f)
+            .setDuration(170L)
+            .withEndAction { cancelVoiceRecording() }
+            .start()
+    }
+
     private fun cancelVoiceRecording() {
+        recLocked = false
         b.recWave.stop()
         recTimerJob?.cancel()
         stopRecordingPresence()

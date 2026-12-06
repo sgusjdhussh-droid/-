@@ -572,9 +572,9 @@
                 android:id="@+id/btnSendOrMic"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:background="@drawable/bg_circle_brand"
+                android:background="@drawable/bg_send_3d"
                 android:contentDescription="إرسال"
-                android:elevation="2dp"
+                android:elevation="4dp"
                 android:padding="12dp"
                 android:src="@drawable/ic_mic" />
         </LinearLayout>
@@ -607,6 +607,14 @@
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
+            <TextView
+                android:id="@+id/tvRecLock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="🔓"
+                android:textSize="16sp" />
+
             <com.wesal.chat.RecordingWaveView
                 android:id="@+id/recWave"
                 android:layout_width="0dp"
@@ -616,9 +624,10 @@
                 android:layout_weight="1" />
 
             <TextView
+                android:id="@+id/tvRecHint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="بيسجل..."
+                android:text="اسحب لفوق للقفل 🔒"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -629,7 +638,7 @@
                 android:layout_height="38dp"
                 android:minWidth="0dp"
                 android:paddingHorizontal="10dp"
-                android:text="إلغاء"
+                android:text="🗑️ حذف"
                 android:textColor="@color/status_danger"
                 android:textSize="13.5sp" />
 

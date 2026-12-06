@@ -113,6 +113,13 @@ class LocalStore(context: Context) {
 
     fun isSendSoundEnabled(): Boolean = prefs.getBoolean(KEY_SEND_SOUND, true)
 
+    /** Data saver: lighter images + slower status refresh = less mobile data. */
+    fun isDataSaver(): Boolean = prefs.getBoolean(KEY_DATA_SAVER, false)
+
+    fun setDataSaver(value: Boolean) {
+        prefs.edit().putBoolean(KEY_DATA_SAVER, value).apply()
+    }
+
     fun setSendSoundEnabled(value: Boolean) {
         prefs.edit().putBoolean(KEY_SEND_SOUND, value).apply()
     }
@@ -797,6 +804,7 @@ class LocalStore(context: Context) {
         private const val KEY_ACCOUNT_PRIVATE = "account_private"
         private const val KEY_ACCENT = "accent_key"
         private const val KEY_SEND_SOUND = "send_sound_enabled"
+        private const val KEY_DATA_SAVER = "data_saver"
         private const val KEY_SEEN_STATUS_OWNERS = "seen_status_owners"
         private const val KEY_MY_GIFS = "my_gif_stickers_v1"
         private const val KEY_AVATARS = "public_avatars_v1"

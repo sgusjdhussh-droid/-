@@ -31,6 +31,9 @@ class GroupsActivity : AppCompatActivity() {
         b.btnGroupsBack.setOnClickListener { finish() }
         b.rvGroups.layoutManager = LinearLayoutManager(this)
         b.rvGroups.adapter = adapter
+        b.btnCreateGroupTop.backgroundTintList = null
+        b.btnCreateGroupTop.setBackgroundResource(R.drawable.bg_btn_3d)
+        b.btnCreateGroupTop.setTextColor(android.graphics.Color.WHITE)
         b.btnCreateGroupTop.setOnClickListener {
             startActivity(
                 Intent(this, MainActivity::class.java)

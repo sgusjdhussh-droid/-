@@ -1,6 +1,7 @@
 package com.wesal.chat
 
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.OvershootInterpolator
@@ -118,6 +119,25 @@ object Motion {
             .setDuration(ENTER_MS)
             .setInterpolator(spring())
             .start()
+    }
+
+    /** 3D-feel press: squish on touch-down, spring back on release. Never consumes the click. */
+    fun pressable(view: View) {
+        view.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (enabled(v)) {
+                        v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(90L).start()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (enabled(v)) {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(200L).setInterpolator(spring()).start()
+                    }
+                }
+            }
+            false
+        }
     }
 
     /** Quick pop for reactions / badges. */

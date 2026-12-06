@@ -188,7 +188,9 @@ object MediaHelper {
             cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-            var maxDim = 1280
+            val dataSaver = try { LocalStore(context).isDataSaver() } catch (_: Throwable) { false }
+            val byteLimit = if (dataSaver) 150_000 else AppConfig.MAX_IMAGE_BYTES
+            var maxDim = if (dataSaver) 1024 else 1280
             var sample = 1
             while (bounds.outWidth / sample > maxDim * 2 || bounds.outHeight / sample > maxDim * 2) {
                 sample *= 2
@@ -220,7 +222,7 @@ object MediaHelper {
                 while (quality >= 38) {
                     baos.reset()
                     scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-                    if (baos.size() <= AppConfig.MAX_IMAGE_BYTES) {
+                    if (baos.size() <= byteLimit) {
                         resultBytes = baos.toByteArray()
                         break
                     }

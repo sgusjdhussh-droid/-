@@ -353,6 +353,10 @@ class MainActivity : AppCompatActivity() {
         b.btnBell.setOnClickListener {
             startActivity(Intent(this, NotificationsActivity::class.java))
         }
+        Motion.pressable(b.btnBell)
+        Motion.pressable(b.btnSettings)
+        Motion.pressable(b.btnTheme)
+        Motion.pressable(b.btnAi)
         b.btnAddFriend.setOnClickListener { showAddFriendSheet() }
         b.btnContacts.setOnClickListener { showContactsSheet() }
     }
@@ -1637,7 +1641,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshStatuses(force: Boolean = false) {
         val nowMs = System.currentTimeMillis()
-        if (!force && nowMs - lastStatusRefreshMs < 30_000L) return
+        if (!force && nowMs - lastStatusRefreshMs < if (store.isDataSaver()) 300_000L else 30_000L) return
         lastStatusRefreshMs = nowMs
         if (!store.isPhoneRegistered()) {
             renderStatusRow()
@@ -1846,9 +1850,18 @@ class MainActivity : AppCompatActivity() {
         }
         MaterialAlertDialogBuilder(this)
             .setTitle("إضافة حالة ✨")
-            .setItems(arrayOf("✍️ حالة نصية", "🖼️ صورة من المعرض", "📸 صورة بالكاميرا", "🎬 فيديو قصير", "🎵 أغنية برابط")) { _, which ->
+            .setItems(arrayOf("✍️ حالة نصية", "🖼️ صورة من المعرض", "📸 صورة بالكاميرا", "🎬 فيديو قصير", "🎵 أغنية برابط", "🎞️ GIF مضحك")) { _, which ->
                 when (which) {
                     0 -> showTextStatusDialog()
+                    5 -> GifPicker.show(this) { bytes ->
+                        askStatusCaption(
+                            StatusContent(
+                                kind = "photo",
+                                mediaBase64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
+                                mediaMime = "image/gif"
+                            )
+                        )
+                    }
                     2 -> statusCameraLauncher.launch(Intent(this, CameraActivity::class.java))
                     1 -> try {
                         statusPhotoPicker.launch(
@@ -1913,6 +1926,15 @@ class MainActivity : AppCompatActivity() {
             setSingleLine(false)
             maxLines = 2
         }
+        val appSearchBtn = com.google.android.material.button.MaterialButton(this).apply {
+            text = "🎧 بحث أغاني داخل التطبيق"
+            setOnClickListener {
+                MusicPicker.show(this@MainActivity) { track ->
+                    linkInput.setText(track.previewUrl)
+                    captionInput.setText("🎵 ${track.name} — ${track.artist}")
+                }
+            }
+        }
         val searchBtn = com.google.android.material.button.MaterialButton(this).apply {
             text = "🔍 ابحث عن أغنية على يوتيوب"
             setOnClickListener {
@@ -1936,6 +1958,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(8), dp(20), dp(4))
             addView(linkInput)
             addView(captionInput)
+            addView(appSearchBtn)
             addView(searchBtn)
         }
         MaterialAlertDialogBuilder(this)
@@ -2829,6 +2852,9 @@ class MainActivity : AppCompatActivity() {
             updateActiveView()
         }
 
+        sb.btnChangeAvatar.backgroundTintList = null
+        sb.btnChangeAvatar.setBackgroundResource(R.drawable.bg_btn_3d)
+        sb.btnChangeAvatar.setTextColor(android.graphics.Color.WHITE)
         settingsAvatarViews = sb.imgSettingsAvatar to sb.tvSettingsAvatarLetter
         sb.tvSettingsAvatarLetter.text =
             store.getDisplayName().trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
@@ -2928,6 +2954,15 @@ class MainActivity : AppCompatActivity() {
         sb.swSendSound.setOnCheckedChangeListener { _, checked ->
             store.setSendSoundEnabled(checked)
             if (checked) SoundHelper.playSend(this)
+        }
+        sb.swDataSaver.isChecked = store.isDataSaver()
+        sb.swDataSaver.setOnCheckedChangeListener { _, checked ->
+            store.setDataSaver(checked)
+            Toast.makeText(
+                this,
+                if (checked) "📉 توفير البيانات شغال — نت أقل وصور أخف" else "توفير البيانات اتقفل",
+                Toast.LENGTH_SHORT
+            ).show()
         }
         fun refreshAppLockButton() {
             sb.btnAppLock.text = if (store.isAppLockEnabled()) "🔒 قفل التطبيق: مفعّل — اضغط للإدارة" else "🔓 قفل التطبيق: غير مفعّل — اضغط للتفعيل"

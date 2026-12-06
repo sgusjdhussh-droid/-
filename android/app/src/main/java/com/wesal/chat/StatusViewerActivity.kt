@@ -265,8 +265,9 @@ class StatusViewerActivity : AppCompatActivity() {
             Toast.makeText(this, "سجّل برقم هاتفك الأول", Toast.LENGTH_SHORT).show()
             return
         }
-        // optimistic heart pop
+        // optimistic heart pop + floating hearts (the pamper moment)
         UiKit.pop(b.btnStatusLike)
+        spawnFloatingHearts()
         lifecycleScope.launch {
             val res = SupabaseApi.statusEvent(store.getMyPhoneHash(), store.getAuthTokenHash(), bundle.post.id, "like")
             if (res is ApiResult.Success) {
@@ -276,6 +277,35 @@ class StatusViewerActivity : AppCompatActivity() {
                 )
                 applySocial(bundle)
             }
+        }
+    }
+
+    private fun spawnFloatingHearts() {
+        if (!UiKit.animationsEnabled(this)) return
+        val density = resources.displayMetrics.density
+        repeat(5) { i ->
+            val heart = TextView(this).apply {
+                text = if (i % 2 == 0) "❤️" else "💜"
+                textSize = 18f + i * 2f
+                alpha = 0.95f
+            }
+            val lp = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
+                bottomMargin = (86 * density).toInt()
+                marginStart = ((i - 2) * 26 * density).toInt()
+            }
+            b.statusRoot.addView(heart, lp)
+            heart.animate()
+                .translationY(-(150 + i * 34) * density)
+                .translationX(((i % 3) - 1) * 18 * density)
+                .alpha(0f)
+                .setDuration(850L + i * 130L)
+                .setStartDelay(i * 70L)
+                .withEndAction { b.statusRoot.removeView(heart) }
+                .start()
         }
     }
 

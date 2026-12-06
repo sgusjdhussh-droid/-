@@ -391,11 +391,25 @@ class AiChatActivity : AppCompatActivity() {
         val timeStr = java.text.SimpleDateFormat("EEEE d MMMM، h:mm a", java.util.Locale("ar"))
             .format(java.util.Date(req.atMs))
         fun scheduleIn(room: SavedRoom) {
+            val clientId = java.util.UUID.randomUUID().toString()
             store.addScheduledMessage(
-                ScheduledMessage(room.roomHash, java.util.UUID.randomUUID().toString(), req.text, req.atMs)
+                ScheduledMessage(room.roomHash, clientId, req.text, req.atMs)
             )
+            // Server copy: pg_cron delivers even if this phone is off.
+            lifecycleScope.launch {
+                val myId = store.getOrCreateDeviceId()
+                val smsg = ChatMessage(
+                    id = 0L, rev = 0L, clientMsgId = clientId, senderDeviceId = myId,
+                    msgType = "text", text = req.text, createdAtMs = System.currentTimeMillis()
+                )
+                val cipher = withContext(Dispatchers.Default) {
+                    val key = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
+                    CryptoManager.encryptString(smsg.toPayloadJson(), key)
+                }
+                SupabaseApi.scheduleMessageServer(room.roomHash, myId, clientId, "text", cipher, req.atMs)
+            }
             val done = "⏰ تمام يا صاحبي! هبعت لـ ${room.effectiveTitle()} $timeStr رسالة: «${req.text}»\n" +
-                "(هتتبعت في معادها لو التطبيق شغال، أو أول ما تفتحه بعد المعاد على طول)"
+                "(محفوظة على السيرفر — هتتبعت في معادها حتى لو موبايلك مقفول ✓)"
             addRow(AiRow.Ai(done))
             history.add("ai" to done)
             store.saveAiHistory(history)

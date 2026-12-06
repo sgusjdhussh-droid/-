@@ -258,6 +258,68 @@ object SupabaseApi {
         }
     }
 
+    /** Stores a scheduled message SERVER-side: pg_cron delivers it at the due
+     *  time even if the sender's phone is off (client_msg_id dedupes). */
+    suspend fun scheduleMessageServer(
+        roomHash: String, deviceId: String, clientMsgId: String,
+        msgType: String, payloadEnc: String, sendAtMs: Long
+    ): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_room_hash", roomHash)
+            put("p_device_id", deviceId)
+            put("p_client_msg_id", clientMsgId)
+            put("p_msg_type", msgType)
+            put("p_payload_enc", payloadEnc)
+            put("p_send_at_ms", sendAtMs)
+        }
+        return when (val res = callRpc("wesal_schedule_message", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("ok", false))
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun cancelScheduledServer(roomHash: String, deviceId: String, clientMsgId: String): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_room_hash", roomHash)
+            put("p_device_id", deviceId)
+            put("p_client_msg_id", clientMsgId)
+        }
+        return when (val res = callRpc("wesal_cancel_scheduled", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("ok", false))
+            is ApiResult.Error -> res
+        }
+    }
+
+    /** Arms the server-side away reply for one room with a pre-encrypted text. */
+    suspend fun setAwayServer(deviceId: String, roomHash: String, payloadEnc: String): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_device_id", deviceId)
+            put("p_room_hash", roomHash)
+            put("p_payload_enc", payloadEnc)
+        }
+        return when (val res = callRpc("wesal_set_away", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("ok", false))
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun awayOffServer(deviceId: String): ApiResult<Boolean> {
+        val body = JSONObject().apply { put("p_device_id", deviceId) }
+        return when (val res = callRpc("wesal_away_off", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("ok", false))
+            is ApiResult.Error -> res
+        }
+    }
+
+    /** I'm back: disarm + re-arm counter so the NEXT away period replies once again. */
+    suspend fun awayBackServer(deviceId: String): ApiResult<Boolean> {
+        val body = JSONObject().apply { put("p_device_id", deviceId) }
+        return when (val res = callRpc("wesal_away_back", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("ok", false))
+            is ApiResult.Error -> res
+        }
+    }
+
     suspend fun leaveRoom(roomHash: String, deviceId: String): ApiResult<Boolean> {
         val body = JSONObject().apply {
             put("p_room_hash", roomHash)

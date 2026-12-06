@@ -1605,6 +1605,7 @@ class ChatActivity : AppCompatActivity() {
         }
         b.emptyChatHint.visibility = if (visible.isEmpty() && searchQuery.isBlank()) View.VISIBLE else View.GONE
 
+        maybeAutoTranscribe()
         val rows = ArrayList<ChatRow>(visible.size + 8)
         if (visible.isNotEmpty() && searchQuery.isBlank()) {
             rows.add(ChatRow.E2eHeader)
@@ -1807,25 +1808,49 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /** Voice note -> readable text under the player (Gemini/Whisper on the server). */
-    private fun transcribeVoiceMessage(msg: ChatMessage) {
+    private val autoTranscribeTried = mutableSetOf<String>()
+    private var autoTranscribing = false
+
+    /** Automatic: every voice note turns into text under itself, once. */
+    private fun maybeAutoTranscribe() {
+        if (autoTranscribing) return
+        val next = messages.firstOrNull {
+            it.msgType == "voice" && it.mediaBase64.isNotEmpty() && !it.isDeleted &&
+                store.getVoiceTranscript(it.clientMsgId.ifEmpty { "id_${it.id}" }).isBlank() &&
+                it.clientMsgId.ifEmpty { "id_${it.id}" } !in autoTranscribeTried
+        } ?: return
+        autoTranscribeTried.add(next.clientMsgId.ifEmpty { "id_${next.id}" })
+        autoTranscribing = true
+        transcribeVoiceMessage(next, silent = true) {
+            autoTranscribing = false
+            maybeAutoTranscribe()
+        }
+    }
+
+    private fun transcribeVoiceMessage(msg: ChatMessage, silent: Boolean = false, onDone: (() -> Unit)? = null) {
         val key = msg.clientMsgId.ifEmpty { "id_${msg.id}" }
         if (store.getVoiceTranscript(key).isNotBlank()) {
-            Toast.makeText(this, "النص موجود تحت الريكورد 📝", Toast.LENGTH_SHORT).show()
+            if (!silent) Toast.makeText(this, "النص موجود تحت الريكورد 📝", Toast.LENGTH_SHORT).show()
+            onDone?.invoke()
             return
         }
-        Toast.makeText(this, "بيحوّل الصوت لنص... 📝", Toast.LENGTH_SHORT).show()
+        if (!silent) Toast.makeText(this, "بيحوّل الصوت لنص... 📝", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
-            val bytes = withContext(Dispatchers.IO) {
-                try { CryptoManager.decodeBase64(msg.mediaBase64) } catch (_: Throwable) { ByteArray(0) }
-            }
-            val text = if (bytes.isEmpty()) null else AiHelper.transcribeAudio(bytes, msg.mediaMime.ifBlank { "audio/mp4" })
-            if (!text.isNullOrBlank()) {
-                store.setVoiceTranscript(key, text)
-                adapter.voiceTranscripts = store.getAllVoiceTranscripts()
-                renderMessages(scrollToEnd = false)
-                Toast.makeText(this@ChatActivity, "اتكتب تحت الريكورد ✓", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this@ChatActivity, "التحويل مشغول دلوقتي — جرّب تاني كمان شوية", Toast.LENGTH_SHORT).show()
+            try {
+                val bytes = withContext(Dispatchers.IO) {
+                    try { CryptoManager.decodeBase64(msg.mediaBase64) } catch (_: Throwable) { ByteArray(0) }
+                }
+                val text = if (bytes.isEmpty()) null else AiHelper.transcribeAudio(bytes, msg.mediaMime.ifBlank { "audio/mp4" })
+                if (!text.isNullOrBlank()) {
+                    store.setVoiceTranscript(key, text)
+                    adapter.voiceTranscripts = store.getAllVoiceTranscripts()
+                    renderMessages(scrollToEnd = false)
+                    if (!silent) Toast.makeText(this@ChatActivity, "اتكتب تحت الريكورد ✓", Toast.LENGTH_SHORT).show()
+                } else if (!silent) {
+                    Toast.makeText(this@ChatActivity, "التحويل مشغول دلوقتي — جرّب تاني كمان شوية", Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                onDone?.invoke()
             }
         }
     }
@@ -2129,15 +2154,33 @@ class ChatActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle("⏰ جدولة الرسالة")
             .setItems(labels) { _, which ->
+                val clientId = UUID.randomUUID().toString()
                 store.addScheduledMessage(
-                    ScheduledMessage(room.roomHash, UUID.randomUUID().toString(), text, targets[which])
+                    ScheduledMessage(room.roomHash, clientId, text, targets[which])
                 )
+                uploadScheduledToServer(clientId, text, targets[which])
                 b.etMessage.text?.clear()
                 updateScheduledBar()
                 Toast.makeText(this, "اتجدولت ✓ هتتبعت ${labels[which]}", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("إلغاء", null)
             .show()
+    }
+
+    /** Encrypts [text] and stores it server-side so pg_cron sends it at
+     *  [sendAtMs] even with this phone off; the local copy is just a fallback
+     *  and the server dedupes by client id, so it can never be sent twice. */
+    private fun uploadScheduledToServer(clientId: String, text: String, sendAtMs: Long) {
+        lifecycleScope.launch {
+            val msg = ChatMessage(
+                id = 0L, rev = 0L, clientMsgId = clientId, senderDeviceId = deviceId,
+                msgType = "text", text = text, createdAtMs = System.currentTimeMillis()
+            )
+            val cipher = withContext(Dispatchers.Default) {
+                CryptoManager.encryptString(msg.toPayloadJson(), aesKey)
+            }
+            SupabaseApi.scheduleMessageServer(room.roomHash, deviceId, clientId, "text", cipher, sendAtMs)
+        }
     }
 
     private fun nextMorning9(now: Long): Long {
@@ -2166,7 +2209,10 @@ class ChatActivity : AppCompatActivity() {
             .setMessage("هيتم إلغاء كل الرسائل المجدولة في المحادثة دي.")
             .setPositiveButton("إلغاء الجدولة") { _, _ ->
                 val mine = store.getScheduledMessages().filter { it.roomHash == room.roomHash }
-                for (s in mine) store.removeScheduledMessage(s.clientMsgId)
+                for (s in mine) {
+                    store.removeScheduledMessage(s.clientMsgId)
+                    lifecycleScope.launch { SupabaseApi.cancelScheduledServer(room.roomHash, deviceId, s.clientMsgId) }
+                }
                 updateScheduledBar()
             }
             .setNegativeButton("رجوع", null)

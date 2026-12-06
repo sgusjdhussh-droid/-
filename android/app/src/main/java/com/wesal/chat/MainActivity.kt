@@ -318,6 +318,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         WesalApp.guardWithLock(this)
+        lifecycleScope.launch { SupabaseApi.awayBackServer(store.getOrCreateDeviceId()) }
         checkForAppUpdate()
         flushDueScheduledGlobal()
         refreshStatuses()
@@ -1366,7 +1367,7 @@ class MainActivity : AppCompatActivity() {
                     NotificationHelper.pollUnreadAndNotify(this@MainActivity, store)
                     refreshRoomsUi()
                     refreshStatuses()
-                    maybeSendAwayReplies()
+                    // Away replies are inserted by the server itself now.
                 } catch (_: Throwable) {
                 }
                 delay(AppConfig.HOME_SYNC_MS)
@@ -2961,9 +2962,10 @@ class MainActivity : AppCompatActivity() {
         sb.swAwayMode.setOnCheckedChangeListener { _, checked ->
             store.setAwayMode(checked)
             if (!checked) store.clearAllAwayReplied()
+            syncAwayToServer(checked)
             Toast.makeText(
                 this,
-                if (checked) "🌙 وضع الغياب شغال — اللي هيبعتلك هيوصله رد «قافل دلوقتي» مرة واحدة" else "وضع الغياب اتقفل",
+                if (checked) "🌙 وضع الغياب شغال على السيرفر — اللي هيبعتلك وانت قافل هيوصله «قافل دلوقتي» مرة واحدة، حتى لو موبايلك مقفول" else "وضع الغياب اتقفل",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -3091,47 +3093,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private var awayJobRunning = false
-
-    /**
-     * Away mode: when someone messages me while I'm "closed", they get ONE
-     * automatic "I'm away" reply per chat — never more, no matter how many
-     * messages they send, until I open that chat again.
-     */
-    private fun maybeSendAwayReplies() {
-        if (!store.isAwayMode() || !store.isPhoneRegistered() || awayJobRunning) return
-        val replied = store.getAwayReplied()
-        val targets = store.getRooms().filter { room ->
-            !room.isGroup && !room.iBlocked && !room.blockedMe &&
-                room.unreadCount > 0 &&
-                room.lastMessageId > (replied[room.roomHash] ?: 0L) &&
-                WesalApp.activeRoomHash != room.roomHash
-        }
-        if (targets.isEmpty()) return
-        awayJobRunning = true
+    /** Uploads the pre-encrypted away text for every 1-1 chat so the SERVER
+     *  can answer once per chat while this phone is off or has no internet. */
+    private fun syncAwayToServer(enabled: Boolean) {
         val myId = store.getOrCreateDeviceId()
         lifecycleScope.launch {
-            try {
-                for (room in targets) {
-                    val msg = ChatMessage(
-                        id = 0L, rev = 0L,
-                        clientMsgId = java.util.UUID.randomUUID().toString(),
-                        senderDeviceId = myId,
-                        msgType = "text",
-                        text = store.getAwayText(),
-                        createdAtMs = System.currentTimeMillis(),
-                        sendState = SendState.SENDING
-                    )
-                    val enc = withContext(Dispatchers.Default) {
-                        val key = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
-                        CryptoManager.encryptString(msg.toPayloadJson(), key)
-                    }
-                    val res = SupabaseApi.sendMessage(room.roomHash, myId, msg.clientMsgId, "text", enc)
-                    if (res is ApiResult.Success) store.setAwayReplied(room.roomHash, room.lastMessageId)
+            if (!enabled) {
+                SupabaseApi.awayOffServer(myId)
+                return@launch
+            }
+            for (room in store.getRooms().filter { !it.isGroup && !it.iBlocked && !it.blockedMe }) {
+                val msg = ChatMessage(
+                    id = 0L, rev = 0L,
+                    clientMsgId = java.util.UUID.randomUUID().toString(),
+                    senderDeviceId = myId,
+                    msgType = "text",
+                    text = store.getAwayText(),
+                    createdAtMs = System.currentTimeMillis()
+                )
+                val cipher = withContext(Dispatchers.Default) {
+                    val key = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
+                    CryptoManager.encryptString(msg.toPayloadJson(), key)
                 }
-            } catch (_: Throwable) {
-            } finally {
-                awayJobRunning = false
+                SupabaseApi.setAwayServer(myId, room.roomHash, cipher)
             }
         }
     }

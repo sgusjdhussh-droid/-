@@ -58,7 +58,26 @@ jobs:
 
       - name: Run Kotlin unit tests
         working-directory: android
-        run: gradle testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          set +e
+          gradle testDebugUnitTest --no-daemon > /tmp/test.log 2>&1
+          CODE=$?
+          tail -n 60 /tmp/test.log
+          if [ $CODE -ne 0 ]; then
+            python3 -c "
+          import re
+          lines=open('/tmp/test.log',errors='ignore').read().splitlines()
+          keep=[l for l in lines if ('e: ' in l or 'FAILED' in l or 'error:' in l or 'Exception' in l or 'What went wrong' in l or 'Execution failed' in l)]
+          msg='%0A'.join(keep[-40:]) or '%0A'.join(lines[-40:])
+          msg=msg.replace('%','%25').replace('\r','%0D')
+          print('::error title=Unit test failure::'+msg)
+          "
+            # Also surface JUnit XML failures if present
+            for f in app/build/test-results/testDebugUnitTest/*.xml; do
+              [ -f "$f" ] && grep -o '<testcase[^>]*>[^<]*<failure[^>]*>[^<]*' "$f" | head -5 || true
+            done
+            exit $CODE
+          fi
 
       - name: Build signed Release APK
         working-directory: android

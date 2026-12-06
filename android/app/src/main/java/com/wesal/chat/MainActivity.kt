@@ -1379,7 +1379,8 @@ class MainActivity : AppCompatActivity() {
                     // Away replies are inserted by the server itself now.
                 } catch (_: Throwable) {
                 }
-                delay(AppConfig.HOME_SYNC_MS)
+                // Data saver also slows the home poll down.
+                delay(if (store.isDataSaver()) 20_000L else AppConfig.HOME_SYNC_MS)
             }
         }
     }

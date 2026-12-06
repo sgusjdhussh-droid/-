@@ -18,6 +18,7 @@ object AppConfig {
     const val HOME_SYNC_MS = 8_000L
     const val BG_SERVICE_SCREEN_ON_MS = 10_000L
     const val BG_SERVICE_SCREEN_OFF_MS = 30_000L
+    /** Always the newest release — invites must never point at an old APK. */
     const val APK_DOWNLOAD_URL =
-        "https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.14.0/Wesal-v1.14.0.apk"
+        "https://github.com/sgusjdhussh-droid/-/releases/latest"
 }

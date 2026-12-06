@@ -692,6 +692,23 @@ object SupabaseApi {
         }
     }
 
+    /** Account privacy: private accounts require an accepted friend request before new DMs. */
+    suspend fun setAccountPrivacy(
+        myPhoneHash: String,
+        authTokenHash: String,
+        isPrivate: Boolean
+    ): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_is_private", isPrivate)
+        }
+        return when (val res = callRpc("wesal_set_account_privacy", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("is_private", isPrivate))
+            is ApiResult.Error -> res
+        }
+    }
+
     // --- Statuses (stories): E2EE with a per-status key wrapped per friend ---
 
     suspend fun postStatus(
@@ -1027,7 +1044,8 @@ object SupabaseApi {
         roomHash = u.optString("room_hash", fallbackRoomHash).ifBlank { fallbackRoomHash },
         isFriend = u.optBoolean("is_friend", false),
         iBlocked = u.optBoolean("i_blocked", false),
-        blockedMe = u.optBoolean("blocked_me", false)
+        blockedMe = u.optBoolean("blocked_me", false),
+        isPrivate = u.optBoolean("is_private", false)
     )
 
     // --- Zero-Code Automatic Pairing (ECDH P-256) ---

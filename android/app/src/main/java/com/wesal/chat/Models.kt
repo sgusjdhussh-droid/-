@@ -348,7 +348,8 @@ data class PhoneUser(
     val roomHash: String = "",
     val isFriend: Boolean = false,
     val iBlocked: Boolean = false,
-    val blockedMe: Boolean = false
+    val blockedMe: Boolean = false,
+    val isPrivate: Boolean = false
 )
 
 /** One person in the public Wesal directory (Discover). Names/about are the public profile fields. */

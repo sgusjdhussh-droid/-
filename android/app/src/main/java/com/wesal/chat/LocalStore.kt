@@ -97,6 +97,30 @@ class LocalStore(context: Context) {
         prefs.edit().putInt(KEY_VOICE_SPEED, index.coerceIn(0, 2)).apply()
     }
 
+    /** Private account: strangers must be accepted friends before DMing me. */
+    fun isAccountPrivate(): Boolean = prefs.getBoolean(KEY_ACCOUNT_PRIVATE, false)
+
+    fun setAccountPrivate(value: Boolean) {
+        prefs.edit().putBoolean(KEY_ACCOUNT_PRIVATE, value).apply()
+    }
+
+    fun isSendSoundEnabled(): Boolean = prefs.getBoolean(KEY_SEND_SOUND, true)
+
+    fun setSendSoundEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SEND_SOUND, value).apply()
+    }
+
+    /** Status owners whose stories I already watched (grey ring, WhatsApp-style). */
+    fun isStatusOwnerSeen(ownerHash: String): Boolean =
+        prefs.getStringSet(KEY_SEEN_STATUS_OWNERS, emptySet())?.contains(ownerHash) == true
+
+    fun markStatusOwnerSeen(ownerHash: String) {
+        if (ownerHash.isBlank()) return
+        val set = HashSet(prefs.getStringSet(KEY_SEEN_STATUS_OWNERS, emptySet()) ?: emptySet())
+        set.add(ownerHash)
+        prefs.edit().putStringSet(KEY_SEEN_STATUS_OWNERS, set).apply()
+    }
+
     fun getAbout(): String = prefs.getString(KEY_ABOUT, "متاح على وصال 💬")?.trim().orEmpty().ifBlank { "متاح على وصال 💬" }
 
     fun setAbout(about: String) {
@@ -763,6 +787,9 @@ class LocalStore(context: Context) {
         private const val KEY_AI_HISTORY = "ai_chat_history"
         private const val KEY_PROFILE_PHOTO_VER = "profile_photo_ver"
         private const val KEY_VOICE_SPEED = "voice_speed_idx"
+        private const val KEY_ACCOUNT_PRIVATE = "account_private"
+        private const val KEY_SEND_SOUND = "send_sound_enabled"
+        private const val KEY_SEEN_STATUS_OWNERS = "seen_status_owners"
         private const val KEY_MY_GIFS = "my_gif_stickers_v1"
         private const val KEY_AVATARS = "public_avatars_v1"
         private const val KEY_AI_NAME = "ai_buddy_name"

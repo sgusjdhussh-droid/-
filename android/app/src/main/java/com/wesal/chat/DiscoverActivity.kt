@@ -142,6 +142,9 @@ class DiscoverActivity : AppCompatActivity() {
             val roomHash = DmLauncher.ensureDmRoom(store, user.toPhoneUser(), user.displayName)
             if (roomHash != null) {
                 DmLauncher.openChat(this@DiscoverActivity, roomHash)
+            } else if (DmLauncher.lastErrorCode == "private_account") {
+                DmLauncher.lastErrorCode = null
+                DmLauncher.showPrivateBlock(this@DiscoverActivity, store, user.toPhoneUser())
             } else {
                 Toast.makeText(this@DiscoverActivity, "تعذر فتح المحادثة — اتأكد من الإنترنت", Toast.LENGTH_LONG).show()
             }

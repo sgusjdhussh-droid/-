@@ -38,7 +38,7 @@
 
     <color name="status_online">#2BD97B</color>
     <color name="status_typing">#2FD3A6</color>
-    <color name="status_read">#7DD3FC</color>
+    <color name="status_read">#53BDEB</color>
     <color name="status_warn">#F59E0B</color>
     <color name="bg_warn">#451A03</color>
     <color name="status_danger">#F87171</color>

@@ -1080,6 +1080,7 @@ class ChatActivity : AppCompatActivity() {
             rawMsg.copy(disappearSec = room.disappearingHours * 3600)
         } else rawMsg
         lastActivityMs = System.currentTimeMillis()
+        if (msg.systemEvent.isBlank()) SoundHelper.playSend(this)
         messages.add(msg)
         renderMessages(scrollToEnd = true)
         persistCache()

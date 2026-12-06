@@ -2,6 +2,8 @@ package com.wesal.chat
 
 import android.content.Context
 import android.content.Intent
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 /**
  * Shared "open a phone DM and jump into it" flow used by Home, Friends and
@@ -9,6 +11,10 @@ import android.content.Intent
  * request is only a social signal; the DM room opens immediately.
  */
 object DmLauncher {
+
+    /** Last open-DM failure code (e.g. "private_account"), for caller messaging. */
+    @Volatile
+    var lastErrorCode: String? = null
 
     /** Returns the room hash on success, or null (caller shows [errorMessage]). */
     suspend fun ensureDmRoom(store: LocalStore, target: PhoneUser, alias: String): String? {
@@ -50,11 +56,35 @@ object DmLauncher {
                     )
                     finalRoomHash
                 }
-                is ApiResult.Error -> null
+                is ApiResult.Error -> {
+                    lastErrorCode = res.code
+                    null
+                }
             }
         } catch (_: Throwable) {
             null
         }
+    }
+
+    /** Explains the private-account gate and offers to send a friend request instead. */
+    fun showPrivateBlock(activity: androidx.appcompat.app.AppCompatActivity, store: LocalStore, target: PhoneUser) {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(activity)
+            .setTitle("🔒 حساب خاص")
+            .setMessage("حساب «${target.displayName.ifBlank { "المستخدم" }}» خاص. ابعت طلب صداقة، ولما يقبله هتقدر تراسله على طول.")
+            .setPositiveButton("📩 إرسال طلب صداقة") { _, _ ->
+                activity.lifecycleScope.launch {
+                    when (SupabaseApi.sendFriendRequest(store.getMyPhoneHash(), store.getAuthTokenHash(), target.phoneHash)) {
+                        is ApiResult.Success -> android.widget.Toast.makeText(
+                            activity, "اتبعت الطلب 📩 — هيوصله في الإشعارات", android.widget.Toast.LENGTH_LONG
+                        ).show()
+                        is ApiResult.Error -> android.widget.Toast.makeText(
+                            activity, "تعذر إرسال الطلب — يمكن بعت طلب قبل كده أو مفيش نت", android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     fun openChat(context: Context, roomHash: String, draftText: String? = null) {

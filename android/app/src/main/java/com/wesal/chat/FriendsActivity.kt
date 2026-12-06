@@ -214,6 +214,9 @@ class FriendsActivity : AppCompatActivity() {
             val roomHash = DmLauncher.ensureDmRoom(store, user, user.displayName)
             if (roomHash != null) {
                 DmLauncher.openChat(this@FriendsActivity, roomHash)
+            } else if (DmLauncher.lastErrorCode == "private_account") {
+                DmLauncher.lastErrorCode = null
+                DmLauncher.showPrivateBlock(this@FriendsActivity, store, user)
             } else {
                 Toast.makeText(this@FriendsActivity, "تعذر فتح المحادثة — اتأكد من الإنترنت", Toast.LENGTH_LONG).show()
             }

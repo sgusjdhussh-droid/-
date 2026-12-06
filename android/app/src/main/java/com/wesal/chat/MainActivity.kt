@@ -319,6 +319,7 @@ class MainActivity : AppCompatActivity() {
         WesalApp.guardWithLock(this)
         flushDueScheduledGlobal()
         refreshStatuses()
+        updateBellBadge()
         WesalApp.activeRoomHash = null
         updateActiveView()
         WesalApp.syncBackgroundServiceState(this)
@@ -348,6 +349,9 @@ class MainActivity : AppCompatActivity() {
             recreate()
         }
         b.btnSettings.setOnClickListener { showSettingsSheet() }
+        b.btnBell.setOnClickListener {
+            startActivity(Intent(this, NotificationsActivity::class.java))
+        }
         b.btnAddFriend.setOnClickListener { showAddFriendSheet() }
         b.btnContacts.setOnClickListener { showContactsSheet() }
     }
@@ -1717,14 +1721,17 @@ class MainActivity : AppCompatActivity() {
         }
         b.statusList.addView(myCircle)
 
-        for (owner in statusOwners) {
-            if (owner.mine) continue
+        // Unseen stories first (bright ring), watched ones after (grey ring)
+        val others = statusOwners.filter { !it.mine }
+            .sortedBy { if (store.isStatusOwnerSeen(it.ownerHash)) 1 else 0 }
+        for (owner in others) {
             val circle = buildStatusCircle(
                 label = owner.ownerName,
                 seed = owner.ownerHash,
                 letter = owner.ownerName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و",
                 hasStatus = true,
-                isMine = false
+                isMine = false,
+                seen = store.isStatusOwnerSeen(owner.ownerHash)
             ) { openStatusViewer(owner.ownerHash) }
             b.statusList.addView(circle)
         }
@@ -1736,6 +1743,7 @@ class MainActivity : AppCompatActivity() {
         letter: String,
         hasStatus: Boolean,
         isMine: Boolean,
+        seen: Boolean = false,
         onClick: () -> Unit
     ): View {
         val density = resources.displayMetrics.density
@@ -1754,7 +1762,8 @@ class MainActivity : AppCompatActivity() {
         if (hasStatus) {
             frame.addView(View(this).apply {
                 layoutParams = FrameLayout.LayoutParams(dp(62), dp(62))
-                setBackgroundResource(R.drawable.bg_status_ring)
+                // WhatsApp-style: bright ring = unseen, grey ring = already watched
+                setBackgroundResource(if (seen) R.drawable.bg_status_ring_seen else R.drawable.bg_status_ring)
             })
         }
         val avatar = TextView(this).apply {
@@ -2757,6 +2766,31 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Bell badge = pending incoming friend requests. */
+    private fun updateBellBadge() {
+        if (!::b.isInitialized) return
+        val myHash = store.getMyPhoneHash()
+        val auth = store.getAuthTokenHash()
+        if (myHash.isBlank() || auth.isBlank()) {
+            b.tvBellBadge.visibility = View.GONE
+            return
+        }
+        lifecycleScope.launch {
+            val count = when (val r = SupabaseApi.listFriendRequests(myHash, auth)) {
+                is ApiResult.Success -> r.data.size
+                is ApiResult.Error -> 0
+            }
+            if (!::b.isInitialized) return@launch
+            if (count > 0) {
+                b.tvBellBadge.text = count.toString()
+                b.tvBellBadge.visibility = View.VISIBLE
+                Motion.pop(b.tvBellBadge)
+            } else {
+                b.tvBellBadge.visibility = View.GONE
+            }
+        }
+    }
+
     private fun showSettingsSheet() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetSettingsBinding.inflate(layoutInflater)
@@ -2845,6 +2879,26 @@ class MainActivity : AppCompatActivity() {
             } else {
                 Toast.makeText(this, if (checked) "تم إخفاء آخر ظهورك 👻" else "تم إظهار آخر ظهورك", Toast.LENGTH_SHORT).show()
             }
+        }
+        sb.swPrivateAccount.isChecked = store.isAccountPrivate()
+        sb.swPrivateAccount.setOnCheckedChangeListener { _, checked ->
+            store.setAccountPrivate(checked)
+            if (store.isPhoneRegistered()) {
+                lifecycleScope.launch {
+                    SupabaseApi.setAccountPrivacy(store.getMyPhoneHash(), store.getAuthTokenHash(), checked)
+                }
+            }
+            Toast.makeText(
+                this,
+                if (checked) "🔒 حسابك بقى خاص — الجداد لازم طلب صداقة مقبول قبل المراسلة"
+                else "🌍 حسابك بقى عام — أي حد يقدر يراسلك",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        sb.swSendSound.isChecked = store.isSendSoundEnabled()
+        sb.swSendSound.setOnCheckedChangeListener { _, checked ->
+            store.setSendSoundEnabled(checked)
+            if (checked) SoundHelper.playSend(this)
         }
         fun refreshAppLockButton() {
             sb.btnAppLock.text = if (store.isAppLockEnabled()) "🔒 قفل التطبيق: مفعّل — اضغط للإدارة" else "🔓 قفل التطبيق: غير مفعّل — اضغط للتفعيل"

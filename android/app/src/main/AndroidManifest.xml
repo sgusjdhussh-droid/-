@@ -60,6 +60,10 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".NotificationsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ProfilePhotoActivity"
             android:exported="false"
             android:screenOrientation="portrait" />

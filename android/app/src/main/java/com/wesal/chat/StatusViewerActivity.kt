@@ -51,6 +51,7 @@ class StatusViewerActivity : AppCompatActivity() {
             return
         }
 
+        if (!current.mine) store.markStatusOwnerSeen(current.ownerHash)
         buildSegments(current.items.size)
         b.tvViewerName.text = if (current.mine) "حالتك" else current.ownerName
         UiKit.avatarGradient(b.tvViewerAvatar, current.ownerHash)

@@ -40,7 +40,7 @@
 
     <color name="status_online">#22B573</color>
     <color name="status_typing">#0FA37F</color>
-    <color name="status_read">#7DD3FC</color>
+    <color name="status_read">#53BDEB</color>
     <color name="status_warn">#D97706</color>
     <color name="bg_warn">#FEF3C7</color>
     <color name="status_danger">#DC2626</color>

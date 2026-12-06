@@ -214,8 +214,9 @@ class MessagesAdapter(
                     b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_read))
                 }
                 else -> {
+                    // WhatsApp-style: ✓ sent, ✓✓ delivered (grey), ✓✓ blue when read
                     b.tvStatus.visibility = View.VISIBLE
-                    b.tvStatus.text = "✓"
+                    b.tvStatus.text = if (m.id > 0L) "✓✓" else "✓"
                     b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta))
                 }
             }

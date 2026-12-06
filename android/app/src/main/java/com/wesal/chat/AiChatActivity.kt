@@ -21,7 +21,9 @@ import com.wesal.chat.databinding.ActivityAiChatBinding
 import com.wesal.chat.databinding.ItemAiAiBinding
 import com.wesal.chat.databinding.ItemAiTypingBinding
 import com.wesal.chat.databinding.ItemAiUserBinding
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Wesal AI assistant — a normal chat screen (RecyclerView like every chat).
@@ -126,7 +128,8 @@ class AiChatActivity : AppCompatActivity() {
         if (history.isEmpty()) {
             rows.add(
                 AiRow.Ai(
-                    "أهلاً يا صاحبي! 👋 أنا وصال AI.\n" +
+                    "أهلاً يا صاحبي! 👋 أنا ${store.getAiName()}.\n" +
+                        "📷 وابعتلي صورة من زرار الصورة وهفهمها وأوصفها لك. وتقدر تغيّر اسمي من ⚙️ فوق.\n" +
                         "أقدر أترجم، ألخّص، أعيد صياغة كلامك، أقترح ردود، وأحسب — اكتب أو الصق أي نص تحت.\n" +
                         "✨ مجاني بالكامل ومن غير مفتاح، ولو النت قطع بكمل على جهازك من غير إنترنت.\n" +
                         "🔒 ملحوظة خصوصية: أنا مش بقرأ محادثاتك لوحدي أبداً؛ بشتغل بس على النص اللي تبعته هنا بنفسك."
@@ -145,6 +148,10 @@ class AiChatActivity : AppCompatActivity() {
         }
         b.btnAiSettings.setOnClickListener { showAiSettings() }
         b.btnAiSend.setOnClickListener { sendCurrent() }
+        b.tvAiTitle.text = store.getAiName()
+        b.tvAiTitle.setOnClickListener { promptAiName() }
+        b.btnAiImage.setOnClickListener { aiImagePicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        b.btnAiImageRemove.setOnClickListener { clearPendingAiImage() }
 
         // quick-action chips transform the text in the composer
         val chips = listOf(
@@ -220,6 +227,11 @@ class AiChatActivity : AppCompatActivity() {
 
     private fun sendCurrent() {
         val input = b.etAiInput.text?.toString()?.trim().orEmpty()
+        if (pendingAiImageB64 != null) {
+            b.etAiInput.text?.clear()
+            sendImageChat(input)
+            return
+        }
         if (input.isBlank()) return
         b.etAiInput.text?.clear()
         sendChat(input)
@@ -300,6 +312,100 @@ class AiChatActivity : AppCompatActivity() {
             }
             .setNegativeButton("إغلاق", null)
             .show()
+    }
+
+    /** Lets the user rename their AI buddy (default: وصال AI). */
+    private fun promptAiName() {
+        val input = EditText(this).apply {
+            hint = "اسم صاحبك الذكي"
+            setText(store.getAiName())
+            setSingleLine(true)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("✏️ اسم صاحبك الذكي")
+            .setView(container)
+            .setPositiveButton("حفظ") { _, _ ->
+                val name = input.text?.toString()?.trim().orEmpty()
+                if (name.isNotBlank()) {
+                    store.setAiName(name)
+                    b.tvAiTitle.text = name
+                    Toast.makeText(this, "بقى اسمي $name 😄", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private var pendingAiImageB64: String? = null
+    private var pendingAiImageBmp: android.graphics.Bitmap? = null
+
+    private val aiImagePicker = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val prepared = withContext(Dispatchers.IO) { prepareAiImage(uri) }
+                if (prepared != null) {
+                    pendingAiImageB64 = prepared.second
+                    pendingAiImageBmp = prepared.first
+                    b.imgAiPending.setImageBitmap(prepared.first)
+                    b.aiImagePreview.visibility = View.VISIBLE
+                } else {
+                    Toast.makeText(this@AiChatActivity, "تعذر قراءة الصورة", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    /** Downscales to <=1024px JPEG and base64s it for the vision endpoint. */
+    private fun prepareAiImage(uri: android.net.Uri): Pair<android.graphics.Bitmap, String>? = try {
+        val original = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+            ?: return null
+        val maxSide = 1024
+        val scale = minOf(1f, maxSide.toFloat() / maxOf(original.width, original.height).coerceAtLeast(1))
+        val bmp = if (scale < 1f) {
+            android.graphics.Bitmap.createScaledBitmap(original, (original.width * scale).toInt().coerceAtLeast(1), (original.height * scale).toInt().coerceAtLeast(1), true)
+        } else original
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+        bmp to android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    } catch (_: Throwable) { null }
+
+    private fun clearPendingAiImage() {
+        pendingAiImageB64 = null
+        pendingAiImageBmp = null
+        b.aiImagePreview.visibility = View.GONE
+    }
+
+    /** Sends the pending photo (with optional caption) to vision. */
+    private fun sendImageChat(caption: String) {
+        val image = pendingAiImageB64 ?: return
+        if (sending) return
+        sending = true
+        clearPendingAiImage()
+        val pastHistory = ArrayList(history)
+        val display = if (caption.isNotBlank()) "📷 $caption" else "📷 صورة"
+        addRow(AiRow.User(display))
+        history.add("user" to display)
+        addRow(AiRow.Typing)
+        lifecycleScope.launch {
+            val res = AiHelper.chatWithImage(store, pastHistory, caption, image)
+            removeTypingRow()
+            sending = false
+            when (res) {
+                is ApiResult.Success -> {
+                    addRow(AiRow.Ai(res.data))
+                    history.add("ai" to res.data)
+                }
+                is ApiResult.Error -> addRow(AiRow.Ai("📷 خدمة الصور مشغولة دلوقتي، جرّب تاني كمان شوية"))
+            }
+            store.saveAiHistory(history)
+        }
     }
 
     /** Friendly one-time setup for the Google (Gemini) link. */

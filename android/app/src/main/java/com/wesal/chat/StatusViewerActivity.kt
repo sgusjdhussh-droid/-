@@ -10,6 +10,7 @@ import android.util.Base64
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import androidx.core.content.ContextCompat
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -234,7 +235,7 @@ class StatusViewerActivity : AppCompatActivity() {
         b.btnStatusLike.text = if (liked) "❤️ $likes" else "🤍 لايك" + if (likes > 0) " $likes" else ""
         if (current.mine) {
             b.tvStatusViews.visibility = View.VISIBLE
-            b.tvStatusViews.text = "👁 ${social?.views ?: 0}"
+            b.tvStatusViews.text = "👁 ${social?.views ?: 0}   ❤️ ${social?.likes ?: 0}"
         } else {
             b.tvStatusViews.visibility = View.GONE
         }
@@ -307,26 +308,86 @@ class StatusViewerActivity : AppCompatActivity() {
         val bundle = current.items.getOrNull(index) ?: return
         val social = socialById[bundle.post.id]
         val viewers = social?.viewers.orEmpty()
-        val message = buildString {
-            append("❤️ اللايكات: ").append(social?.likes ?: 0).append("\n")
-            append("👁 المشاهدات: ").append(social?.views ?: 0).append("\n\n")
-            if (viewers.isEmpty()) {
-                append("لسه محدش شاف الحالة دي")
-            } else {
-                append("مين شافها:\n")
-                for (v in viewers) {
-                    append("• ").append(v.displayName.ifBlank { "صديق" })
-                    if (v.atMs > 0) append(" — ").append(TimeFormatter.formatRoomListTime(v.atMs))
-                    append("\n")
-                }
-            }
+        val likers = social?.likers.orEmpty()
+        // WhatsApp-style sheet: avatar rows for who viewed and who liked.
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(6), dp(20), dp(6))
         }
+        fun sectionTitle(text: String) {
+            column.addView(TextView(this).apply {
+                this.text = text
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(this@StatusViewerActivity, R.color.brand_primary))
+                setPadding(0, dp(10), 0, dp(4))
+            })
+        }
+        fun personRow(info: StatusViewerInfo) {
+            val row = LinearLayout(this@StatusViewerActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, dp(5), 0, dp(5))
+            }
+            val name = info.displayName.ifBlank { "صديق" }
+            val avatar = TextView(this@StatusViewerActivity).apply {
+                text = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
+                textSize = 16f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(android.graphics.Color.WHITE)
+                gravity = android.view.Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            }
+            UiKit.avatarGradient(avatar, info.phoneHash)
+            store.avatarBitmap(info.phoneHash)?.let { bmp ->
+                avatar.text = ""
+                avatar.background = android.graphics.drawable.BitmapDrawable(resources, bmp)
+            }
+            row.addView(avatar)
+            val texts = LinearLayout(this@StatusViewerActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) }
+            }
+            texts.addView(TextView(this@StatusViewerActivity).apply {
+                text = name
+                textSize = 14.5f
+                setTextColor(ContextCompat.getColor(this@StatusViewerActivity, R.color.text_primary))
+            })
+            if (info.atMs > 0) {
+                texts.addView(TextView(this@StatusViewerActivity).apply {
+                    text = TimeFormatter.formatRoomListTime(info.atMs)
+                    textSize = 11.5f
+                    setTextColor(ContextCompat.getColor(this@StatusViewerActivity, R.color.text_secondary))
+                })
+            }
+            row.addView(texts)
+            column.addView(row)
+        }
+        sectionTitle("👁 شافوها (${social?.views ?: 0})")
+        if (viewers.isEmpty()) {
+            column.addView(TextView(this).apply { text = "لسه محدش شاف الحالة دي"; textSize = 13f })
+        } else viewers.forEach { personRow(it) }
+        sectionTitle("❤️ عملوا لايك (${social?.likes ?: 0})")
+        if (likers.isEmpty()) {
+            column.addView(TextView(this).apply { text = "لسه مفيش لايكات"; textSize = 13f })
+        } else likers.forEach { personRow(it) }
+        val scroll = android.widget.ScrollView(this).apply { addView(column) }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("إحصائيات الحالة")
-            .setMessage(message.trim())
+            .setView(scroll)
             .setPositiveButton("تمام", null)
             .show()
-        // refresh in background for next open
+        // fill any missing avatars for next open + refresh counts
+        val missing = (viewers + likers).map { it.phoneHash }.distinct()
+            .filter { store.getAvatarEntry(it) == null }
+        if (missing.isNotEmpty()) {
+            lifecycleScope.launch {
+                val av = SupabaseApi.getAvatars(store.getMyPhoneHash(), store.getAuthTokenHash(), missing)
+                if (av is ApiResult.Success) for (info in av.data) store.putAvatarEntry(info.phoneHash, info.avatarVer, info.avatarB64)
+            }
+        }
         loadSocial(current)
     }
 

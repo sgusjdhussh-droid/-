@@ -532,6 +532,7 @@ class MainActivity : AppCompatActivity() {
                             pollPhoneDmsOnce()
                         }
                         offerContactsDiscovery()
+                        showWelcomeSetup()
                     }
                 }
                 res.second != null -> {
@@ -546,6 +547,22 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** Right after registering: photo + people, so the account feels alive. */
+    private fun showWelcomeSetup() {
+        if (isFinishing) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🎉 أهلاً بيك في وصال!")
+            .setMessage("خلّي حسابك جاهز: حط صورتك الشخصية عشان كل الناس تشوفها، واتصاحب على أي حد مسجل على وصال.")
+            .setPositiveButton("👥 اتصاحب على الناس") { _, _ ->
+                startActivity(Intent(this, DiscoverActivity::class.java))
+            }
+            .setNeutralButton("📷 حط صورتي") { _, _ ->
+                profilePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            .setNegativeButton("بعدين", null)
+            .show()
     }
 
     private fun showCountryPicker() {
@@ -654,7 +671,11 @@ class MainActivity : AppCompatActivity() {
             onLongClick = { room -> showRoomOptionsDialog(room) }
         )
         adapter.avatarProvider = { room ->
-            if (room.partnerPhoneHash.isNotBlank()) store.avatarBitmap(room.partnerPhoneHash) else null
+            when {
+                room.isGroup -> store.avatarBitmap("g:" + room.roomHash)
+                room.partnerPhoneHash.isNotBlank() -> store.avatarBitmap(room.partnerPhoneHash)
+                else -> null
+            }
         }
         b.rvRooms.layoutManager = LinearLayoutManager(this)
         b.rvRooms.adapter = adapter
@@ -770,6 +791,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshRoomsUi() {
         val rooms = store.getRooms()
+        // pull any group photos I don't have yet (tiny, cached by room)
+        val groupHashes = rooms.filter { it.isGroup }.map { it.roomHash }
+            .filter { store.getAvatarEntry("g:" + it) == null }
+        if (groupHashes.isNotEmpty() && store.isPhoneRegistered()) {
+            lifecycleScope.launch {
+                val res = SupabaseApi.getGroupAvatars(
+                    store.getMyPhoneHash(), store.getAuthTokenHash(),
+                    store.getOrCreateDeviceId(), groupHashes
+                )
+                if (res is ApiResult.Success) {
+                    for (info in res.data) store.putAvatarEntry("g:" + info.roomHash, info.avatarVer, info.avatarB64)
+                    if (res.data.isNotEmpty()) applyRoomFilter()
+                }
+            }
+        }
         if (::adapter.isInitialized) {
             allRooms = rooms
             applyRoomFilter()
@@ -1276,7 +1312,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showRoomOptionsDialog(room: SavedRoom) {
-        if (room.isAutoPaired()) {
+        if (!room.isGroup && room.partnerPhoneHash.isNotBlank()) {
+            val custom = store.getCustomName(room.partnerPhoneHash)
+            MaterialAlertDialogBuilder(this)
+                .setTitle(room.effectiveTitle())
+                .setItems(arrayOf("✏️ تسمية الصديق باسم من عندي", "🙈 إخفاء المحادثة والصديق", "🔒 معلومات التشفير", "🚪 مغادرة وحذف المحادثة")) { _, which ->
+                    when (which) {
+                        0 -> promptRenameFriend(room, custom)
+                        1 -> {
+                            store.setHiddenContact(room.partnerPhoneHash, true)
+                            applyRoomFilter()
+                            Toast.makeText(this, "اتخفت 🙈 — هتلاقيها في الأصدقاء ← المخفيين (برمزك السري)", Toast.LENGTH_LONG).show()
+                        }
+                        2 -> showAutoPairedInfoDialog(room)
+                        3 -> confirmLeaveRoom(room)
+                    }
+                }
+                .show()
+        } else if (room.isAutoPaired()) {
             MaterialAlertDialogBuilder(this)
                 .setTitle(room.effectiveTitle())
                 .setItems(arrayOf("🔒 معلومات التشفير", "🚪 مغادرة وحذف المحادثة")) { _, which ->
@@ -1296,6 +1349,39 @@ class MainActivity : AppCompatActivity() {
                 }
                 .show()
         }
+    }
+
+    private fun promptRenameFriend(room: SavedRoom, current: String) {
+        val input = android.widget.EditText(this).apply {
+            hint = "الاسم اللي يظهر عندك بس"
+            setText(current.ifBlank { room.partnerName })
+            setSingleLine(true)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+            addView(TextView(this@MainActivity).apply {
+                text = "الاسم ده بيظهر عندك انت بس على جهازك، وصاحبك مش هيعرف."
+                textSize = 11.5f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("✏️ تسمية «${room.effectiveTitle()}»")
+            .setView(container)
+            .setPositiveButton("حفظ") { _, _ ->
+                store.setCustomName(room.partnerPhoneHash, input.text?.toString()?.trim().orEmpty())
+                applyRoomFilter()
+                Toast.makeText(this, "تمام ✓", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("رجوع للاسم الأصلي") { _, _ ->
+                store.setCustomName(room.partnerPhoneHash, "")
+                applyRoomFilter()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     private fun showAutoPairedInfoDialog(room: SavedRoom) {
@@ -2687,7 +2773,15 @@ class MainActivity : AppCompatActivity() {
     private fun applyRoomFilter() {
         if (!::adapter.isInitialized) return
         val q = roomQuery.trim()
-        val filtered = if (q.isBlank()) allRooms else allRooms.filter {
+        // hidden friends stay out of the list (behind the secret PIN), and my
+        // own nicknames for friends win over their profile names.
+        val visible = allRooms
+            .filter { it.isGroup || it.partnerPhoneHash.isBlank() || !store.isHiddenContact(it.partnerPhoneHash) }
+            .map { room ->
+                val custom = if (!room.isGroup) store.getCustomName(room.partnerPhoneHash) else ""
+                if (custom.isNotBlank()) room.copy(partnerName = custom) else room
+            }
+        val filtered = if (q.isBlank()) visible else visible.filter {
             it.effectiveTitle().contains(q, ignoreCase = true) ||
                 it.lastPreview.contains(q, ignoreCase = true) ||
                 it.partnerPhoneDisplay.contains(q)

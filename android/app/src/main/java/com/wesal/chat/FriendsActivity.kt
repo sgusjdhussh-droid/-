@@ -40,15 +40,69 @@ class FriendsActivity : AppCompatActivity() {
         WesalApp.guardWithLock(this)
 
         b.btnPeopleBack.setOnClickListener { finish() }
+        b.btnDiscoverPeople.setOnClickListener {
+            startActivity(android.content.Intent(this, DiscoverActivity::class.java))
+        }
+        b.btnHiddenPeople.setOnClickListener { promptHiddenPeople() }
         b.rvPeople.layoutManager = LinearLayoutManager(this)
         b.rvPeople.adapter = adapter
         renderFriends()
         loadRequests()
     }
 
+    private fun promptHiddenPeople() {
+        if (!store.isAppLockEnabled()) {
+            Toast.makeText(this, "فعّل قفل التطبيق الأول من الإعدادات عشان المخفيين يبقوا برمز سري 🔒", Toast.LENGTH_LONG).show()
+            return
+        }
+        val input = android.widget.EditText(this).apply {
+            hint = "الرمز السري"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt(), (20 * resources.displayMetrics.density).toInt(), (4 * resources.displayMetrics.density).toInt())
+            addView(input)
+        }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("🔒 المخفيين")
+            .setView(container)
+            .setPositiveButton("فتح") { _, _ ->
+                val pin = input.text?.toString()?.trim().orEmpty()
+                if (store.verifyAppLockPin(pin)) showHiddenPeople()
+                else Toast.makeText(this, "الرمز غلط ❌", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun showHiddenPeople() {
+        val hidden = store.getHiddenContacts()
+        val rooms = store.getRooms()
+            .filter { !it.isGroup && hidden.contains(it.partnerPhoneHash) }
+        if (rooms.isEmpty()) {
+            Toast.makeText(this, "مفيش حد مخفي دلوقتي", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = rooms.map { room ->
+            val custom = store.getCustomName(room.partnerPhoneHash)
+            custom.ifBlank { room.effectiveTitle() }
+        }.toTypedArray()
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("🙈 المخفيين — اضغط على أي حد لإظهاره")
+            .setItems(labels) { _, which ->
+                store.setHiddenContact(rooms[which].partnerPhoneHash, false)
+                renderFriends()
+                Toast.makeText(this, "رجع يظهر ✅", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
     private fun renderFriends() {
         val rooms = store.getRooms()
-            .filter { !it.isGroup && it.partnerPhoneHash.isNotBlank() }
+            .filter { !it.isGroup && it.partnerPhoneHash.isNotBlank() && !store.isHiddenContact(it.partnerPhoneHash) }
             .sortedByDescending { maxOf(it.lastMessageAt, it.createdAt) }
         peopleByHash.clear()
         val rows = rooms.map { room ->
@@ -62,7 +116,7 @@ class FriendsActivity : AppCompatActivity() {
             )
             PersonRow(
                 id = room.partnerPhoneHash,
-                title = room.effectiveTitle(),
+                title = store.getCustomName(room.partnerPhoneHash).ifBlank { room.effectiveTitle() },
                 subtitle = when {
                     room.partnerOnline -> "متصل الآن 🟢"
                     room.lastPreview.isNotBlank() -> room.lastPreview

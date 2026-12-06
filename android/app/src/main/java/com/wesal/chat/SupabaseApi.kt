@@ -920,11 +920,65 @@ object SupabaseApi {
                             views = o.optInt("views", 0),
                             likes = o.optInt("likes", 0),
                             likedByMe = o.optBoolean("liked_by_me", false),
-                            viewers = viewers
+                            viewers = viewers,
+                            likers = run {
+                                val arrL = o.optJSONArray("likers") ?: JSONArray()
+                                val listL = ArrayList<StatusViewerInfo>(arrL.length())
+                                for (j in 0 until arrL.length()) {
+                                    val v = arrL.optJSONObject(j) ?: continue
+                                    listL.add(
+                                        StatusViewerInfo(
+                                            phoneHash = v.optString("phone_hash", ""),
+                                            displayName = v.optString("display_name", ""),
+                                            atMs = TimeFormatter.parseIsoMs(v.optString("at", ""))
+                                        )
+                                    )
+                                }
+                                listL
+                            }
                         )
                     )
                 }
                 ApiResult.Success(out)
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
+    /** Sets (or clears) a group's public photo. Members only (server-checked). */
+    suspend fun setGroupAvatar(myPhoneHash: String, authTokenHash: String, deviceId: String, roomHash: String, avatarB64: String): ApiResult<Long> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_device_id", deviceId)
+            put("p_room_hash", roomHash)
+            put("p_avatar_b64", avatarB64)
+        }
+        return when (val res = callRpc("wesal_set_group_avatar", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optLong("avatar_ver", 0L))
+            is ApiResult.Error -> res
+        }
+    }
+
+    /** Fetches group photos for groups I belong to. */
+    suspend fun getGroupAvatars(myPhoneHash: String, authTokenHash: String, deviceId: String, roomHashes: List<String>): ApiResult<List<GroupAvatarInfo>> {
+        val arr = JSONArray()
+        for (h in roomHashes.take(50)) arr.put(h)
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_device_id", deviceId)
+            put("p_room_hashes", arr)
+        }
+        return when (val res = callRpc("wesal_get_group_avatars", body)) {
+            is ApiResult.Success -> {
+                val items = res.data.optJSONArray("avatars") ?: JSONArray()
+                val out = ArrayList<GroupAvatarInfo>(items.length())
+                for (i in 0 until items.length()) {
+                    val o = items.optJSONObject(i) ?: continue
+                    out.add(GroupAvatarInfo(o.optString("room_hash", ""), o.optLong("avatar_ver", 0L), o.optString("avatar_b64", "")))
+                }
+                ApiResult.Success(out.filter { it.roomHash.isNotBlank() && it.avatarB64.isNotBlank() })
             }
             is ApiResult.Error -> res
         }

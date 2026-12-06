@@ -56,6 +56,26 @@ object AiHelper {
 
     // ---------------- public API ----------------
 
+    /**
+     * Chat with an attached image (base64 JPEG). Vision runs on the Wesal
+     * server (Gemini/Groq vision); if the server is unreachable we say so
+     * honestly instead of pretending to see the photo.
+     */
+    suspend fun chatWithImage(
+        store: LocalStore,
+        history: List<Pair<String, String>>,
+        newUserText: String,
+        imageB64: String
+    ): ApiResult<String> = withContext(Dispatchers.IO) {
+        val caption = newUserText.ifBlank { "صف الصورة دي وقولي شايف إيه فيها" }
+        val messages = buildMessages(store, history, caption)
+        val answer = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+            runCatching { askServerAi(messages, imageB64) }.getOrNull()?.takeIf { it.isNotBlank() }
+        }
+        if (!answer.isNullOrBlank()) return@withContext ApiResult.Success(answer.trim())
+        ApiResult.Success("📷 الصورة وصلت، بس خدمة تحليل الصور مشغولة اللحظة دي. جرّب تاني كمان شوية — وأنا أقدر أساعدك في أي كلام على طول ✨")
+    }
+
     /** Single-prompt ask (translation / summary / rewrite from chat screens). Never fails: local fallback. */
     suspend fun ask(store: LocalStore, userPrompt: String): ApiResult<String> =
         chat(store, emptyList(), userPrompt)
@@ -71,7 +91,7 @@ object AiHelper {
     ): ApiResult<String> = withContext(Dispatchers.IO) {
         val provider = store.getAiProvider()
         val key = store.getAiApiKey()
-        val messages = buildMessages(history, newUserText)
+        val messages = buildMessages(store, history, newUserText)
 
         // 1) user's own key first (if configured)
         val keyAnswer: String? = when {
@@ -100,9 +120,13 @@ object AiHelper {
         ApiResult.Success(localFallback(newUserText))
     }
 
-    private fun buildMessages(history: List<Pair<String, String>>, newUserText: String): List<Pair<String, String>> {
+    private fun buildMessages(store: LocalStore, history: List<Pair<String, String>>, newUserText: String): List<Pair<String, String>> {
         val out = ArrayList<Pair<String, String>>()
-        out.add("system" to SYSTEM_PROMPT)
+        val aiName = store.getAiName()
+        val prompt = if (aiName.isNotBlank() && aiName != "وصال AI") {
+            SYSTEM_PROMPT.replace("وصال AI", aiName)
+        } else SYSTEM_PROMPT
+        out.add("system" to prompt)
         for ((role, text) in history.takeLast(8)) {
             out.add((if (role == "user") "user" else "assistant") to text.take(1200))
         }
@@ -179,8 +203,14 @@ object AiHelper {
      * Supabase secrets; the app just talks to our Edge Function with the public
      * anon key. Any failure throws so the keyless chain takes over.
      */
-    private fun askServerAi(messages: List<Pair<String, String>>): String {
-        val body = JSONObject().apply { put("messages", messagesJson(messages)) }
+    private fun askServerAi(messages: List<Pair<String, String>>, imageB64: String? = null): String {
+        val body = JSONObject().apply {
+            put("messages", messagesJson(messages))
+            if (!imageB64.isNullOrBlank()) {
+                put("image_b64", imageB64)
+                put("image_mime", "image/jpeg")
+            }
+        }
         val raw = httpPostJson(
             "${AppConfig.SUPABASE_URL}/functions/v1/ai-chat",
             body,

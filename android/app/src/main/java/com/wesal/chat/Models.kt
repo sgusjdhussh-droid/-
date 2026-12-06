@@ -383,8 +383,12 @@ data class StatusSocial(
     val views: Int,
     val likes: Int,
     val likedByMe: Boolean,
-    val viewers: List<StatusViewerInfo> = emptyList()
+    val viewers: List<StatusViewerInfo> = emptyList(),
+    val likers: List<StatusViewerInfo> = emptyList()
 )
+
+/** A group's public avatar fetched on demand (versioned, cached locally). */
+data class GroupAvatarInfo(val roomHash: String, val avatarVer: Long, val avatarB64: String)
 
 data class StatusViewerInfo(
     val phoneHash: String,

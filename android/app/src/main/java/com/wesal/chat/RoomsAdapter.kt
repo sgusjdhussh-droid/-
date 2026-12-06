@@ -32,7 +32,7 @@ class RoomsAdapter(
             b.tvTitle.text = room.effectiveTitle()
             b.tvAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
             UiKit.avatarGradient(b.tvAvatar, room.roomHash)
-            val avatarBmp = if (!room.isGroup) avatarProvider?.invoke(room) else null
+            val avatarBmp = avatarProvider?.invoke(room)
             if (avatarBmp != null) {
                 b.imgRoomAvatar.setImageBitmap(avatarBmp)
                 b.imgRoomAvatar.visibility = View.VISIBLE

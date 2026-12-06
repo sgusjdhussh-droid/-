@@ -347,6 +347,51 @@ class LocalStore(context: Context) {
     }
 
     // --- Wesal AI (free by default; optional own API key) ---
+    // --- AI buddy name (user-renamable) ---
+    fun getAiName(): String = prefs.getString(KEY_AI_NAME, "وصال AI").orEmpty().ifBlank { "وصال AI" }
+
+    fun setAiName(name: String) {
+        prefs.edit().putString(KEY_AI_NAME, name.trim().take(24)).apply()
+    }
+
+    // --- My own names for friends (local override, never sent anywhere) ---
+    fun getCustomName(phoneHash: String): String {
+        if (phoneHash.isBlank()) return ""
+        return try {
+            val raw = prefs.getString(KEY_CUSTOM_NAMES, null) ?: return ""
+            org.json.JSONObject(raw).optString(phoneHash, "")
+        } catch (_: Throwable) { "" }
+    }
+
+    fun setCustomName(phoneHash: String, name: String) {
+        if (phoneHash.isBlank()) return
+        try {
+            val root = prefs.getString(KEY_CUSTOM_NAMES, null)?.let { org.json.JSONObject(it) } ?: org.json.JSONObject()
+            if (name.isBlank()) root.remove(phoneHash) else root.put(phoneHash, name.trim().take(40))
+            prefs.edit().putString(KEY_CUSTOM_NAMES, root.toString()).apply()
+        } catch (_: Throwable) {}
+    }
+
+    // --- Hidden friends/chats (behind the app-lock PIN) ---
+    fun isHiddenContact(phoneHash: String): Boolean =
+        phoneHash.isNotBlank() && getHiddenContacts().contains(phoneHash)
+
+    fun getHiddenContacts(): Set<String> {
+        return try {
+            val arr = org.json.JSONArray(prefs.getString(KEY_HIDDEN_CONTACTS, "[]"))
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        } catch (_: Throwable) { emptySet() }
+    }
+
+    fun setHiddenContact(phoneHash: String, hidden: Boolean) {
+        if (phoneHash.isBlank()) return
+        val set = getHiddenContacts().toMutableSet()
+        if (hidden) set.add(phoneHash) else set.remove(phoneHash)
+        val arr = org.json.JSONArray()
+        for (h in set) arr.put(h)
+        prefs.edit().putString(KEY_HIDDEN_CONTACTS, arr.toString()).apply()
+    }
+
     fun getAiProvider(): String = prefs.getString(KEY_AI_PROVIDER, AiHelper.PROVIDER_POLLINATIONS).orEmpty()
         .ifBlank { AiHelper.PROVIDER_POLLINATIONS }
 
@@ -597,6 +642,9 @@ class LocalStore(context: Context) {
         private const val KEY_PROFILE_PHOTO_VER = "profile_photo_ver"
         private const val KEY_MY_GIFS = "my_gif_stickers_v1"
         private const val KEY_AVATARS = "public_avatars_v1"
+        private const val KEY_AI_NAME = "ai_buddy_name"
+        private const val KEY_CUSTOM_NAMES = "custom_friend_names_v1"
+        private const val KEY_HIDDEN_CONTACTS = "hidden_contacts_v1"
         private const val KEY_AUTO_OPEN = "auto_open_chat"
         private const val KEY_PENDING_PRIV = "pending_ecdh_priv"
         private const val KEY_PENDING_PUB = "pending_ecdh_pub"

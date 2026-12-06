@@ -320,12 +320,15 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun updateHeaderText() {
-        b.tvPartnerName.text = room.effectiveTitle()
+        val customTitle = if (!room.isGroup) store.getCustomName(room.partnerPhoneHash) else ""
+        b.tvPartnerName.text = customTitle.ifBlank { room.effectiveTitle() }
         b.tvPartnerAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
         UiKit.avatarGradient(b.tvPartnerAvatar, room.roomHash)
-        val partnerBmp = if (!room.isGroup && room.partnerPhoneHash.isNotBlank()) {
-            store.avatarBitmap(room.partnerPhoneHash)
-        } else null
+        val partnerBmp = when {
+            room.isGroup -> store.avatarBitmap("g:" + room.roomHash)
+            room.partnerPhoneHash.isNotBlank() -> store.avatarBitmap(room.partnerPhoneHash)
+            else -> null
+        }
         if (partnerBmp != null) {
             b.imgPartnerAvatar.setImageBitmap(partnerBmp)
             b.imgPartnerAvatar.visibility = View.VISIBLE
@@ -2081,18 +2084,66 @@ class ChatActivity : AppCompatActivity() {
 
     // --- Helpers ---
 
+    private var groupPhotoTargetRoom: String = ""
+
+    private val groupPhotoPicker = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val target = groupPhotoTargetRoom
+        if (uri != null && target.isNotBlank()) {
+            lifecycleScope.launch {
+                val b64 = withContext(Dispatchers.IO) { prepareGroupPhoto(uri) }
+                if (b64.isNullOrBlank()) {
+                    Toast.makeText(this@ChatActivity, "تعذر قراءة الصورة", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                when (val res = SupabaseApi.setGroupAvatar(
+                    store.getMyPhoneHash(), store.getAuthTokenHash(), deviceId, target, b64
+                )) {
+                    is ApiResult.Success -> {
+                        store.putAvatarEntry("g:" + target, res.data, b64)
+                        updateHeaderText()
+                        Toast.makeText(this@ChatActivity, "تم تعيين صورة الجروب ✓ والكل هيشوفها", Toast.LENGTH_SHORT).show()
+                    }
+                    is ApiResult.Error -> Toast.makeText(this@ChatActivity, "تعذر رفع الصورة — اتأكد من الإنترنت", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    /** Downscales to a 512px square JPEG, base64 (same recipe as profile photos). */
+    private fun prepareGroupPhoto(uri: android.net.Uri): String? = try {
+        val original = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+            ?: return null
+        val maxSide = 512
+        val scale = minOf(1f, maxSide.toFloat() / maxOf(original.width, original.height).coerceAtLeast(1))
+        val bmp = if (scale < 1f) {
+            android.graphics.Bitmap.createScaledBitmap(original, (original.width * scale).toInt().coerceAtLeast(1), (original.height * scale).toInt().coerceAtLeast(1), true)
+        } else original
+        val side = minOf(bmp.width, bmp.height)
+        val square = android.graphics.Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
+        val out = java.io.ByteArrayOutputStream()
+        square.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+        android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    } catch (_: Throwable) { null }
+
     private fun showBigProfile() {
         val pb = DialogProfileBinding.inflate(layoutInflater)
         pb.tvProfileAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
         UiKit.avatarGradient(pb.tvProfileAvatar, room.roomHash)
-        val profileBmp = if (!room.isGroup && room.partnerPhoneHash.isNotBlank()) {
-            store.avatarBitmap(room.partnerPhoneHash)
-        } else null
+        val profileBmp = when {
+            room.isGroup -> store.avatarBitmap("g:" + room.roomHash)
+            room.partnerPhoneHash.isNotBlank() -> store.avatarBitmap(room.partnerPhoneHash)
+            else -> null
+        }
         if (profileBmp != null) {
             pb.imgProfileAvatar.setImageBitmap(profileBmp)
             pb.imgProfileAvatar.visibility = View.VISIBLE
         } else {
             pb.imgProfileAvatar.visibility = View.GONE
+        }
+        if (room.isGroup) {
+            pb.tvProfileMeta.append("\n\n📷 اضغط على الصورة لتغيير صورة الجروب")
         }
         pb.tvProfileName.text = room.effectiveTitle()
         pb.tvProfileSub.text = when {
@@ -2113,6 +2164,15 @@ class ChatActivity : AppCompatActivity() {
         }
         val dlg = MaterialAlertDialogBuilder(this).setView(pb.root).create()
         pb.btnProfileClose.setOnClickListener { dlg.dismiss() }
+        if (room.isGroup) {
+            val pick = View.OnClickListener {
+                groupPhotoTargetRoom = room.roomHash
+                groupPhotoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                dlg.dismiss()
+            }
+            pb.imgProfileAvatar.setOnClickListener(pick)
+            pb.tvProfileAvatar.setOnClickListener(pick)
+        }
         dlg.show()
     }
 

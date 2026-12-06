@@ -13,6 +13,7 @@ data class PersonRow(
     val subtitle: String,
     val seed: String,
     val avatarLetter: String,
+    val avatarB64: String = "",
     val actionLabel: String? = null,
     val actionEnabled: Boolean = true,
     val chatLabel: String? = "💬 مراسلة"
@@ -44,6 +45,20 @@ class PeopleAdapter(
         b.tvPersonSub.text = row.subtitle
         b.tvPersonAvatar.text = row.avatarLetter
         UiKit.avatarGradient(b.tvPersonAvatar, row.seed)
+        val bmp = if (row.avatarB64.isNotBlank()) {
+            try {
+                val bytes = android.util.Base64.decode(row.avatarB64, android.util.Base64.DEFAULT)
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            } catch (_: Throwable) {
+                null
+            }
+        } else null
+        if (bmp != null) {
+            b.imgPersonAvatar.setImageBitmap(bmp)
+            b.imgPersonAvatar.visibility = View.VISIBLE
+        } else {
+            b.imgPersonAvatar.visibility = View.GONE
+        }
         if (row.actionLabel.isNullOrBlank()) {
             b.btnPersonAction.visibility = View.GONE
         } else {

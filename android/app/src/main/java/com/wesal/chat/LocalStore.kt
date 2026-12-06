@@ -32,6 +32,48 @@ class LocalStore(context: Context) {
         prefs.edit().putString(KEY_DISPLAY_NAME, name.trim()).apply()
     }
 
+    // --- Public avatars cache (hash -> version + base64), filled on demand ---
+    fun getAvatarEntry(phoneHash: String): Pair<Long, String>? {
+        if (phoneHash.isBlank()) return null
+        val raw = prefs.getString(KEY_AVATARS, null) ?: return null
+        return try {
+            val entry = org.json.JSONObject(raw).optJSONObject(phoneHash) ?: return null
+            val b64 = entry.optString("b", "")
+            if (b64.isBlank()) null else entry.optLong("v", 0L) to b64
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun putAvatarEntry(phoneHash: String, ver: Long, base64: String) {
+        if (phoneHash.isBlank() || base64.isBlank()) return
+        try {
+            val root = prefs.getString(KEY_AVATARS, null)?.let { org.json.JSONObject(it) } ?: org.json.JSONObject()
+            root.put(phoneHash, org.json.JSONObject().apply {
+                put("v", ver)
+                put("b", base64)
+            })
+            // keep the cache bounded: drop oldest-ish entries beyond 60 people
+            if (root.length() > 60) {
+                val keys = root.keys()
+                while (root.length() > 60 && keys.hasNext()) root.remove(keys.next())
+            }
+            prefs.edit().putString(KEY_AVATARS, root.toString()).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Decoded avatar bitmap for a user hash, or null (letter avatar then). */
+    fun avatarBitmap(phoneHash: String): android.graphics.Bitmap? {
+        val b64 = getAvatarEntry(phoneHash)?.second ?: return null
+        return try {
+            val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     /** Local profile photo (my avatar). JPEG lives in filesDir/profile_photo.jpg; version busts caches. */
     fun profilePhotoFile(): File = File(appContext.filesDir, "profile_photo.jpg")
 
@@ -305,8 +347,8 @@ class LocalStore(context: Context) {
     }
 
     // --- Wesal AI (free by default; optional own API key) ---
-    fun getAiProvider(): String = prefs.getString(KEY_AI_PROVIDER, AiHelper.PROVIDER_POLLINATIONS).orEmpty()
-        .ifBlank { AiHelper.PROVIDER_POLLINATIONS }
+    fun getAiProvider(): String = prefs.getString(KEY_AI_PROVIDER, AiHelper.PROVIDER_GEMINI).orEmpty()
+        .ifBlank { AiHelper.PROVIDER_GEMINI }
 
     fun setAiProvider(provider: String) {
         prefs.edit().putString(KEY_AI_PROVIDER, provider).apply()
@@ -554,6 +596,7 @@ class LocalStore(context: Context) {
         private const val KEY_AI_HISTORY = "ai_chat_history"
         private const val KEY_PROFILE_PHOTO_VER = "profile_photo_ver"
         private const val KEY_MY_GIFS = "my_gif_stickers_v1"
+        private const val KEY_AVATARS = "public_avatars_v1"
         private const val KEY_AUTO_OPEN = "auto_open_chat"
         private const val KEY_PENDING_PRIV = "pending_ecdh_priv"
         private const val KEY_PENDING_PUB = "pending_ecdh_pub"

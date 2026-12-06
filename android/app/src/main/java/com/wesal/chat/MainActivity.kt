@@ -90,6 +90,7 @@ class MainActivity : AppCompatActivity() {
                     store.bumpProfilePhotoVersion()
                     refreshSettingsAvatar()
                     renderStatusRow()
+                    uploadPublicAvatar()
                     Toast.makeText(this@MainActivity, "تم تعيين صورتك الشخصية ✓", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(this@MainActivity, "تعذر حفظ الصورة — جرّب صورة تانية", Toast.LENGTH_SHORT).show()
@@ -98,7 +99,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Downscales the picked image to a 512px JPEG in filesDir — tiny and fast, no upload anywhere. */
+    /** Pushes the (already downscaled) profile photo to the server so everyone can see it. */
+    private fun uploadPublicAvatar() {
+        val myHash = store.getMyPhoneHash()
+        val authHash = store.getAuthTokenHash()
+        if (myHash.isBlank() || authHash.isBlank()) return
+        lifecycleScope.launch {
+            val b64 = withContext(Dispatchers.IO) {
+                runCatching {
+                    android.util.Base64.encodeToString(store.profilePhotoFile().readBytes(), android.util.Base64.NO_WRAP)
+                }.getOrNull().orEmpty()
+            }
+            if (b64.isBlank() || b64.length > 130_000) return@launch
+            when (val res = SupabaseApi.setAvatar(myHash, authHash, b64)) {
+                is ApiResult.Success -> store.putAvatarEntry(myHash, res.data, b64)
+                is ApiResult.Error -> Unit // keep local photo; next change retries
+            }
+        }
+    }
+
+    /** Downscales the picked image to a 512px JPEG in filesDir (also the public avatar payload). */
     private fun saveProfilePhotoFromUri(uri: android.net.Uri): Boolean = try {
         val original = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
             ?: return false
@@ -633,6 +653,9 @@ class MainActivity : AppCompatActivity() {
             onClick = { room -> openChat(room.roomHash) },
             onLongClick = { room -> showRoomOptionsDialog(room) }
         )
+        adapter.avatarProvider = { room ->
+            if (room.partnerPhoneHash.isNotBlank()) store.avatarBitmap(room.partnerPhoneHash) else null
+        }
         b.rvRooms.layoutManager = LinearLayoutManager(this)
         b.rvRooms.adapter = adapter
 
@@ -645,10 +668,6 @@ class MainActivity : AppCompatActivity() {
         // Bottom nav (reference design) — same actions as the legacy quick buttons
         b.navFriends.setOnClickListener {
             startActivity(Intent(this, FriendsActivity::class.java))
-            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
-        b.navDiscover.setOnClickListener {
-            startActivity(Intent(this, DiscoverActivity::class.java))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
         b.navGroups.setOnClickListener {
@@ -1478,6 +1497,17 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val res = SupabaseApi.listStatuses(store.getMyPhoneHash(), store.getAuthTokenHash())
             if (res is ApiResult.Success) {
+                // Cache any changed status-owner avatars (versioned, tiny)
+                val staleOwners = res.data.filter { post ->
+                    post.ownerAvatarVer > 0L &&
+                        post.ownerAvatarVer > (store.getAvatarEntry(post.ownerHash)?.first ?: 0L)
+                }.map { it.ownerHash }.distinct()
+                if (staleOwners.isNotEmpty()) {
+                    val av = SupabaseApi.getAvatars(store.getMyPhoneHash(), store.getAuthTokenHash(), staleOwners)
+                    if (av is ApiResult.Success) {
+                        for (info in av.data) store.putAvatarEntry(info.phoneHash, info.avatarVer, info.avatarB64)
+                    }
+                }
                 val grouped = LinkedHashMap<String, MutableList<StatusBundle>>()
                 val names = HashMap<String, String>()
                 val nowMs = System.currentTimeMillis()
@@ -1590,11 +1620,14 @@ class MainActivity : AppCompatActivity() {
         }
         UiKit.avatarGradient(avatar, seed)
         frame.addView(avatar)
-        if (isMine && store.hasProfilePhoto()) {
-            val bmp = runCatching {
-                android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath)
-            }.getOrNull()
-            if (bmp != null) {
+        val circlePhoto = when {
+            isMine && store.hasProfilePhoto() ->
+                runCatching { android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath) }.getOrNull()
+            else -> store.avatarBitmap(seed)
+        }
+        if (circlePhoto != null) {
+            val bmp = circlePhoto
+            run {
                 val photo = com.google.android.material.imageview.ShapeableImageView(this).apply {
                     setImageBitmap(bmp)
                     scaleType = android.widget.ImageView.ScaleType.CENTER_CROP

@@ -7,16 +7,31 @@
     android:orientation="vertical"
     android:padding="24dp">
 
-    <TextView
-        android:id="@+id/tvProfileAvatar"
+    <FrameLayout
         android:layout_width="104dp"
         android:layout_height="104dp"
-        android:background="@drawable/bg_avatar_circle"
-        android:gravity="center"
-        android:text="و"
-        android:textColor="#FFFFFF"
-        android:textSize="44sp"
-        android:textStyle="bold" />
+        android:layout_gravity="center_horizontal">
+
+        <TextView
+            android:id="@+id/tvProfileAvatar"
+            android:layout_width="104dp"
+            android:layout_height="104dp"
+            android:background="@drawable/bg_avatar_circle"
+            android:gravity="center"
+            android:text="و"
+            android:textColor="#FFFFFF"
+            android:textSize="44sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/imgProfileAvatar"
+            android:layout_width="104dp"
+            android:layout_height="104dp"
+            android:contentDescription="الصورة الشخصية"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            app:shapeAppearanceOverlay="@style/Shape.Wesal.CircleImage" />
+    </FrameLayout>
 
     <TextView
         android:id="@+id/tvProfileName"

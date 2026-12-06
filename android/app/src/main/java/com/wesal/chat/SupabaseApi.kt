@@ -501,6 +501,7 @@ object SupabaseApi {
                             partnerPubSpki = o.optString("partner_pub_spki", ""),
                             partnerOnline = o.optBoolean("partner_is_online", false),
                             partnerLastSeenMs = TimeFormatter.parseIsoMs(o.optString("partner_last_seen", "")),
+                            partnerAvatarVer = o.optLong("partner_avatar_ver", 0L),
                             iBlocked = o.optBoolean("i_blocked", false),
                             blockedMe = o.optBoolean("blocked_me", false),
                             myLastReadId = o.optLong("my_last_read_id", 0L),
@@ -712,6 +713,7 @@ object SupabaseApi {
                             wrappedKeyEnc = o.optString("wrapped_key_enc", ""),
                             keySalt = o.optString("key_salt", ""),
                             mine = o.optBoolean("mine", false),
+                            ownerAvatarVer = o.optLong("owner_avatar_ver", 0L),
                             createdAtMs = TimeFormatter.parseIsoMs(o.optString("created_at", "")),
                             expiresAtMs = TimeFormatter.parseIsoMs(o.optString("expires_at", ""))
                         )
@@ -757,7 +759,8 @@ object SupabaseApi {
                             identityPubSpki = u.optString("identity_pub_spki", ""),
                             isOnline = u.optBoolean("is_online", false),
                             lastSeenAtMs = TimeFormatter.parseIsoMs(u.optString("last_seen_at", "")),
-                            relation = u.optString("relation", "none")
+                            relation = u.optString("relation", "none"),
+                            avatarB64 = u.optString("avatar_b64", "")
                         )
                     )
                 }
@@ -815,6 +818,48 @@ object SupabaseApi {
         }
         return when (val res = callRpc("wesal_respond_friend_request", body)) {
             is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("ok", false))
+            is ApiResult.Error -> res
+        }
+    }
+
+    /** Uploads (or clears, with empty text) my public profile avatar. Returns the new version. */
+    suspend fun setAvatar(myPhoneHash: String, authTokenHash: String, avatarB64: String): ApiResult<Long> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_avatar_b64", avatarB64)
+        }
+        return when (val res = callRpc("wesal_set_avatar", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optLong("avatar_ver", 0L))
+            is ApiResult.Error -> res
+        }
+    }
+
+    /** Fetches public avatars for a batch of user hashes (only users who have one). */
+    suspend fun getAvatars(myPhoneHash: String, authTokenHash: String, hashes: List<String>): ApiResult<List<AvatarInfo>> {
+        val arr = JSONArray()
+        for (h in hashes.take(50)) arr.put(h)
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_hashes", arr)
+        }
+        return when (val res = callRpc("wesal_get_avatars", body)) {
+            is ApiResult.Success -> {
+                val items = res.data.optJSONArray("avatars") ?: JSONArray()
+                val out = ArrayList<AvatarInfo>(items.length())
+                for (i in 0 until items.length()) {
+                    val o = items.optJSONObject(i) ?: continue
+                    out.add(
+                        AvatarInfo(
+                            phoneHash = o.optString("phone_hash", ""),
+                            avatarVer = o.optLong("avatar_ver", 0L),
+                            avatarB64 = o.optString("avatar_b64", "")
+                        )
+                    )
+                }
+                ApiResult.Success(out.filter { it.phoneHash.isNotBlank() && it.avatarB64.isNotBlank() })
+            }
             is ApiResult.Error -> res
         }
     }

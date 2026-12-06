@@ -13,6 +13,9 @@ class RoomsAdapter(
     private val onLongClick: (SavedRoom) -> Unit
 ) : ListAdapter<SavedRoom, RoomsAdapter.RoomVH>(Diff) {
 
+    /** Optional public-avatar provider (room -> bitmap), set by the host. */
+    var avatarProvider: ((SavedRoom) -> android.graphics.Bitmap?)? = null
+
     private val seenRooms = HashSet<String>()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RoomVH {
@@ -29,6 +32,13 @@ class RoomsAdapter(
             b.tvTitle.text = room.effectiveTitle()
             b.tvAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
             UiKit.avatarGradient(b.tvAvatar, room.roomHash)
+            val avatarBmp = if (!room.isGroup) avatarProvider?.invoke(room) else null
+            if (avatarBmp != null) {
+                b.imgRoomAvatar.setImageBitmap(avatarBmp)
+                b.imgRoomAvatar.visibility = View.VISIBLE
+            } else {
+                b.imgRoomAvatar.visibility = View.GONE
+            }
             if (seenRooms.add(room.roomHash)) {
                 UiKit.animateEntrance(b.root)
             }

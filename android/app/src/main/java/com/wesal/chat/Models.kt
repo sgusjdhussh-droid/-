@@ -29,6 +29,7 @@ data class SavedRoom(
     val disappearingHours: Int = 0,
     val pinnedMsgId: Long = 0L,
     val pinnedPreview: String = "",
+    val partnerAvatarVer: Long = 0L,
     val createdAt: Long = System.currentTimeMillis()
 ) {
     fun isAutoPaired(): Boolean = normalizedSecret.startsWith(CryptoManager.ECDH_PREFIX)
@@ -74,6 +75,7 @@ data class SavedRoom(
         put("partnerOnline", partnerOnline)
         put("disappearingHours", disappearingHours)
         put("pinnedMsgId", pinnedMsgId)
+        put("partnerAvatarVer", partnerAvatarVer)
         put("pinnedPreview", pinnedPreview)
         put("createdAt", createdAt)
     }
@@ -105,6 +107,7 @@ data class SavedRoom(
             partnerOnline = o.optBoolean("partnerOnline", false),
             disappearingHours = o.optInt("disappearingHours", 0),
             pinnedMsgId = o.optLong("pinnedMsgId", 0L),
+            partnerAvatarVer = o.optLong("partnerAvatarVer", 0L),
             pinnedPreview = o.optString("pinnedPreview", ""),
             createdAt = o.optLong("createdAt", System.currentTimeMillis())
         )
@@ -346,7 +349,8 @@ data class DirectoryUser(
     val identityPubSpki: String,
     val isOnline: Boolean = false,
     val lastSeenAtMs: Long = 0L,
-    val relation: String = "none" // none | pending_out | pending_in | friends
+    val relation: String = "none", // none | pending_out | pending_in | friends
+    val avatarB64: String = ""
 ) {
     fun toPhoneUser(): PhoneUser = PhoneUser(
         phoneHash = phoneHash, phoneDisplay = "", displayName = displayName,
@@ -354,6 +358,9 @@ data class DirectoryUser(
         isOnline = isOnline, lastSeenAtMs = lastSeenAtMs
     )
 }
+
+/** A public profile avatar fetched on demand (versioned, cached locally). */
+data class AvatarInfo(val phoneHash: String, val avatarVer: Long, val avatarB64: String)
 
 /** One incoming friend request. */
 data class FriendRequestUser(
@@ -423,7 +430,8 @@ data class DmSummary(
     val latestPayloadEnc: String,
     val latestDeleted: Boolean,
     val latestSenderId: String,
-    val latestCreatedAtMs: Long
+    val latestCreatedAtMs: Long,
+    val partnerAvatarVer: Long = 0L
 )
 
 data class GroupMemberInput(
@@ -479,7 +487,8 @@ data class StatusPost(
     val keySalt: String,
     val mine: Boolean,
     val createdAtMs: Long,
-    val expiresAtMs: Long
+    val expiresAtMs: Long,
+    val ownerAvatarVer: Long = 0L
 )
 
 /** Decrypted status content. kind: "text" | "photo" | "video" | "music". */

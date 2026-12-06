@@ -323,6 +323,15 @@ class ChatActivity : AppCompatActivity() {
         b.tvPartnerName.text = room.effectiveTitle()
         b.tvPartnerAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
         UiKit.avatarGradient(b.tvPartnerAvatar, room.roomHash)
+        val partnerBmp = if (!room.isGroup && room.partnerPhoneHash.isNotBlank()) {
+            store.avatarBitmap(room.partnerPhoneHash)
+        } else null
+        if (partnerBmp != null) {
+            b.imgPartnerAvatar.setImageBitmap(partnerBmp)
+            b.imgPartnerAvatar.visibility = View.VISIBLE
+        } else {
+            b.imgPartnerAvatar.visibility = View.GONE
+        }
 
         if (room.iBlocked || room.blockedMe) {
             b.viewOnlineDot.visibility = View.GONE
@@ -2076,6 +2085,15 @@ class ChatActivity : AppCompatActivity() {
         val pb = DialogProfileBinding.inflate(layoutInflater)
         pb.tvProfileAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
         UiKit.avatarGradient(pb.tvProfileAvatar, room.roomHash)
+        val profileBmp = if (!room.isGroup && room.partnerPhoneHash.isNotBlank()) {
+            store.avatarBitmap(room.partnerPhoneHash)
+        } else null
+        if (profileBmp != null) {
+            pb.imgProfileAvatar.setImageBitmap(profileBmp)
+            pb.imgProfileAvatar.visibility = View.VISIBLE
+        } else {
+            pb.imgProfileAvatar.visibility = View.GONE
+        }
         pb.tvProfileName.text = room.effectiveTitle()
         pb.tvProfileSub.text = when {
             room.isGroup -> "👥 مجموعة • ${if (room.groupMemberCount > 0) room.groupMemberCount else groupMembers.size} عضو"

@@ -178,6 +178,10 @@ class AiChatActivity : AppCompatActivity() {
             b.aiChips.addView(chip)
         }
 
+        // Linked to Google: if Gemini is selected but no key yet, ask for the free key once.
+        if (store.getAiProvider() == AiHelper.PROVIDER_GEMINI && store.getAiApiKey().isBlank()) {
+            b.root.post { promptGeminiKey() }
+        }
         intent.getStringExtra(EXTRA_PREFILL)?.takeIf { it.isNotBlank() }?.let { prefill ->
             b.etAiInput.setText(prefill)
             b.etAiInput.setSelection(prefill.length)
@@ -186,7 +190,7 @@ class AiChatActivity : AppCompatActivity() {
 
     private fun updateProviderLabel() {
         b.tvAiProvider.text = when (store.getAiProvider()) {
-            AiHelper.PROVIDER_GEMINI -> "Gemini بمفتاحك الخاص 🔑"
+            AiHelper.PROVIDER_GEMINI -> "🌟 مربوط بجوجل Gemini"
             AiHelper.PROVIDER_GROQ -> "Groq بمفتاحك الخاص 🔑"
             else -> "مجاني ✨ Mistral + Llama + محلي"
         }
@@ -268,12 +272,12 @@ class AiChatActivity : AppCompatActivity() {
 
     private fun showAiSettings() {
         val providers = arrayOf(
+            "🌟 جوجل Gemini (الأساسي — مفتاح مجاني من AI Studio)",
             "✨ مجاني بالكامل (من غير مفتاح) — Mistral + Llama + محلي",
-            "🔑 Google Gemini (مفتاح مجاني من AI Studio)",
             "🔑 Groq (مفتاح مجاني)"
         )
         val values = arrayOf(
-            AiHelper.PROVIDER_POLLINATIONS, AiHelper.PROVIDER_GEMINI,
+            AiHelper.PROVIDER_GEMINI, AiHelper.PROVIDER_POLLINATIONS,
             AiHelper.PROVIDER_GROQ
         )
         val checked = values.indexOf(store.getAiProvider()).coerceAtLeast(0)
@@ -283,7 +287,7 @@ class AiChatActivity : AppCompatActivity() {
                 store.setAiProvider(values[which])
                 updateProviderLabel()
                 dlg.dismiss()
-                if (which > 0) promptApiKey()
+                if (values[which] != AiHelper.PROVIDER_POLLINATIONS) promptApiKey()
             }
             .setPositiveButton("مفتاح API") { _, _ -> promptApiKey() }
             .setNeutralButton("🗑️ مسح المحادثة") { _, _ ->
@@ -295,6 +299,17 @@ class AiChatActivity : AppCompatActivity() {
                 addRow(AiRow.Ai("بدأنا من جديد ✨ اسأل صاحبك أي حاجة."))
             }
             .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    /** Friendly one-time setup for the Google (Gemini) link. */
+    private fun promptGeminiKey() {
+        if (isFinishing) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🌟 ربط الذكاء بجوجل Gemini")
+            .setMessage("وصال مربوط بجوجل Gemini. هات مفتاح مجاني في ثواني من:\naistudio.google.com/apikey\n\nانسخه والصقه هنا مرة واحدة بس — هيتحفظ على جهازك. من غير مفتاح الذكاء هيشتغل برضه بالوضع المجاني الاحتياطي.")
+            .setPositiveButton("لصق المفتاح 🔑") { _, _ -> promptApiKey() }
+            .setNegativeButton("بعدين", null)
             .show()
     }
 

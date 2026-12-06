@@ -97,6 +97,7 @@ class DiscoverActivity : AppCompatActivity() {
                     else -> "على وصال ✓"
                 },
                 seed = user.phoneHash,
+                avatarB64 = user.avatarB64,
                 avatarLetter = user.displayName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و",
                 actionLabel = when (user.relation) {
                     "friends" -> "أصدقاء ✓"

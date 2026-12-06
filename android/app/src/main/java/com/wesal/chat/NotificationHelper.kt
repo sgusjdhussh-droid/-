@@ -273,12 +273,25 @@ object NotificationHelper {
                         lastNotifiedId = if (shouldAlert) maxOf(prevNotified, dm.latestMsgId) else prevNotified,
                         unreadCount = if (WesalApp.activeRoomHash == dm.roomHash) 0 else dm.unreadCount,
                         partnerOnline = dm.partnerOnline,
+                        partnerAvatarVer = maxOf(existing?.partnerAvatarVer ?: 0L, dm.partnerAvatarVer),
                         createdAt = existing?.createdAt ?: dm.latestCreatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
                     )
                     store.upsertRoom(updatedRoom)
 
                     if (shouldAlert) {
                         notifyNewMessage(context, updatedRoom, updatedRoom.effectiveTitle(), preview, dm.unreadCount)
+                    }
+                }
+
+                // Fetch changed public avatars once (versioned — not on every poll)
+                val stale = dmRes.data.filter { dm ->
+                    dm.partnerAvatarVer > 0L &&
+                        dm.partnerAvatarVer > (store.getAvatarEntry(dm.partnerPhoneHash)?.first ?: 0L)
+                }.map { it.partnerPhoneHash }
+                if (stale.isNotEmpty()) {
+                    val av = SupabaseApi.getAvatars(myHash, authHash, stale)
+                    if (av is ApiResult.Success) {
+                        for (info in av.data) store.putAvatarEntry(info.phoneHash, info.avatarVer, info.avatarB64)
                     }
                 }
             }

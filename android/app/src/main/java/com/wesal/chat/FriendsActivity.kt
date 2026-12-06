@@ -70,6 +70,7 @@ class FriendsActivity : AppCompatActivity() {
                 },
                 seed = room.partnerPhoneHash,
                 avatarLetter = room.avatarLetter(),
+                avatarB64 = store.getAvatarEntry(room.partnerPhoneHash)?.second.orEmpty(),
                 actionLabel = null
             )
         }
@@ -109,6 +110,10 @@ class FriendsActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
         }
         UiKit.avatarGradient(avatar, req.phoneHash)
+        store.avatarBitmap(req.phoneHash)?.let { bmp ->
+            avatar.text = ""
+            avatar.background = android.graphics.drawable.BitmapDrawable(resources, bmp)
+        }
         row.addView(avatar)
         row.addView(TextView(this).apply {
             text = req.displayName.ifBlank { "صديق جديد" }

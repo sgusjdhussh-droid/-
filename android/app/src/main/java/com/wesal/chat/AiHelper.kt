@@ -11,11 +11,11 @@ import java.net.URLEncoder
 /**
  * Wesal AI — smart, free, and always on.
  *
- * No API key is required and no OpenAI is used anywhere. In free mode we try
- * Mistral (via Pollinations), then Meta Llama 3.3 (via DuckDuckGo AI), and if the network
- * or a service fails we fall back to the on-device [LocalAi], so the assistant
- * answers every time — offline and unlimited. If the user adds their own free
- * Gemini/Groq/OpenAI key it takes priority, with the same fallbacks behind it.
+ * Linked to Google: the primary provider is Google Gemini (the user's own free
+ * AI Studio key). When no Gemini key is set — or Gemini is unreachable — we fall
+ * back to the free no-key chain (Mistral via Pollinations, then Meta Llama 3.3
+ * via DuckDuckGo AI) and finally the on-device [LocalAi], so the assistant
+ * answers every time and never hangs. No OpenAI is used anywhere.
  *
  * Privacy rule (unchanged): the AI NEVER reads chats on its own; it only
  * processes text the user explicitly types, pastes, or confirms to summarize.
@@ -266,10 +266,18 @@ object AiHelper {
             }
             put("contents", contents)
         }
-        val raw = httpPostJson(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$key",
-            body
-        )
+        // Google Gemini: try the current Flash model, then the previous one.
+        val raw = runCatching {
+            httpPostJson(
+                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$key",
+                body
+            )
+        }.getOrElse {
+            httpPostJson(
+                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$key",
+                body
+            )
+        }
         val root = JSONObject(raw)
         val candidates = root.optJSONArray("candidates") ?: throw RuntimeException("gemini shape")
         val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")

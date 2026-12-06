@@ -25,6 +25,17 @@
         android:paddingTop="7dp"
         android:paddingBottom="6dp">
 
+        <TextView
+            android:id="@+id/tvSenderName"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="3dp"
+            android:maxLines="1"
+            android:textColor="@color/brand_primary"
+            android:textSize="11.5sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <!-- Reply Quote -->
         <LinearLayout
             android:id="@+id/replyBox"

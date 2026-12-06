@@ -4,6 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Matrix
 import android.media.MediaRecorder
 import android.net.Uri
@@ -76,6 +79,45 @@ object MediaHelper {
                 mime = "image/jpeg",
                 byteSize = bytes.size
             )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Turns any personal photo into a square sticker (white frame, 512px JPEG). */
+    fun makePhotoSticker(context: Context, uri: Uri): CompressedImage? {
+        return try {
+            val cr = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
+            var bmp = cr.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            } ?: return null
+            val orientation = try {
+                cr.openInputStream(uri)?.use {
+                    ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                } ?: ExifInterface.ORIENTATION_NORMAL
+            } catch (_: Throwable) { ExifInterface.ORIENTATION_NORMAL }
+            bmp = rotateIfNeeded(bmp, orientation)
+            val side = minOf(bmp.width, bmp.height)
+            val cropped = Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
+            val scaled = Bitmap.createScaledBitmap(cropped, 512, 512, true)
+            val out = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            canvas.drawBitmap(scaled, null, RectF(14f, 14f, 498f, 498f), Paint(Paint.ANTI_ALIAS_FLAG))
+            val baos = ByteArrayOutputStream()
+            out.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+            if (baos.size() > AppConfig.MAX_IMAGE_BYTES) {
+                baos.reset()
+                out.compress(Bitmap.CompressFormat.JPEG, 60, baos)
+            }
+            val bytes = baos.toByteArray()
+            if (bytes.size > AppConfig.MAX_IMAGE_BYTES) return null
+            CompressedImage(CryptoManager.encodeBase64(bytes), "image/jpeg", bytes.size)
         } catch (_: Throwable) {
             null
         }

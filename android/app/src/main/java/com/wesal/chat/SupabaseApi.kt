@@ -76,6 +76,7 @@ object SupabaseApi {
         "pin_locked" -> "تم إيقاف المحاولات مؤقتاً (15 دقيقة) لحماية الرقم"
         "user_not_found" -> "الرقم ده لسه مش مسجّل في تطبيق وصال"
         "self_phone" -> "ده رقمك الشخصي! اكتب رقم صديقك للمراسلة"
+        "invalid_members" -> "اختار صديقين على الأقل للمجموعة"
         "blocked" -> "لا يمكن إرسال رسائل — تم حظر المراسلة مع هذا الرقم 🚫"
         "unauthorized" -> "انتهت الجلسة — سجّل دخولك برقمك مرة أخرى"
         "network" -> "لا يوجد اتصال بالإنترنت"
@@ -491,6 +492,110 @@ object SupabaseApi {
                             latestDeleted = lm?.optBoolean("is_deleted", false) ?: false,
                             latestSenderId = lm?.optString("sender_device_id", "").orEmpty(),
                             latestCreatedAtMs = lm?.let { TimeFormatter.parseIsoMs(it.optString("created_at", "")) } ?: 0L
+                        )
+                    )
+                }
+                ApiResult.Success(out)
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun createGroup(
+        myPhoneHash: String,
+        authTokenHash: String,
+        roomHash: String,
+        groupNameEnc: String,
+        myNameEnc: String,
+        selfWrappedEnc: String,
+        members: List<GroupMemberInput>
+    ): ApiResult<Int> {
+        val arr = JSONArray()
+        for (m in members) {
+            arr.put(JSONObject().apply {
+                put("phone_hash", m.phoneHash)
+                put("name_enc", m.nameEnc)
+                put("wrapped_key_enc", m.wrappedKeyEnc)
+            })
+        }
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_room_hash", roomHash)
+            put("p_group_name_enc", groupNameEnc)
+            put("p_my_name_enc", myNameEnc)
+            put("p_self_wrapped_enc", selfWrappedEnc)
+            put("p_members", arr)
+        }
+        return when (val res = callRpc("wesal_create_group", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optInt("member_count", members.size + 1))
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun listMyGroups(
+        myPhoneHash: String,
+        authTokenHash: String
+    ): ApiResult<List<GroupSummary>> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+        }
+        return when (val res = callRpc("wesal_list_my_groups", body)) {
+            is ApiResult.Success -> {
+                val arr = res.data.optJSONArray("groups") ?: JSONArray()
+                val out = ArrayList<GroupSummary>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val lm = o.optJSONObject("latest_message")
+                    out.add(
+                        GroupSummary(
+                            roomHash = o.getString("room_hash"),
+                            groupNameEnc = o.optString("group_name_enc", ""),
+                            creatorHash = o.optString("creator_hash", ""),
+                            creatorPubSpki = o.optString("creator_pub_spki", ""),
+                            wrappedKeyEnc = if (o.isNull("wrapped_key_enc")) "" else o.optString("wrapped_key_enc", ""),
+                            memberCount = o.optInt("member_count", 0),
+                            myLastReadId = o.optLong("my_last_read_id", 0L),
+                            unreadCount = o.optInt("unread_count", 0),
+                            latestMsgId = lm?.optLong("id", 0L) ?: 0L,
+                            latestMsgType = lm?.optString("msg_type", "text").orEmpty(),
+                            latestPayloadEnc = if (lm != null && !lm.isNull("payload_enc")) lm.optString("payload_enc", "") else "",
+                            latestDeleted = lm?.optBoolean("is_deleted", false) ?: false,
+                            latestSenderId = lm?.optString("sender_device_id", "").orEmpty(),
+                            latestCreatedAtMs = lm?.let { TimeFormatter.parseIsoMs(it.optString("created_at", "")) } ?: 0L
+                        )
+                    )
+                }
+                ApiResult.Success(out)
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun groupMembers(
+        roomHash: String,
+        myPhoneHash: String,
+        authTokenHash: String
+    ): ApiResult<List<GroupMember>> {
+        val body = JSONObject().apply {
+            put("p_room_hash", roomHash)
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+        }
+        return when (val res = callRpc("wesal_group_members", body)) {
+            is ApiResult.Success -> {
+                val arr = res.data.optJSONArray("members") ?: JSONArray()
+                val out = ArrayList<GroupMember>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    out.add(
+                        GroupMember(
+                            accountId = o.optString("account_id", ""),
+                            phoneHash = o.optString("phone_hash", ""),
+                            phoneDisplay = o.optString("phone_display", ""),
+                            displayName = o.optString("display_name", ""),
+                            isCreator = o.optBoolean("is_creator", false)
                         )
                     )
                 }

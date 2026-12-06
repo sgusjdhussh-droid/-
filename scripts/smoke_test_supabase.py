@@ -186,8 +186,55 @@ def test_phone_friends_flow() -> None:
     print("SUPABASE_PHONE_FRIENDS_RPC_OK")
 
 
+def test_group_chat_flow() -> None:
+    """v1.3.0: group creation, member discovery, group messaging."""
+    import secrets as _secrets
+
+    def phone_hash(e164: str) -> str:
+        return hashlib.sha256(f"wesal:v3:phone:{e164}".encode("utf-8")).hexdigest()
+
+    def token_hash() -> str:
+        return hashlib.sha256(f"wesal:v3:auth:{_secrets.token_hex(32)}".encode("utf-8")).hexdigest()
+
+    users = []
+    for i, prefix in enumerate(("2017", "2018", "2019")):
+        digits = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+        phone = f"+{prefix}{digits}"
+        h = phone_hash(phone)
+        tok = token_hash()
+        acc = f"ci_group_{i}_" + uuid.uuid4().hex[:8]
+        r = rpc("wesal_register_phone", {"p_phone_hash": h, "p_phone_display": phone, "p_display_name": f"CI Group {i}", "p_account_id": acc, "p_auth_token_hash": tok, "p_identity_pub_spki": chr(70 + i) * 120, "p_pin_verifier_hash": None, "p_priv_backup_enc": None})
+        assert r.get("ok") is True, r
+        users.append((h, tok, acc))
+
+    (ha, ta, acca), (hb, tb, accb), (hc, tc, accc) = users
+    group_hash = hashlib.sha256(("wesal:v3:group:" + uuid.uuid4().hex).encode("utf-8")).hexdigest()
+    created = rpc("wesal_create_group", {
+        "p_phone_hash": ha, "p_auth_token_hash": ta, "p_room_hash": group_hash,
+        "p_group_name_enc": "enc_group_name", "p_my_name_enc": "enc_a", "p_self_wrapped_enc": "selfwrapped",
+        "p_members": [
+            {"phone_hash": hb, "name_enc": "enc_b", "wrapped_key_enc": "wrapped_b"},
+            {"phone_hash": hc, "name_enc": "enc_c", "wrapped_key_enc": "wrapped_c"},
+        ],
+    })
+    assert created.get("ok") is True and created.get("member_count") == 3, created
+
+    groups_b = rpc("wesal_list_my_groups", {"p_phone_hash": hb, "p_auth_token_hash": tb})
+    assert groups_b.get("ok") is True and len(groups_b["groups"]) == 1 and groups_b["groups"][0]["wrapped_key_enc"] == "wrapped_b", groups_b
+
+    members = rpc("wesal_group_members", {"p_room_hash": group_hash, "p_phone_hash": hc, "p_auth_token_hash": tc})
+    assert members.get("ok") is True and len(members["members"]) == 3, members
+
+    sent = rpc("wesal_send_message", {"p_room_hash": group_hash, "p_device_id": accb, "p_client_msg_id": "ci_group_" + uuid.uuid4().hex[:8], "p_msg_type": "sticker", "p_payload_enc": "iv:ct"})
+    assert sent.get("ok") is True, sent
+
+    synced = rpc("wesal_sync", {"p_room_hash": group_hash, "p_device_id": accc, "p_after_rev": 0, "p_mark_read_id": sent["message"]["id"], "p_is_typing": False})
+    assert synced.get("ok") is True and len(synced["messages"]) == 1, synced
+    print("SUPABASE_GROUP_CHAT_RPC_OK")
+
+
 def test_rls_blocked() -> None:
-    for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks"):
+    for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks", "wesal_groups", "wesal_group_keys"):
         req = urllib.request.Request(
             f"{BASE_URL}/rest/v1/{table}?select=*",
             headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
@@ -204,6 +251,7 @@ def main() -> None:
     test_messaging_flow()
     test_auto_pairing_flow()
     test_phone_friends_flow()
+    test_group_chat_flow()
     test_rls_blocked()
 
 

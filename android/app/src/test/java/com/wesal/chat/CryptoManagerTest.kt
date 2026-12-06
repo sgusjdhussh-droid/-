@@ -182,6 +182,41 @@ class CryptoManagerTest {
     }
 
     @Test
+    fun groupSecretWrappingRoundTripBetweenPhones() {
+        val creator = CryptoManager.generateEcdhKeyPair()
+        val member = CryptoManager.generateEcdhKeyPair()
+        val groupSecret = CryptoManager.generateGroupSecret()
+        assertTrue(groupSecret.startsWith(CryptoManager.ECDH_PREFIX))
+
+        // creator wraps the group key for a member with their pairwise DM key
+        val dmRoom = CryptoManager.deriveDmRoomHash(
+            CryptoManager.derivePhoneHash("+201012345678"),
+            CryptoManager.derivePhoneHash("+201112345678")
+        )
+        val creatorWrapKey = CryptoManager.deriveAesKey(
+            CryptoManager.deriveEcdhRoomSecret(creator.privatePkcs8B64, member.publicSpkiB64, dmRoom), dmRoom
+        )
+        val wrapped = CryptoManager.encryptString(groupSecret, creatorWrapKey)
+        val memberWrapKey = CryptoManager.deriveAesKey(
+            CryptoManager.deriveEcdhRoomSecret(member.privatePkcs8B64, creator.publicSpkiB64, dmRoom), dmRoom
+        )
+        assertEquals(groupSecret, CryptoManager.decryptString(wrapped, memberWrapKey))
+
+        // creator self-wrap (for account recovery) also round-trips
+        val groupHash = CryptoManager.sha256Hex("wesal:v3:group:test")
+        val selfWrapKey = CryptoManager.deriveAesKey(
+            CryptoManager.deriveEcdhRoomSecret(creator.privatePkcs8B64, creator.publicSpkiB64, groupHash), groupHash
+        )
+        val selfWrapped = CryptoManager.encryptString(groupSecret, selfWrapKey)
+        assertEquals(groupSecret, CryptoManager.decryptString(selfWrapped, selfWrapKey))
+
+        // and the shared group key encrypts messages for everyone
+        val groupRoomHash = CryptoManager.sha256Hex("wesal:v3:group:room")
+        val ct = CryptoManager.encryptString("أهلاً بالمجموعة 👥", CryptoManager.deriveAesKey(groupSecret, groupRoomHash))
+        assertEquals("أهلاً بالمجموعة 👥", CryptoManager.decryptString(ct, CryptoManager.deriveAesKey(groupSecret, groupRoomHash)))
+    }
+
+    @Test
     fun phoneCandidateExtractionAndCountryDetection() {
         assertEquals("+201012345678", CryptoManager.extractPhoneCandidate("01012345678", "20"))
         assertEquals("+201012345678", CryptoManager.extractPhoneCandidate("كلمني على 010 1234 5678 من فضلك", "20"))

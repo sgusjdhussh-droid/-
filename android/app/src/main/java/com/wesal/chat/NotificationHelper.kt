@@ -182,6 +182,7 @@ object NotificationHelper {
                         dm.iBlocked -> "🚫 قمت بحظر هذا الرقم"
                         dm.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
                         dm.latestDeleted -> "🚫 رسالة محذوفة"
+                        dm.latestMsgType == "sticker" -> "✨ استيكر"
                         dm.latestMsgType == "image" -> "📷 صورة"
                         dm.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                         dm.latestPayloadEnc.isNotEmpty() -> {
@@ -223,6 +224,7 @@ object NotificationHelper {
                         partnerPhoneHash = dm.partnerPhoneHash,
                         partnerPhoneDisplay = dm.partnerPhoneDisplay,
                         partnerAbout = dm.partnerAbout,
+                        partnerPubSpki = dm.partnerPubSpki.ifBlank { existing?.partnerPubSpki.orEmpty() },
                         iBlocked = dm.iBlocked,
                         blockedMe = dm.blockedMe,
                         lastPreview = preview,
@@ -238,6 +240,83 @@ object NotificationHelper {
 
                     if (shouldAlert) {
                         notifyNewMessage(context, updatedRoom, updatedRoom.effectiveTitle(), preview, dm.unreadCount)
+                    }
+                }
+            }
+        }
+
+        // 1b. Discover group chats I was added to & unwrap the shared group key
+        if (store.isPhoneRegistered()) {
+            val myHash = store.getMyPhoneHash()
+            val authHash = store.getAuthTokenHash()
+            val groupsRes = SupabaseApi.listMyGroups(myHash, authHash)
+            if (groupsRes is ApiResult.Success) {
+                val identity = store.getOrCreateIdentityEcdhPair()
+                for (g in groupsRes.data) {
+                    val existing = store.getRoom(g.roomHash)
+                    val secret = existing?.normalizedSecret?.takeIf { it.startsWith(CryptoManager.ECDH_PREFIX) }
+                        ?: try {
+                            if (g.wrappedKeyEnc.isBlank() || g.creatorPubSpki.isBlank()) continue
+                            val wrapKey = if (g.creatorHash == myHash) {
+                                CryptoManager.deriveAesKey(
+                                    CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, identity.publicSpkiB64, g.roomHash),
+                                    g.roomHash
+                                )
+                            } else {
+                                val dmRoom = CryptoManager.deriveDmRoomHash(myHash, g.creatorHash)
+                                CryptoManager.deriveAesKey(
+                                    CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, g.creatorPubSpki, dmRoom),
+                                    dmRoom
+                                )
+                            }
+                            CryptoManager.decryptString(g.wrappedKeyEnc, wrapKey) ?: continue
+                        } catch (_: Throwable) { continue }
+
+                    val groupKey = CryptoManager.deriveAesKey(secret, g.roomHash)
+                    val groupName = CryptoManager.decryptString(g.groupNameEnc, groupKey)
+                        ?.ifBlank { null } ?: existing?.groupName?.ifBlank { null } ?: "مجموعة وصال 👥"
+                    val preview = when {
+                        g.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
+                        g.latestDeleted -> "🚫 رسالة محذوفة"
+                        g.latestMsgType == "sticker" -> "✨ استيكر"
+                        g.latestMsgType == "image" -> "📷 صورة"
+                        g.latestMsgType == "voice" -> "🎤 رسالة صوتية"
+                        g.latestPayloadEnc.isNotEmpty() -> {
+                            val plain = CryptoManager.decryptString(g.latestPayloadEnc, groupKey)
+                            if (plain != null) {
+                                try { JSONObject(plain).optString("t", plain).ifBlank { "رسالة جديدة" } }
+                                catch (_: Throwable) { plain }
+                            } else "رسالة مشفّرة جديدة"
+                        }
+                        else -> existing?.lastPreview.orEmpty()
+                    }
+                    val prevNotified = existing?.lastNotifiedId ?: 0L
+                    val prevRead = maxOf(existing?.lastReadId ?: 0L, g.myLastReadId)
+                    val isFromOther = g.latestSenderId.isNotEmpty() && g.latestSenderId != deviceId
+                    val shouldAlert = isFromOther && g.unreadCount > 0 && !g.latestDeleted &&
+                        g.latestMsgId > prevNotified && g.latestMsgId > prevRead &&
+                        WesalApp.activeRoomHash != g.roomHash
+                    val updated = SavedRoom(
+                        roomHash = g.roomHash,
+                        displayCode = "",
+                        normalizedSecret = secret,
+                        customLabel = existing?.customLabel.orEmpty(),
+                        partnerName = groupName,
+                        isGroup = true,
+                        groupName = groupName,
+                        groupCreatorHash = g.creatorHash,
+                        groupMemberCount = g.memberCount,
+                        lastPreview = preview,
+                        lastMessageAt = maxOf(existing?.lastMessageAt ?: 0L, g.latestCreatedAtMs),
+                        lastMessageId = maxOf(existing?.lastMessageId ?: 0L, g.latestMsgId),
+                        lastReadId = prevRead,
+                        lastNotifiedId = if (shouldAlert) maxOf(prevNotified, g.latestMsgId) else prevNotified,
+                        unreadCount = if (WesalApp.activeRoomHash == g.roomHash) 0 else g.unreadCount,
+                        createdAt = existing?.createdAt ?: System.currentTimeMillis()
+                    )
+                    store.upsertRoom(updated)
+                    if (shouldAlert) {
+                        notifyNewMessage(context, updated, groupName, preview, g.unreadCount)
                     }
                 }
             }
@@ -263,6 +342,7 @@ object NotificationHelper {
             val preview = when {
                 info.latestMsgId <= 0L -> saved.lastPreview
                 info.latestDeleted -> "🚫 رسالة محذوفة"
+                info.latestMsgType == "sticker" -> "✨ استيكر"
                 info.latestMsgType == "image" -> "📷 صورة جديدة"
                 info.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                 info.latestPayloadEnc.isNotEmpty() -> {

@@ -393,6 +393,22 @@
                     app:strokeWidth="1.5dp" />
             </LinearLayout>
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCreateGroupHome"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginHorizontal="14dp"
+                android:layout_marginBottom="6dp"
+                android:text="👥 إنشاء مجموعة مع أصدقائك"
+                android:textColor="@color/brand_primary"
+                android:textSize="13.5sp"
+                android:textStyle="bold"
+                app:cornerRadius="13dp"
+                app:icon="@drawable/ic_group"
+                app:strokeColor="@color/brand_primary"
+                app:strokeWidth="1.5dp" />
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

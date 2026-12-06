@@ -22,6 +22,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.inputmethod.EditorInfo
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -40,6 +41,7 @@ import com.wesal.chat.databinding.ActivityMainBinding
 import com.wesal.chat.databinding.DialogShareCodeBinding
 import com.wesal.chat.databinding.SheetAddFriendBinding
 import com.wesal.chat.databinding.SheetContactsBinding
+import com.wesal.chat.databinding.SheetCreateGroupBinding
 import com.wesal.chat.databinding.SheetJoinRoomBinding
 import com.wesal.chat.databinding.SheetSettingsBinding
 import com.wesal.chat.databinding.SheetShortPinBinding
@@ -49,6 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
 
@@ -438,6 +441,7 @@ class MainActivity : AppCompatActivity() {
                             partnerPhoneHash = dm.partnerPhoneHash,
                             partnerPhoneDisplay = dm.partnerPhoneDisplay,
                             partnerAbout = dm.partnerAbout,
+                            partnerPubSpki = dm.partnerPubSpki,
                             iBlocked = dm.iBlocked,
                             blockedMe = dm.blockedMe,
                             lastPreview = "",
@@ -498,6 +502,7 @@ class MainActivity : AppCompatActivity() {
         b.rvRooms.adapter = adapter
 
         b.btnAddByPhone.setOnClickListener { showAddFriendSheet() }
+        b.btnCreateGroupHome.setOnClickListener { showCreateGroupSheet() }
         b.btnOpenContacts.setOnClickListener { showContactsSheet() }
         b.btnEmptyInvite.setOnClickListener {
             val invite = CryptoManager.buildAppInviteMessage(store.getDisplayName(), store.getMyPhoneE164())
@@ -1250,6 +1255,7 @@ class MainActivity : AppCompatActivity() {
             val view = layoutInflater.inflate(R.layout.item_contact_match, b.suggestionsList, false)
             view.findViewById<TextView>(R.id.tvContactName).text =
                 match.localContactName.ifBlank { match.user.displayName }
+            bindContactAvatar(view, match.localContactName.ifBlank { match.user.displayName }, match.user.phoneHash)
             view.findViewById<TextView>(R.id.tvContactPhone).text =
                 CryptoManager.formatPhonePretty(match.user.phoneDisplay)
             view.findViewById<TextView>(R.id.tvContactStatus).text =
@@ -1257,6 +1263,153 @@ class MainActivity : AppCompatActivity() {
             view.setOnClickListener { openPhoneDmAndChat(match.user, match.localContactName) }
             b.suggestionsList.addView(view)
         }
+    }
+
+    private fun bindContactAvatar(view: View, name: String, seed: String) {
+        val tv = view.findViewById<TextView>(R.id.tvContactAvatar) ?: return
+        tv.text = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
+        (tv.background.mutate() as? GradientDrawable)?.setColor(LocalStore.avatarColorFor(seed))
+    }
+
+    private fun groupCandidates(): List<PhoneUser> {
+        val map = LinkedHashMap<String, PhoneUser>()
+        for (m in store.getFriendSuggestions()) {
+            if (m.user.identityPubSpki.isNotBlank()) {
+                val u = if (m.localContactName.isNotBlank()) m.user.copy(displayName = m.localContactName) else m.user
+                map[u.phoneHash] = u
+            }
+        }
+        for (room in store.getRooms()) {
+            if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && room.partnerPhoneHash !in map) {
+                map[room.partnerPhoneHash] = PhoneUser(
+                    phoneHash = room.partnerPhoneHash,
+                    phoneDisplay = room.partnerPhoneDisplay,
+                    displayName = room.effectiveTitle(),
+                    about = room.partnerAbout,
+                    identityPubSpki = room.partnerPubSpki,
+                    isOnline = room.partnerOnline,
+                    roomHash = room.roomHash,
+                    iBlocked = room.iBlocked,
+                    blockedMe = room.blockedMe
+                )
+            }
+        }
+        return map.values.filter { !it.blockedMe }
+    }
+
+    private fun showCreateGroupSheet() {
+        if (!store.isPhoneRegistered()) {
+            Toast.makeText(this, "سجّل برقم الهاتف أولاً", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val candidates = groupCandidates()
+        if (candidates.size < 2) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("محتاج أصدقاء الأول 👥")
+                .setMessage("لازم يكون عندك صديقين على الأقل على وصال (من جهات الاتصال أو محادثاتك) عشان تعمل مجموعة. افتح جهات الاتصال وحدّث القائمة الأول.")
+                .setPositiveButton("فتح جهات الاتصال") { _, _ -> showContactsSheet() }
+                .setNegativeButton("إلغاء", null)
+                .show()
+            return
+        }
+        val dialog = BottomSheetDialog(this)
+        val sb = SheetCreateGroupBinding.inflate(layoutInflater)
+        dialog.setContentView(sb.root)
+        val selected = LinkedHashSet<String>()
+        val byHash = candidates.associateBy { it.phoneHash }
+        for (user in candidates) {
+            val view = layoutInflater.inflate(R.layout.item_group_member, sb.groupMembersList, false)
+            val cb = view.findViewById<CheckBox>(R.id.cbMember)
+            val name = user.displayName.ifBlank { CryptoManager.formatPhonePretty(user.phoneDisplay) }
+            view.findViewById<TextView>(R.id.tvMemberName).text = name
+            view.findViewById<TextView>(R.id.tvMemberPhone).text = CryptoManager.formatPhonePretty(user.phoneDisplay)
+            val avatar = view.findViewById<TextView>(R.id.tvMemberAvatar)
+            avatar.text = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
+            (avatar.background.mutate() as? GradientDrawable)?.setColor(LocalStore.avatarColorFor(user.phoneHash))
+            view.setOnClickListener {
+                cb.isChecked = !cb.isChecked
+                if (cb.isChecked) selected.add(user.phoneHash) else selected.remove(user.phoneHash)
+            }
+            cb.setOnCheckedChangeListener { _, checked ->
+                if (checked) selected.add(user.phoneHash) else selected.remove(user.phoneHash)
+            }
+            sb.groupMembersList.addView(view)
+        }
+        sb.btnCreateGroup.setOnClickListener {
+            val groupName = sb.etGroupName.text?.toString()?.trim().orEmpty()
+            if (groupName.length < 2) {
+                sb.etGroupName.error = "اكتب اسم المجموعة"
+                return@setOnClickListener
+            }
+            if (selected.size < 2) {
+                sb.tvGroupError.text = "اختار صديقين على الأقل من القائمة 👥"
+                sb.tvGroupError.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+            sb.tvGroupError.visibility = View.GONE
+            sb.pbGroup.visibility = View.VISIBLE
+            sb.btnCreateGroup.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val myHash = store.getMyPhoneHash()
+                    val identity = store.getOrCreateIdentityEcdhPair()
+                    val groupHash = CryptoManager.sha256Hex("wesal:v3:group:" + UUID.randomUUID().toString())
+                    val groupSecret = CryptoManager.generateGroupSecret()
+                    val groupKey = CryptoManager.deriveAesKey(groupSecret, groupHash)
+                    val groupNameEnc = CryptoManager.encryptString(groupName, groupKey)
+                    val myNameEnc = CryptoManager.encryptString(store.getDisplayName().ifBlank { "مستخدم" }, groupKey)
+                    val selfSecret = CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, identity.publicSpkiB64, groupHash)
+                    val selfWrapped = CryptoManager.encryptString(groupSecret, CryptoManager.deriveAesKey(selfSecret, groupHash))
+                    val inputs = selected.mapNotNull { hash ->
+                        val user = byHash[hash] ?: return@mapNotNull null
+                        val dmRoom = CryptoManager.deriveDmRoomHash(myHash, hash)
+                        val pairSecret = CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, user.identityPubSpki, dmRoom)
+                        GroupMemberInput(
+                            phoneHash = hash,
+                            nameEnc = CryptoManager.encryptString(user.displayName.ifBlank { "صديق" }, groupKey),
+                            wrappedKeyEnc = CryptoManager.encryptString(groupSecret, CryptoManager.deriveAesKey(pairSecret, dmRoom))
+                        )
+                    }
+                    val res = SupabaseApi.createGroup(
+                        myHash, store.getAuthTokenHash(), groupHash, groupNameEnc, myNameEnc, selfWrapped, inputs
+                    )
+                    withContext(Dispatchers.Main) {
+                        sb.pbGroup.visibility = View.GONE
+                        sb.btnCreateGroup.isEnabled = true
+                        when (res) {
+                            is ApiResult.Success -> {
+                                val room = SavedRoom(
+                                    roomHash = groupHash,
+                                    displayCode = "",
+                                    normalizedSecret = groupSecret,
+                                    customLabel = groupName,
+                                    partnerName = groupName,
+                                    isGroup = true,
+                                    groupName = groupName,
+                                    groupCreatorHash = myHash,
+                                    groupMemberCount = res.data
+                                )
+                                store.upsertRoom(room)
+                                dialog.dismiss()
+                                openChat(groupHash)
+                            }
+                            is ApiResult.Error -> {
+                                sb.tvGroupError.text = res.message
+                                sb.tvGroupError.visibility = View.VISIBLE
+                            }
+                        }
+                    }
+                } catch (e: Throwable) {
+                    withContext(Dispatchers.Main) {
+                        sb.pbGroup.visibility = View.GONE
+                        sb.btnCreateGroup.isEnabled = true
+                        sb.tvGroupError.text = "تعذر إنشاء المجموعة: ${e.message}"
+                        sb.tvGroupError.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
     /** Creates (or reuses) the server-side DM room + friendship for [target], then opens the chat. */
@@ -1291,6 +1444,7 @@ class MainActivity : AppCompatActivity() {
                         partnerPhoneHash = partner.phoneHash,
                         partnerPhoneDisplay = partner.phoneDisplay,
                         partnerAbout = partner.about,
+                        partnerPubSpki = partner.identityPubSpki,
                         iBlocked = partner.iBlocked,
                         blockedMe = partner.blockedMe,
                         partnerOnline = partner.isOnline
@@ -1635,6 +1789,7 @@ class MainActivity : AppCompatActivity() {
                         for (match in contactMatches) {
                             val view = layoutInflater.inflate(R.layout.item_contact_match, sb.contactsList, false)
                             view.findViewById<TextView>(R.id.tvContactName).text = match.localContactName.ifBlank { match.user.displayName }
+                            bindContactAvatar(view, match.localContactName.ifBlank { match.user.displayName }, match.user.phoneHash)
                             view.findViewById<TextView>(R.id.tvContactPhone).text = CryptoManager.formatPhonePretty(match.user.phoneDisplay)
                             view.findViewById<TextView>(R.id.tvContactStatus).text = if (match.user.isOnline) "متصل الآن" else "غير متصل"
                             view.setOnClickListener {

@@ -26,7 +26,7 @@ class RoomsAdapter(
     inner class RoomVH(private val b: ItemRoomBinding) : RecyclerView.ViewHolder(b.root) {
         fun bind(room: SavedRoom) {
             b.tvTitle.text = room.effectiveTitle()
-            b.tvAvatar.text = room.avatarLetter()
+            b.tvAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
             val bg = (b.tvAvatar.background.mutate() as? GradientDrawable)
             bg?.setColor(LocalStore.avatarColorFor(room.roomHash))
 

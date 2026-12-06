@@ -459,6 +459,13 @@ object CryptoManager {
         return sha256Hex("wesal:v3:dm:$a:$b")
     }
 
+    /** Random shared key for a group chat, in the standard "ecdh:<b64>" secret form. */
+    fun generateGroupSecret(): String {
+        val buf = ByteArray(32)
+        secureRandom.nextBytes(buf)
+        return ECDH_PREFIX + encodeBase64(buf)
+    }
+
     fun generateAuthToken(): String {
         val buf = ByteArray(32)
         secureRandom.nextBytes(buf)

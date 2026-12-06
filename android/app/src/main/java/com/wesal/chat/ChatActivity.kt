@@ -14,6 +14,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.widget.PopupMenu
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,7 +29,9 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wesal.chat.databinding.ActivityChatBinding
+import com.wesal.chat.databinding.DialogProfileBinding
 import com.wesal.chat.databinding.DialogShareCodeBinding
+import com.wesal.chat.databinding.SheetStickersBinding
 import com.wesal.chat.databinding.SheetMessageActionsBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -86,16 +89,25 @@ class ChatActivity : AppCompatActivity() {
     private var playingSec: Int = 0
     private var playbackTickJob: Job? = null
 
+    private var photoPickerMode: String = "image"
+    private var groupMembers: List<GroupMember> = emptyList()
+
     private val photoPicker = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) handleSelectedImage(uri)
+        if (uri != null) {
+            if (photoPickerMode == "sticker") handleStickerImage(uri) else handleSelectedImage(uri)
+            photoPickerMode = "image"
+        }
     }
 
     private val legacyPhotoPicker = registerForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
-        if (uri != null) handleSelectedImage(uri)
+        if (uri != null) {
+            if (photoPickerMode == "sticker") handleStickerImage(uri) else handleSelectedImage(uri)
+            photoPickerMode = "image"
+        }
     }
 
     private val audioPermLauncher = registerForActivityResult(
@@ -145,6 +157,7 @@ class ChatActivity : AppCompatActivity() {
         setupSearch()
         setupWaitingBanner()
         updateComposerState()
+        if (room.isGroup) loadGroupMembers()
 
         // Load draft & cached messages instantly for zero-flicker open
         val draft = store.getDraft(room.roomHash)
@@ -249,7 +262,7 @@ class ChatActivity : AppCompatActivity() {
 
     private fun updateHeaderText() {
         b.tvPartnerName.text = room.effectiveTitle()
-        b.tvPartnerAvatar.text = room.avatarLetter()
+        b.tvPartnerAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
         (b.tvPartnerAvatar.background.mutate() as? GradientDrawable)
             ?.setColor(LocalStore.avatarColorFor(room.roomHash))
 
@@ -258,6 +271,17 @@ class ChatActivity : AppCompatActivity() {
             b.tvPartnerStatus.text = if (room.iBlocked) "🔒 أنت حظرت هذا الاتصال" else "🔒 هذا الاتصال حظرك"
             b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_danger))
             b.typingStrip.visibility = View.GONE
+            return
+        }
+
+        if (room.isGroup && partnerStatus?.isTyping != true) {
+            b.viewOnlineDot.visibility = View.GONE
+            val count = if (room.groupMemberCount > 0) room.groupMemberCount else memberCount
+            b.tvPartnerStatus.text = "👥 مجموعة • $count عضو • مشفّرة 🔒"
+            b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            b.typingStrip.visibility = View.GONE
+            b.waitingBanner.visibility = View.GONE
+            b.tvOfflineBar.visibility = if (consecutiveFailures >= 2) View.VISIBLE else View.GONE
             return
         }
 
@@ -398,19 +422,8 @@ class ChatActivity : AppCompatActivity() {
             }
         }
 
-        b.btnAttachImage.setOnClickListener {
-            try {
-                if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(this)) {
-                    photoPicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                } else {
-                    legacyPhotoPicker.launch("image/*")
-                }
-            } catch (_: Throwable) {
-                legacyPhotoPicker.launch("image/*")
-            }
-        }
+        b.btnAttachImage.setOnClickListener { launchPhotoPicker("image") }
+        b.btnSticker.setOnClickListener { showStickersSheet() }
 
         b.btnCancelRec.setOnClickListener { cancelVoiceRecording() }
         b.btnSendRec.setOnClickListener { finishAndSendVoiceRecording() }
@@ -456,6 +469,113 @@ class ChatActivity : AppCompatActivity() {
         searchQuery = ""
         b.tvSearchCount.text = ""
         renderMessages(scrollToEnd = false)
+    }
+
+    private fun launchPhotoPicker(mode: String) {
+        photoPickerMode = mode
+        try {
+            if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(this)) {
+                photoPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            } else {
+                legacyPhotoPicker.launch("image/*")
+            }
+        } catch (_: Throwable) {
+            legacyPhotoPicker.launch("image/*")
+        }
+    }
+
+    private fun showStickersSheet() {
+        val dialog = BottomSheetDialog(this)
+        val sb = SheetStickersBinding.inflate(layoutInflater)
+        dialog.setContentView(sb.root)
+        val emojis = listOf(
+            "😂", "❤️", "😍", "🥰", "😎", "🤣", "😭", "🙏", "👍", "👏", "🔥", "🎉",
+            "🥳", "😴", "🤔", "😡", "🥺", "😜", "🤩", "😇", "🫶", "💪", "👀", "🌹",
+            "🎂", "🍕", "☕", "⚽", "🚗", "✈️", "🌙", "⭐", "💯", "✅", "❌", "⏰",
+            "💸", "📱", "🎁", "🏆", "🐱", "🐶", "🦁", "🍉", "🍓", "🥭", "😺", "🙈"
+        )
+        val size = (54 * resources.displayMetrics.density).toInt()
+        for (emoji in emojis) {
+            val tv = TextView(this).apply {
+                text = emoji
+                textSize = 30f
+                gravity = android.view.Gravity.CENTER
+                layoutParams = android.widget.GridLayout.LayoutParams().apply {
+                    width = size
+                    height = size
+                }
+                setOnClickListener {
+                    dialog.dismiss()
+                    sendStickerEmoji(emoji)
+                }
+            }
+            sb.stickersGrid.addView(tv)
+        }
+        sb.btnMakeSticker.setOnClickListener {
+            dialog.dismiss()
+            launchPhotoPicker("sticker")
+        }
+        dialog.show()
+    }
+
+    private fun sendStickerEmoji(emoji: String) {
+        clearReply()
+        dispatchOptimisticMessage(
+            ChatMessage(
+                id = 0L, rev = 0L,
+                clientMsgId = UUID.randomUUID().toString(),
+                senderDeviceId = deviceId,
+                msgType = "sticker",
+                text = emoji,
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+        )
+    }
+
+    private fun handleStickerImage(uri: Uri) {
+        Toast.makeText(this, "جاري تصنيع الاستيكر... ✨", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val sticker = withContext(Dispatchers.IO) { MediaHelper.makePhotoSticker(this@ChatActivity, uri) }
+            if (sticker == null) {
+                Toast.makeText(this@ChatActivity, "تعذر تصنيع الاستيكر من الصورة دي", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            clearReply()
+            dispatchOptimisticMessage(
+                ChatMessage(
+                    id = 0L, rev = 0L,
+                    clientMsgId = UUID.randomUUID().toString(),
+                    senderDeviceId = deviceId,
+                    msgType = "sticker",
+                    mediaBase64 = sticker.base64,
+                    mediaMime = sticker.mime,
+                    createdAtMs = System.currentTimeMillis(),
+                    sendState = SendState.SENDING
+                )
+            )
+        }
+    }
+
+    private fun loadGroupMembers() {
+        if (!store.isPhoneRegistered()) return
+        lifecycleScope.launch {
+            val res = SupabaseApi.groupMembers(room.roomHash, store.getMyPhoneHash(), store.getAuthTokenHash())
+            if (res is ApiResult.Success) {
+                groupMembers = res.data
+                if (::adapter.isInitialized) {
+                    adapter.groupSenderNames = res.data.associate { it.accountId to it.displayName }
+                }
+                if (room.groupMemberCount != res.data.size && res.data.isNotEmpty()) {
+                    room = room.copy(groupMemberCount = res.data.size)
+                    store.updateRoom(room.roomHash) { it.copy(groupMemberCount = res.data.size) }
+                }
+                updateHeaderText()
+                renderMessages(scrollToEnd = false)
+            }
+        }
     }
 
     // --- Sending messages ---
@@ -1195,7 +1315,38 @@ class ChatActivity : AppCompatActivity() {
 
     // --- Helpers ---
 
+    private fun showBigProfile() {
+        val pb = DialogProfileBinding.inflate(layoutInflater)
+        pb.tvProfileAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
+        (pb.tvProfileAvatar.background.mutate() as? GradientDrawable)
+            ?.setColor(LocalStore.avatarColorFor(room.roomHash))
+        pb.tvProfileName.text = room.effectiveTitle()
+        pb.tvProfileSub.text = when {
+            room.isGroup -> "👥 مجموعة • ${if (room.groupMemberCount > 0) room.groupMemberCount else groupMembers.size} عضو"
+            room.partnerPhoneDisplay.isNotBlank() -> CryptoManager.formatPhonePretty(room.partnerPhoneDisplay)
+            else -> "محادثة خاصة"
+        }
+        pb.tvProfileMeta.text = buildString {
+            if (room.isGroup && groupMembers.isNotEmpty()) {
+                append(groupMembers.joinToString(" • ") { it.displayName }).append("\n\n")
+            }
+            if (!room.isGroup && room.partnerAbout.isNotBlank()) {
+                append(room.partnerAbout).append("\n\n")
+            }
+            append("🔒 مشفّرة طرف لطرف (ECDH P-256 + AES-256-GCM)\nالمفاتيح على الأجهزة فقط — ولا حتى السيرفر يقدر يقرأ الرسائل")
+            if (room.iBlocked) append("\n\n⚠️ أنت حظرت هذا الاتصال")
+            if (room.blockedMe) append("\n\n⚠️ هذا الاتصال حظرك")
+        }
+        val dlg = MaterialAlertDialogBuilder(this).setView(pb.root).create()
+        pb.btnProfileClose.setOnClickListener { dlg.dismiss() }
+        dlg.show()
+    }
+
     private fun showShareCodeDialog() {
+        if (room.isGroup || room.isPhoneDm()) {
+            showBigProfile()
+            return
+        }
         if (room.isPhoneDm()) {
             val sb = StringBuilder()
             sb.append("👤 ").append(room.effectiveTitle()).append("\n\n")

@@ -23,8 +23,8 @@
 
         <ImageButton
             android:id="@+id/btnBack"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="رجوع"
             android:padding="9dp"
@@ -38,14 +38,14 @@
 
             <TextView
                 android:id="@+id/tvPartnerAvatar"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
                 android:layout_gravity="center"
                 android:background="@drawable/bg_avatar_circle"
                 android:gravity="center"
                 android:text="و"
                 android:textColor="#FFFFFF"
-                android:textSize="17sp"
+                android:textSize="22sp"
                 android:textStyle="bold" />
 
             <View
@@ -459,6 +459,15 @@
                     android:textColor="@color/text_primary"
                     android:textColorHint="@color/text_secondary"
                     android:textSize="15.5sp" />
+
+                <ImageButton
+                    android:id="@+id/btnSticker"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="استيكرات"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_sticker" />
 
                 <ImageButton
                     android:id="@+id/btnAttachImage"

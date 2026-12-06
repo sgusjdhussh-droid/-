@@ -51,6 +51,9 @@ class MessagesAdapter(
     private val onRetryClick: (ChatMessage) -> Unit
 ) : ListAdapter<ChatRow, RecyclerView.ViewHolder>(RowDiff) {
 
+    /** accountId -> display name, used to label senders inside group chats. */
+    var groupSenderNames: Map<String, String> = emptyMap()
+
     private val bitmapCache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
@@ -108,6 +111,9 @@ class MessagesAdapter(
                 tvBody = b.tvBody,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
+                tvSenderName = null,
+                bubbleBgRes = R.drawable.bg_bubble_out,
+                senderName = "",
                 normalTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_out),
                 metaTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta)
             )
@@ -165,6 +171,9 @@ class MessagesAdapter(
                 tvBody = b.tvBody,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
+                tvSenderName = b.tvSenderName,
+                bubbleBgRes = R.drawable.bg_bubble_in,
+                senderName = groupSenderNames[m.senderDeviceId].orEmpty(),
                 normalTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_in),
                 metaTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_in_meta)
             )
@@ -186,11 +195,26 @@ class MessagesAdapter(
         tvBody: TextView,
         tvTime: TextView,
         tvReactions: TextView,
+        tvSenderName: TextView?,
+        bubbleBgRes: Int,
+        senderName: String,
         normalTextColor: Int,
         metaTextColor: Int
     ) {
         val m = row.message
         val ctx = rowContainer.context
+        val density = ctx.resources.displayMetrics.density
+        bubble.setBackgroundResource(bubbleBgRes)
+        bubble.minimumWidth = (84 * density).toInt()
+        bubble.setPadding((11 * density).toInt(), (7 * density).toInt(), (11 * density).toInt(), (6 * density).toInt())
+        if (tvSenderName != null) {
+            if (senderName.isNotBlank() && m.senderDeviceId.isNotBlank()) {
+                tvSenderName.visibility = View.VISIBLE
+                tvSenderName.text = senderName
+            } else {
+                tvSenderName.visibility = View.GONE
+            }
+        }
 
         rowContainer.setBackgroundColor(
             if (row.isHighlighted) ContextCompat.getColor(ctx, R.color.bubble_highlight)
@@ -201,6 +225,7 @@ class MessagesAdapter(
 
         if (m.isDeleted) {
             replyBox.visibility = View.GONE
+            tvSenderName?.visibility = View.GONE
             ivPhoto.visibility = View.GONE
             voiceBox.visibility = View.GONE
             tvReactions.visibility = View.GONE
@@ -215,6 +240,7 @@ class MessagesAdapter(
 
         if (m.decryptFailed) {
             replyBox.visibility = View.GONE
+            tvSenderName?.visibility = View.GONE
             ivPhoto.visibility = View.GONE
             voiceBox.visibility = View.GONE
             tvReactions.visibility = View.GONE
@@ -241,9 +267,19 @@ class MessagesAdapter(
             replyBox.setOnClickListener(null)
         }
 
-        // Image
-        if (m.msgType == "image" && m.mediaBase64.isNotEmpty()) {
+        // Image / photo sticker
+        if ((m.msgType == "image" || m.msgType == "sticker") && m.mediaBase64.isNotEmpty()) {
             ivPhoto.visibility = View.VISIBLE
+            val isStickerImg = m.msgType == "sticker"
+            ivPhoto.layoutParams = ivPhoto.layoutParams.apply {
+                width = ((if (isStickerImg) 188 else 230) * density).toInt()
+                height = if (isStickerImg) (188 * density).toInt() else ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            if (isStickerImg) {
+                bubble.background = null
+                bubble.minimumWidth = 0
+                bubble.setPadding(0, 0, 0, 0)
+            }
             val key = m.clientMsgId.ifEmpty { "id_${m.id}" }
             ivPhoto.tag = key
             val cached = bitmapCache.get(key)
@@ -296,7 +332,16 @@ class MessagesAdapter(
             tvBody.visibility = View.VISIBLE
             tvBody.setTypeface(null, Typeface.NORMAL)
             tvBody.setTextColor(normalTextColor)
-            tvBody.textSize = if (m.msgType == "text" && m.reply == null && isShortEmojiOnly(m.text)) 32f else 15.5f
+            tvBody.textSize = when {
+                m.msgType == "sticker" && m.mediaBase64.isEmpty() -> 58f
+                m.msgType == "text" && m.reply == null && isShortEmojiOnly(m.text) -> 32f
+                else -> 15.5f
+            }
+            if (m.msgType == "sticker" && m.mediaBase64.isEmpty()) {
+                bubble.background = null
+                bubble.minimumWidth = 0
+                bubble.setPadding(0, 0, 0, 0)
+            }
             if (row.searchQuery.isNotBlank()) {
                 tvBody.text = highlightQuery(m.text, row.searchQuery)
             } else {

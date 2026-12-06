@@ -12,6 +12,11 @@ data class SavedRoom(
     val partnerPhoneHash: String = "",
     val partnerPhoneDisplay: String = "",
     val partnerAbout: String = "",
+    val partnerPubSpki: String = "",
+    val isGroup: Boolean = false,
+    val groupName: String = "",
+    val groupCreatorHash: String = "",
+    val groupMemberCount: Int = 0,
     val iBlocked: Boolean = false,
     val blockedMe: Boolean = false,
     val lastPreview: String = "",
@@ -28,6 +33,7 @@ data class SavedRoom(
     fun isPhoneDm(): Boolean = partnerPhoneHash.isNotBlank()
 
     fun effectiveTitle(): String = when {
+        isGroup && groupName.isNotBlank() -> groupName
         customLabel.isNotBlank() -> customLabel
         partnerName.isNotBlank() -> partnerName
         partnerPhoneDisplay.isNotBlank() -> CryptoManager.formatPhonePretty(partnerPhoneDisplay)
@@ -49,6 +55,11 @@ data class SavedRoom(
         put("partnerPhoneHash", partnerPhoneHash)
         put("partnerPhoneDisplay", partnerPhoneDisplay)
         put("partnerAbout", partnerAbout)
+        put("partnerPubSpki", partnerPubSpki)
+        put("isGroup", isGroup)
+        put("groupName", groupName)
+        put("groupCreatorHash", groupCreatorHash)
+        put("groupMemberCount", groupMemberCount)
         put("iBlocked", iBlocked)
         put("blockedMe", blockedMe)
         put("lastPreview", lastPreview)
@@ -72,6 +83,11 @@ data class SavedRoom(
             partnerPhoneHash = o.optString("partnerPhoneHash", ""),
             partnerPhoneDisplay = o.optString("partnerPhoneDisplay", ""),
             partnerAbout = o.optString("partnerAbout", ""),
+            partnerPubSpki = o.optString("partnerPubSpki", ""),
+            isGroup = o.optBoolean("isGroup", false),
+            groupName = o.optString("groupName", ""),
+            groupCreatorHash = o.optString("groupCreatorHash", ""),
+            groupMemberCount = o.optInt("groupMemberCount", 0),
             iBlocked = o.optBoolean("iBlocked", false),
             blockedMe = o.optBoolean("blockedMe", false),
             lastPreview = o.optString("lastPreview", ""),
@@ -133,6 +149,7 @@ data class ChatMessage(
     fun summaryPreview(): String = when {
         isDeleted -> "🚫 رسالة محذوفة"
         decryptFailed -> "🔒 رسالة مشفّرة"
+        msgType == "sticker" -> if (mediaBase64.isNotEmpty()) "✨ استيكر" else "✨ ${text.ifBlank { "استيكر" }}"
         msgType == "image" -> if (text.isNotBlank()) "📷 $text" else "📷 صورة"
         msgType == "voice" -> "🎤 رسالة صوتية (${TimeFormatter.formatDuration(durationSec)})"
         else -> text
@@ -324,6 +341,37 @@ data class DmSummary(
     val latestDeleted: Boolean,
     val latestSenderId: String,
     val latestCreatedAtMs: Long
+)
+
+data class GroupMemberInput(
+    val phoneHash: String,
+    val nameEnc: String,
+    val wrappedKeyEnc: String
+)
+
+data class GroupSummary(
+    val roomHash: String,
+    val groupNameEnc: String,
+    val creatorHash: String,
+    val creatorPubSpki: String,
+    val wrappedKeyEnc: String,
+    val memberCount: Int,
+    val myLastReadId: Long,
+    val unreadCount: Int,
+    val latestMsgId: Long,
+    val latestMsgType: String,
+    val latestPayloadEnc: String,
+    val latestDeleted: Boolean,
+    val latestSenderId: String,
+    val latestCreatedAtMs: Long
+)
+
+data class GroupMember(
+    val accountId: String,
+    val phoneHash: String,
+    val phoneDisplay: String,
+    val displayName: String,
+    val isCreator: Boolean
 )
 
 data class ContactMatch(

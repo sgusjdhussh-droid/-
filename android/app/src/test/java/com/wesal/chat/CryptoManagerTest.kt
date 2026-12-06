@@ -182,6 +182,16 @@ class CryptoManagerTest {
     }
 
     @Test
+    fun aiPromptBuildersAndLanguageDetection() {
+        assertTrue(AiHelper.isMostlyArabic("أهلاً بيك في وصال"))
+        assertTrue(!AiHelper.isMostlyArabic("Hello there friend"))
+        assertTrue(AiHelper.buildTranslatePrompt("مرحبا", true).contains("الإنجليزية"))
+        assertTrue(AiHelper.buildTranslatePrompt("Hello", false).contains("العربية"))
+        assertTrue(AiHelper.buildSummaryPrompt("أ: تمام").contains("لخّص"))
+        assertTrue(AiHelper.buildReplySuggestPrompt("عامل إيه؟").contains("عامل إيه؟"))
+    }
+
+    @Test
     fun internetSoundUrlValidationAndMimeDetection() {
         assertTrue(MediaHelper.isHttpsSoundUrl("https://example.com/sound.mp3"))
         assertTrue(MediaHelper.isHttpsSoundUrl("  https://cdn.site.net/a/b.ogg?x=1  "))

@@ -84,6 +84,15 @@
             android:visibility="gone" />
 
         <ImageButton
+            android:id="@+id/btnAi"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Wesal AI"
+            android:padding="8dp"
+            android:src="@drawable/ic_ai" />
+
+        <ImageButton
             android:id="@+id/btnTheme"
             android:layout_width="40dp"
             android:layout_height="40dp"

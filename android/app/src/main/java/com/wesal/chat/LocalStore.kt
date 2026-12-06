@@ -268,6 +268,47 @@ class LocalStore(context: Context) {
         prefs.edit().remove(KEY_APP_LOCK_PIN_HASH).apply()
     }
 
+    // --- Wesal AI (free by default; optional own API key) ---
+    fun getAiProvider(): String = prefs.getString(KEY_AI_PROVIDER, AiHelper.PROVIDER_POLLINATIONS).orEmpty()
+        .ifBlank { AiHelper.PROVIDER_POLLINATIONS }
+
+    fun setAiProvider(provider: String) {
+        prefs.edit().putString(KEY_AI_PROVIDER, provider).apply()
+    }
+
+    fun getAiApiKey(): String = prefs.getString(KEY_AI_API_KEY, "").orEmpty()
+
+    fun setAiApiKey(key: String) {
+        prefs.edit().putString(KEY_AI_API_KEY, key.trim()).apply()
+    }
+
+    /** Local AI chat history: list of [role, text] pairs (role = "user" | "ai"). */
+    fun getAiHistory(): List<Pair<String, String>> {
+        val raw = prefs.getString(KEY_AI_HISTORY, null) ?: return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            val out = ArrayList<Pair<String, String>>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out.add(o.optString("r", "user") to o.optString("t", ""))
+            }
+            out.filter { it.second.isNotBlank() }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun saveAiHistory(history: List<Pair<String, String>>) {
+        val arr = org.json.JSONArray()
+        for ((role, text) in history.takeLast(60)) {
+            arr.put(org.json.JSONObject().apply {
+                put("r", role)
+                put("t", text)
+            })
+        }
+        prefs.edit().putString(KEY_AI_HISTORY, arr.toString()).apply()
+    }
+
     // --- Scheduled messages (local, sent when due) ---
     fun getScheduledMessages(): List<ScheduledMessage> {
         val raw = prefs.getString(KEY_SCHEDULED, null) ?: return emptyList()
@@ -472,6 +513,9 @@ class LocalStore(context: Context) {
         private const val KEY_HIDE_TYPING = "privacy_hide_typing"
         private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
         private const val KEY_SCHEDULED = "scheduled_messages_v1"
+        private const val KEY_AI_PROVIDER = "ai_provider"
+        private const val KEY_AI_API_KEY = "ai_api_key"
+        private const val KEY_AI_HISTORY = "ai_chat_history"
         private const val KEY_AUTO_OPEN = "auto_open_chat"
         private const val KEY_PENDING_PRIV = "pending_ecdh_priv"
         private const val KEY_PENDING_PUB = "pending_ecdh_pub"

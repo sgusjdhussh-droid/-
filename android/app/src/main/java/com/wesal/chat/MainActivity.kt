@@ -550,6 +550,10 @@ class MainActivity : AppCompatActivity() {
 
         b.btnAddByPhone.setOnClickListener { showAddFriendSheet() }
         b.btnCreateGroupHome.setOnClickListener { showCreateGroupSheet() }
+        b.btnAi.setOnClickListener {
+            startActivity(Intent(this, AiChatActivity::class.java))
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
         b.etRoomSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit

@@ -262,6 +262,7 @@ class ChatActivity : AppCompatActivity() {
             }
             menu.menu.add(0, 6, 5, disappearText)
             menu.menu.add(0, 7, 6, "📊 استطلاع رأي")
+            menu.menu.add(0, 8, 7, "🤖 لخّص ما فاتني (AI)")
             if (isPhoneDm) {
                 val blockText = if (room.iBlocked) "🔓 إلغاء الحظر" else "🔒 حظر الاتصال"
                 menu.menu.add(0, 5, 4, blockText)
@@ -275,6 +276,7 @@ class ChatActivity : AppCompatActivity() {
                     5 -> toggleBlockPhoneUser()
                     6 -> showDisappearingDialog()
                     7 -> showPollDialog()
+                    8 -> confirmCatchMeUp()
                 }
                 true
             }
@@ -1399,6 +1401,22 @@ class ChatActivity : AppCompatActivity() {
             }
         }
 
+        val hasText = msg.text.isNotBlank() && msg.pollQuestion.isBlank()
+        sb.actAiTranslate.visibility = if (hasText) View.VISIBLE else View.GONE
+        sb.actAiTranslate.setOnClickListener {
+            dlg.dismiss()
+            translateMessageWithAi(msg)
+        }
+        sb.actAiAsk.visibility = if (hasText) View.VISIBLE else View.GONE
+        sb.actAiAsk.setOnClickListener {
+            dlg.dismiss()
+            startActivity(
+                Intent(this, AiChatActivity::class.java)
+                    .putExtra(AiChatActivity.EXTRA_PREFILL, "ساعدني أرد على الرسالة دي: «${msg.text.take(500)}»")
+            )
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
+
         sb.actPin.setOnClickListener {
             dlg.dismiss()
             pinMessage(msg)
@@ -1755,6 +1773,72 @@ class ChatActivity : AppCompatActivity() {
             )
         }
         if (due.isNotEmpty()) updateScheduledBar()
+    }
+
+    // ---------- Wesal AI (explicit, consent-based) ----------
+
+    /** Translates one message with AI — only when the user explicitly taps it. */
+    private fun translateMessageWithAi(msg: ChatMessage) {
+        val toEnglish = !AiHelper.isMostlyArabic(msg.text)
+        Toast.makeText(this, "جاري الترجمة... 🌐", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            when (val res = AiHelper.ask(store, AiHelper.buildTranslatePrompt(msg.text, toEnglish))) {
+                is ApiResult.Success -> {
+                    MaterialAlertDialogBuilder(this@ChatActivity)
+                        .setTitle("🌐 الترجمة")
+                        .setMessage(res.data)
+                        .setPositiveButton("نسخ") { _, _ -> copyText(res.data, "تم نسخ الترجمة ✓") }
+                        .setNegativeButton("إغلاق", null)
+                        .show()
+                }
+                is ApiResult.Error ->
+                    Toast.makeText(this@ChatActivity, res.message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** Catch Me Up: summarizes what I missed — asks for consent before sending anything. */
+    private fun confirmCatchMeUp() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🤖 لخّص ما فاتني")
+            .setMessage("هيتم إرسال آخر 30 رسالة نصية من المحادثة دي لخدمة الذكاء الاصطناعي عشان تتلخّص وترجعلك هنا. الرسائل مش بتتخزن عند الخدمة من طرفنا، ومفيش حاجة بتتبعت من غير ما تدوس «لخّص».")
+            .setPositiveButton("لخّص 📝") { _, _ -> runCatchMeUp() }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun runCatchMeUp() {
+        val readable = messages
+            .filter { !it.isDeleted && (it.text.isNotBlank() || it.pollQuestion.isNotBlank()) }
+            .takeLast(30)
+        if (readable.isEmpty()) {
+            Toast.makeText(this, "مفيش رسائل نصية تتلخص", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val transcript = readable.joinToString("\n") { m ->
+            val name = when {
+                m.senderDeviceId == deviceId -> "أنا"
+                room.isGroup -> adapter.groupSenderNames[m.senderDeviceId] ?: "عضو"
+                else -> room.effectiveTitle()
+            }
+            val body = if (m.pollQuestion.isNotBlank()) "📊 استطلاع: ${m.pollQuestion} (${m.pollOptions.joinToString(" / ")})" else m.text.take(400)
+            "$name: $body"
+        }
+        Toast.makeText(this, "جاري التلخيص... 🤖", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            when (val res = AiHelper.ask(store, AiHelper.buildSummaryPrompt("محادثة: ${room.effectiveTitle()}\n$transcript"))) {
+                is ApiResult.Success -> {
+                    MaterialAlertDialogBuilder(this@ChatActivity)
+                        .setTitle("📥 ملخص ما فاتك")
+                        .setMessage(res.data)
+                        .setPositiveButton("نسخ") { _, _ -> copyText(res.data, "تم نسخ الملخص ✓") }
+                        .setNegativeButton("إغلاق", null)
+                        .show()
+                }
+                is ApiResult.Error ->
+                    Toast.makeText(this@ChatActivity, res.message, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     /** Per-chat disappearing messages: new messages vanish from both devices after the chosen period. */

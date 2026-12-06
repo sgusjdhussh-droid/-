@@ -124,7 +124,8 @@ object AiHelper {
         val out = ArrayList<Pair<String, String>>()
         val aiName = store.getAiName()
         val prompt = if (aiName.isNotBlank() && aiName != "وصال AI") {
-            SYSTEM_PROMPT.replace("وصال AI", aiName)
+            SYSTEM_PROMPT.replace("وصال AI", aiName) +
+                " تنبيه هويّة مهم: اسمك الحالي هو «$aiName» — صاحبك هو اللي سمّاك كده. لو ناداك بـ«$aiName» أو سألك «اسمك ايه؟» رد باسمك الجديد ده على إنه اسمك فعلاً، ولو حد قالك اسم تاني صحّح له بلطف إن اسمك «$aiName»."
         } else SYSTEM_PROMPT
         out.add("system" to prompt)
         for ((role, text) in history.takeLast(8)) {

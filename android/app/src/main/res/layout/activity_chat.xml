@@ -348,6 +348,13 @@
             android:layout_height="14dp"
             android:layout_marginEnd="2dp" />
 
+        <com.wesal.chat.RecordingWaveView
+            android:id="@+id/recWavePartner"
+            android:layout_width="64dp"
+            android:layout_height="22dp"
+            android:layout_marginEnd="2dp"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/tvTypingLabel"
             android:layout_width="wrap_content"
@@ -484,10 +491,13 @@
         android:id="@+id/composerWrapper"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@android:color/transparent"
-        android:paddingHorizontal="8dp"
+        android:layout_marginHorizontal="8dp"
+        android:layout_marginBottom="6dp"
+        android:background="@drawable/bg_composer_bar"
+        android:elevation="3dp"
+        android:paddingHorizontal="6dp"
         android:paddingTop="6dp"
-        android:paddingBottom="8dp">
+        android:paddingBottom="6dp">
 
         <!-- Normal Text + Photo + Mic/Send -->
         <LinearLayout

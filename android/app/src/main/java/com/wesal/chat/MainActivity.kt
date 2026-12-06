@@ -88,6 +88,12 @@ class MainActivity : AppCompatActivity() {
                 val saved = withContext(Dispatchers.IO) { saveProfilePhotoFromUri(uri) }
                 if (saved) {
                     store.bumpProfilePhotoVersion()
+                    welcomeAvatarImg?.let { img ->
+                        runCatching {
+                            img.setImageBitmap(android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath))
+                            img.visibility = View.VISIBLE
+                        }
+                    }
                     refreshSettingsAvatar()
                     renderStatusRow()
                     uploadPublicAvatar()
@@ -549,20 +555,49 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Right after registering: photo + people, so the account feels alive. */
+    private var welcomeAvatarImg: com.google.android.material.imageview.ShapeableImageView? = null
+    private var welcomeRingAnimator: android.animation.ObjectAnimator? = null
+
+    /** Right after registering: animated circular photo + people (top-apps style). */
     private fun showWelcomeSetup() {
         if (isFinishing) return
-        MaterialAlertDialogBuilder(this)
-            .setTitle("🎉 أهلاً بيك في وصال!")
-            .setMessage("خلّي حسابك جاهز: حط صورتك الشخصية عشان كل الناس تشوفها، واتصاحب على أي حد مسجل على وصال.")
-            .setPositiveButton("👥 اتصاحب على الناس") { _, _ ->
-                startActivity(Intent(this, DiscoverActivity::class.java))
+        val dialog = BottomSheetDialog(this)
+        val wb = com.wesal.chat.databinding.SheetWelcomeSetupBinding.inflate(layoutInflater)
+        dialog.setContentView(wb.root)
+        welcomeAvatarImg = wb.imgWelcomeAvatar
+        // gentle pulsing ring around the circular photo (respects reduced motion)
+        if (UiKit.animationsEnabled(this)) {
+            val pulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                wb.welcomeRing,
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.1f),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.1f),
+                android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, 0.9f, 0.35f)
+            ).apply {
+                duration = 950L
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                repeatMode = android.animation.ValueAnimator.REVERSE
+                interpolator = android.view.animation.AccelerateDecelerateInterpolator()
             }
-            .setNeutralButton("📷 حط صورتي") { _, _ ->
-                profilePhotoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }
-            .setNegativeButton("بعدين", null)
-            .show()
+            welcomeRingAnimator = pulse
+            pulse.start()
+        }
+        val pickPhoto = View.OnClickListener {
+            profilePhotoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+        wb.btnWelcomePhoto.setOnClickListener(pickPhoto)
+        wb.imgWelcomeAvatar.setOnClickListener(pickPhoto)
+        wb.tvWelcomeAvatarLetter.setOnClickListener(pickPhoto)
+        wb.btnWelcomePeople.setOnClickListener {
+            dialog.dismiss()
+            startActivity(Intent(this, DiscoverActivity::class.java))
+        }
+        wb.btnWelcomeSkip.setOnClickListener { dialog.dismiss() }
+        dialog.setOnDismissListener {
+            welcomeRingAnimator?.cancel()
+            welcomeRingAnimator = null
+            welcomeAvatarImg = null
+        }
+        dialog.show()
     }
 
     private fun showCountryPicker() {

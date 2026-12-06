@@ -633,13 +633,16 @@
                 android:id="@+id/bottomNav"
                 android:layout_width="match_parent"
                 android:layout_height="86dp"
+                android:layout_marginHorizontal="10dp"
+                android:layout_marginBottom="8dp"
                 android:clipChildren="false">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="64dp"
                     android:layout_gravity="bottom"
-                    android:background="@drawable/bg_bottom_nav"
+                    android:background="@drawable/bg_floating_nav"
+                    android:elevation="6dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="10dp">

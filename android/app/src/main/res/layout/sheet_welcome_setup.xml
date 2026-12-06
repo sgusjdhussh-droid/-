@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:paddingHorizontal="24dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="26dp">
+
+    <View
+        android:layout_width="40dp"
+        android:layout_height="4dp"
+        android:layout_marginBottom="18dp"
+        android:background="@color/divider" />
+
+    <FrameLayout
+        android:layout_width="128dp"
+        android:layout_height="128dp">
+
+        <View
+            android:id="@+id/welcomeRing"
+            android:layout_width="128dp"
+            android:layout_height="128dp"
+            android:background="@drawable/bg_welcome_ring" />
+
+        <TextView
+            android:id="@+id/tvWelcomeAvatarLetter"
+            android:layout_width="104dp"
+            android:layout_height="104dp"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_avatar_circle"
+            android:gravity="center"
+            android:text="📷"
+            android:textSize="38sp" />
+
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/imgWelcomeAvatar"
+            android:layout_width="104dp"
+            android:layout_height="104dp"
+            android:layout_gravity="center"
+            android:contentDescription="صورتي الشخصية"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            app:shapeAppearanceOverlay="@style/Shape.Wesal.CircleImage" />
+    </FrameLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="🎉 أهلاً بيك في وصال!"
+        android:textColor="@color/text_primary"
+        android:textSize="20sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center"
+        android:text="حط صورتك الشخصية عشان كل الناس تشوفك، واتصاحب على أي حد مسجل على وصال."
+        android:textColor="@color/text_secondary"
+        android:textSize="13.5sp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnWelcomePhoto"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="20dp"
+        android:text="📷 ضيف صورتك الشخصية"
+        android:textSize="15sp"
+        app:cornerRadius="16dp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnWelcomePeople"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="10dp"
+        android:text="👥 اتصاحب على الناس"
+        android:textSize="15sp"
+        app:cornerRadius="16dp" />
+
+    <TextView
+        android:id="@+id/btnWelcomeSkip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:padding="8dp"
+        android:text="بعدين"
+        android:textColor="@color/text_secondary"
+        android:textSize="14sp" />
+</LinearLayout>

@@ -155,6 +155,7 @@ object SupabaseApi {
         afterRev: Long,
         markReadId: Long? = null,
         isTyping: Boolean? = null,
+        isRecording: Boolean? = null,
         displayNameEnc: String? = null,
         passive: Boolean = false,
         limit: Int = 150
@@ -165,6 +166,7 @@ object SupabaseApi {
             put("p_after_rev", afterRev)
             put("p_mark_read_id", markReadId ?: JSONObject.NULL)
             put("p_is_typing", isTyping ?: JSONObject.NULL)
+            put("p_is_recording", isRecording ?: JSONObject.NULL)
             put("p_display_name_enc", displayNameEnc ?: JSONObject.NULL)
             put("p_passive", passive)
             put("p_limit", limit)
@@ -1143,6 +1145,7 @@ object SupabaseApi {
             lastSeenMs = TimeFormatter.parseIsoToMillis(o.optString("last_seen_at")),
             isOnline = o.optBoolean("is_online", false),
             isTyping = o.optBoolean("is_typing", false),
+            isRecording = o.optBoolean("is_recording", false),
             lastReadMsgId = o.optLong("last_read_msg_id", 0L)
         )
     }

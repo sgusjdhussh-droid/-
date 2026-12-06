@@ -75,6 +75,7 @@ class ChatActivity : AppCompatActivity() {
     private var isCurrentlyTyping: Boolean = false
     private var pendingTypingSignal: Boolean? = null
     private var typingStopJob: Job? = null
+    private var recPresenceJob: Job? = null
 
     // Sync loop
     private var syncJob: Job? = null
@@ -291,6 +292,11 @@ class ChatActivity : AppCompatActivity() {
 
     /** Bouncing 3-dot typing indicator + a soft slide-in when the strip appears. */
     private fun updateTypingDots(active: Boolean) {
+        if (!active) {
+            b.recWavePartner.stop()
+            b.recWavePartner.visibility = View.GONE
+            b.typingDots.visibility = View.VISIBLE
+        }
         if (active) {
             b.typingDots.start()
             if (!lastTypingVisible && UiKit.animationsEnabled(this)) {
@@ -371,11 +377,24 @@ class ChatActivity : AppCompatActivity() {
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
                 b.typingStrip.visibility = View.GONE
             }
+            ps.isRecording -> {
+                b.viewOnlineDot.visibility = View.VISIBLE
+                b.tvPartnerStatus.text = "بيسجل رسالة صوتية... 🎙️"
+                b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_typing))
+                b.typingStrip.visibility = View.VISIBLE
+                b.typingDots.visibility = View.GONE
+                b.recWavePartner.visibility = View.VISIBLE
+                b.recWavePartner.start()
+                b.tvTypingLabel.text = "${room.effectiveTitle()} بيسجل دلوقتي 🎙️"
+            }
             ps.isTyping -> {
                 b.viewOnlineDot.visibility = View.VISIBLE
                 b.tvPartnerStatus.text = "يكتب الآن..."
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_typing))
                 b.typingStrip.visibility = View.VISIBLE
+                b.typingDots.visibility = View.VISIBLE
+                b.recWavePartner.visibility = View.GONE
+                b.recWavePartner.stop()
                 b.tvTypingLabel.text = "${room.effectiveTitle()} يكتب الآن"
             }
             ps.isOnline -> {
@@ -916,6 +935,14 @@ class ChatActivity : AppCompatActivity() {
         b.composerRecording.visibility = View.VISIBLE
         b.recWave.start()
         b.tvRecTimer.text = "0:00"
+        // tell the partner "recording now" so they see the wave animation
+        recPresenceJob?.cancel()
+        recPresenceJob = lifecycleScope.launch {
+            while (isActive && isRecording) {
+                runCatching { SupabaseApi.syncRoom(room.roomHash, deviceId, lastRev, isRecording = true) }
+                delay(3000L)
+            }
+        }
 
         recTimerJob?.cancel()
         recTimerJob = lifecycleScope.launch {
@@ -934,9 +961,18 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    private fun stopRecordingPresence() {
+        recPresenceJob?.cancel()
+        recPresenceJob = null
+        lifecycleScope.launch {
+            runCatching { SupabaseApi.syncRoom(room.roomHash, deviceId, lastRev, isRecording = false) }
+        }
+    }
+
     private fun cancelVoiceRecording() {
         b.recWave.stop()
         recTimerJob?.cancel()
+        stopRecordingPresence()
         voiceRecorder?.cancel()
         voiceRecorder = null
         isRecording = false
@@ -947,6 +983,7 @@ class ChatActivity : AppCompatActivity() {
     private fun finishAndSendVoiceRecording() {
         b.recWave.stop()
         recTimerJob?.cancel()
+        stopRecordingPresence()
         val rec = voiceRecorder ?: return
         isRecording = false
         voiceRecorder = null

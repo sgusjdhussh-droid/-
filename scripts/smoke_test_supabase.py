@@ -61,20 +61,6 @@ def test_messaging_flow() -> None:
         msg_id = s["message"]["id"]
         msg_rev = s["message"]["rev"]
 
-        # Generic file messages must be accepted end-to-end (regression:
-        # the wesal_messages msg_type CHECK once rejected 'file' with a
-        # Postgres 23514 -> PostgREST HTTP 400 in the app).
-        sf = rpc(
-            "wesal_send_message",
-            {
-                "p_room_hash": room_hash,
-                "p_device_id": d1,
-                "p_client_msg_id": "msg_smoke_file_0001",
-                "p_msg_type": "file",
-                "p_payload_enc": "iv_placeholder:ct_placeholder",
-            },
-        )
-        assert sf.get("ok") is True, f"file send failed: {sf}"
 
         un = rpc("wesal_check_unread", {"p_rooms": [{"room_hash": room_hash, "after_id": 0}], "p_device_id": d2})
         assert un.get("ok") is True and un["rooms"][0]["unread_count"] == 1, f"unread failed: {un}"
@@ -101,6 +87,21 @@ def test_messaging_flow() -> None:
 
         dm = rpc("wesal_delete_message", {"p_room_hash": room_hash, "p_device_id": d1, "p_message_id": msg_id})
         assert dm.get("ok") is True, f"delete failed: {dm}"
+
+        # Generic file messages must be accepted end-to-end (regression:
+        # the wesal_messages msg_type CHECK once rejected 'file' with a
+        # Postgres 23514 -> PostgREST HTTP 400 in the app).
+        sf = rpc(
+            "wesal_send_message",
+            {
+                "p_room_hash": room_hash,
+                "p_device_id": d1,
+                "p_client_msg_id": "msg_smoke_file_0001",
+                "p_msg_type": "file",
+                "p_payload_enc": "iv_placeholder:ct_placeholder",
+            },
+        )
+        assert sf.get("ok") is True, f"file send failed: {sf}"
         print("SUPABASE_MESSAGING_RPC_OK")
     finally:
         rpc("wesal_leave_room", {"p_room_hash": room_hash, "p_device_id": d1})

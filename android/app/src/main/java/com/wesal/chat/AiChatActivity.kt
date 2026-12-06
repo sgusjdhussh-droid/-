@@ -324,14 +324,24 @@ class AiChatActivity : AppCompatActivity() {
         sendChat(input)
     }
 
+    private val scheduleHints = listOf("ابعت", "إبعت", "ابعتل", "فكرني", "ذكّرني", "ذكرني", "ابعتله", "ابعت لها")
+
     /** Multi-turn chat: real conversation history goes to the provider chain. */
     private fun sendChat(userText: String) {
         if (sending) return
+        if (scheduleHints.any { userText.contains(it) }) {
+            attemptSchedule(userText)
+            return
+        }
         sending = true
         val pastHistory = ArrayList(history)
         addRow(AiRow.User(userText))
         history.add("user" to userText)
         addRow(AiRow.Typing)
+        launchChatReply(userText, pastHistory)
+    }
+
+    private fun launchChatReply(userText: String, pastHistory: List<Pair<String, String>>) {
         lifecycleScope.launch {
             val res = AiHelper.chat(store, pastHistory, userText)
             removeTypingRow()
@@ -346,6 +356,80 @@ class AiChatActivity : AppCompatActivity() {
                 is ApiResult.Error -> addRow(AiRow.Ai(LocalAi.respond(userText)))
             }
             store.saveAiHistory(history)
+        }
+    }
+
+    /** "ابعت لأحمد الساعة 1 إنه ييجي الدرس" -> a real scheduled message. */
+    private fun attemptSchedule(userText: String) {
+        sending = true
+        val pastHistory = ArrayList(history)
+        addRow(AiRow.User(userText))
+        history.add("user" to userText)
+        addRow(AiRow.Typing)
+        lifecycleScope.launch {
+            val parsed = AiHelper.extractSchedule(store, userText)
+            if (parsed == null) {
+                launchChatReply(userText, pastHistory)
+            } else {
+                removeTypingRow()
+                sending = false
+                store.saveAiHistory(history)
+                confirmSchedule(parsed)
+            }
+        }
+    }
+
+    private fun confirmSchedule(req: AiHelper.ScheduleRequest) {
+        val rooms = store.getRooms().filter { !it.isGroup }
+        if (rooms.isEmpty()) {
+            addRow(AiRow.Ai("معندكش محادثات خاصة لسه أبعت لها ⏰"))
+            return
+        }
+        val matches = rooms.filter {
+            it.effectiveTitle().contains(req.toName.trim(), ignoreCase = true)
+        }
+        val timeStr = java.text.SimpleDateFormat("EEEE d MMMM، h:mm a", java.util.Locale("ar"))
+            .format(java.util.Date(req.atMs))
+        fun scheduleIn(room: SavedRoom) {
+            store.addScheduledMessage(
+                ScheduledMessage(room.roomHash, java.util.UUID.randomUUID().toString(), req.text, req.atMs)
+            )
+            val done = "⏰ تمام يا صاحبي! هبعت لـ ${room.effectiveTitle()} $timeStr رسالة: «${req.text}»\n" +
+                "(هتتبعت في معادها لو التطبيق شغال، أو أول ما تفتحه بعد المعاد على طول)"
+            addRow(AiRow.Ai(done))
+            history.add("ai" to done)
+            store.saveAiHistory(history)
+            speakReply(done)
+            Toast.makeText(this, "اتجدولت ⏰✓", Toast.LENGTH_SHORT).show()
+        }
+        when {
+            matches.size == 1 -> {
+                val room = matches[0]
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("⏰ رسالة مجدولة")
+                    .setMessage("هبعت لـ ${room.effectiveTitle()} $timeStr:\n«${req.text}»\n\nتمام؟")
+                    .setPositiveButton("تمام، جدوِلها ✓") { _, _ -> scheduleIn(room) }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+            matches.size > 1 -> {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("في أكتر من واحد بالاسم ده — اختر")
+                    .setItems(matches.map { it.effectiveTitle() }.toTypedArray()) { _, which ->
+                        scheduleIn(matches[which])
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+            else -> {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("أبعت لمين؟ اختر المحادثة")
+                    .setItems(rooms.map { it.effectiveTitle() }.toTypedArray()) { _, which ->
+                        scheduleIn(rooms[which])
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
         }
     }
 

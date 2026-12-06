@@ -79,6 +79,9 @@ class MessagesAdapter(
     /** Starred message ids in this chat (a star is shown next to the time). */
     var starredIds: Set<String> = emptySet()
 
+    /** Voice-note transcripts (message key -> text), filled from ChatActivity. */
+    var voiceTranscripts: Map<String, String> = emptyMap()
+
     /** My own device/account id, used to highlight my poll vote. */
     var myDeviceId: String = ""
 
@@ -169,6 +172,8 @@ class MessagesAdapter(
                 pbVoice = b.pbVoice,
                 tvVoiceDuration = b.tvVoiceDuration,
                 tvVoiceSpeed = b.tvVoiceSpeed,
+                tvVoiceTranscript = b.tvVoiceTranscript,
+                tvVoiceTranscript = b.tvVoiceTranscript,
                 tvBody = b.tvBody,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
@@ -279,6 +284,7 @@ class MessagesAdapter(
         pbVoice: WaveformView,
         tvVoiceDuration: TextView,
         tvVoiceSpeed: TextView,
+        tvVoiceTranscript: TextView,
         tvBody: TextView,
         tvTime: TextView,
         tvReactions: TextView,
@@ -467,8 +473,17 @@ class MessagesAdapter(
             btnPlayVoice.setOnClickListener { onVoiceToggle(m) }
             tvVoiceSpeed.text = voiceSpeedLabel
             tvVoiceSpeed.setOnClickListener { onVoiceSpeed(m) }
+            val transcriptKey = m.clientMsgId.ifEmpty { "id_${m.id}" }
+            val transcript = voiceTranscripts[transcriptKey].orEmpty()
+            if (transcript.isNotBlank()) {
+                tvVoiceTranscript.visibility = View.VISIBLE
+                tvVoiceTranscript.text = "📝 $transcript"
+            } else {
+                tvVoiceTranscript.visibility = View.GONE
+            }
         } else {
             voiceBox.visibility = View.GONE
+            tvVoiceTranscript.visibility = View.GONE
             btnPlayVoice.setOnClickListener(null)
             tvVoiceSpeed.setOnClickListener(null)
         }
@@ -512,40 +527,52 @@ class MessagesAdapter(
         if (m.pollQuestion.isNotBlank() && m.pollOptions.isNotEmpty()) {
             pollBox.visibility = View.VISIBLE
             pollBox.removeAllViews()
-            val totalVotes = m.reactions.values.count { it in POLL_EMOJIS }
+            pollBox.minimumWidth = (264 * density).toInt()
+            val voterCount = m.reactions.values.count { v -> POLL_EMOJIS.any { v.contains(it) } }
+            val totalVotes = m.reactions.values.sumOf { v -> POLL_EMOJIS.count { v.contains(it) } }
             val questionView = TextView(ctx).apply {
                 text = "📊 ${m.pollQuestion}"
-                textSize = 15f
+                textSize = 17f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(normalTextColor)
+                setPadding(0, (4 * density).toInt(), 0, (6 * density).toInt())
             }
             pollBox.addView(questionView)
             for ((idx, option) in m.pollOptions.withIndex()) {
                 val emoji = POLL_EMOJIS.getOrElse(idx) { "" }
-                val votes = m.reactions.values.count { it == emoji }
+                val votes = m.reactions.values.count { it.contains(emoji) }
                 val pct = if (totalVotes > 0) (votes * 100 / totalVotes) else 0
-                val mine = m.reactions[myDeviceId] == emoji
+                val mine = m.reactions[myDeviceId]?.contains(emoji) == true
                 val rowView = TextView(ctx).apply {
                     text = "${if (mine) "✅" else "▫️"} $option   •   $votes صوت ($pct٪)"
-                    textSize = 13.5f
+                    textSize = 15f
+                    if (mine) setTypeface(null, Typeface.BOLD)
                     setTextColor(normalTextColor)
                     setBackgroundResource(R.drawable.bg_reply_quote)
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    minHeight = (56 * density).toInt()
                     setPadding(
-                        (10 * density).toInt(), (8 * density).toInt(),
-                        (10 * density).toInt(), (8 * density).toInt()
+                        (14 * density).toInt(), (12 * density).toInt(),
+                        (14 * density).toInt(), (12 * density).toInt()
                     )
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = (6 * density).toInt() }
+                    ).apply { topMargin = (8 * density).toInt() }
                     setOnClickListener { onPollVote(m, emoji) }
                 }
                 pollBox.addView(rowView)
             }
             val footer = TextView(ctx).apply {
-                text = if (totalVotes == 0) "كن أول واحد يصوّت 👆" else "إجمالي الأصوات: $totalVotes"
-                textSize = 11f
+                text = when {
+                    voterCount == 0 && m.pollMulti -> "اختيار متعدد — دوس على أي اختيارات تعجبك 👆"
+                    voterCount == 0 -> "كن أول واحد يصوّت 👆 دوس على اختيارك"
+                    m.pollMulti -> "عدد المصوّتين: $voterCount • اختيار متعدد ✌️"
+                    else -> "عدد المصوّتين: $voterCount"
+                }
+                textSize = 12f
                 setTextColor(metaTextColor)
+                setPadding(0, (8 * density).toInt(), 0, (2 * density).toInt())
             }
             pollBox.addView(footer)
         } else {

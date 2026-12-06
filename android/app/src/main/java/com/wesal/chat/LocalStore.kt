@@ -116,6 +116,58 @@ class LocalStore(context: Context) {
     /** Data saver: lighter images + slower status refresh = less mobile data. */
     fun isDataSaver(): Boolean = prefs.getBoolean(KEY_DATA_SAVER, false)
 
+    // ---- voice-note transcripts (record -> text), per message ----
+    fun getVoiceTranscript(key: String): String {
+        val obj = try { JSONObject(prefs.getString("voice_transcripts", "{}") ?: "{}") } catch (_: Throwable) { JSONObject() }
+        return obj.optString(key, "")
+    }
+
+    fun setVoiceTranscript(key: String, text: String) {
+        val obj = try { JSONObject(prefs.getString("voice_transcripts", "{}") ?: "{}") } catch (_: Throwable) { JSONObject() }
+        obj.put(key, text)
+        prefs.edit().putString("voice_transcripts", obj.toString()).apply()
+    }
+
+    fun getAllVoiceTranscripts(): Map<String, String> {
+        val obj = try { JSONObject(prefs.getString("voice_transcripts", "{}") ?: "{}") } catch (_: Throwable) { return emptyMap() }
+        val out = HashMap<String, String>()
+        val it = obj.keys()
+        while (it.hasNext()) { val k = it.next(); out[k] = obj.optString(k, "") }
+        return out
+    }
+
+    // ---- away auto-reply ("I'm offline now", once per chat) ----
+    fun isAwayMode(): Boolean = prefs.getBoolean("away_mode", false)
+    fun setAwayMode(v: Boolean) { prefs.edit().putBoolean("away_mode", v).apply() }
+    fun getAwayText(): String = prefs.getString("away_text", "🌙 صاحب الحساب قافل دلوقتي، هيرد عليك أول ما يفتح التطبيق") ?: "🌙 صاحب الحساب قافل دلوقتي"
+    fun setAwayText(v: String) { prefs.edit().putString("away_text", v).apply() }
+    fun getAwayReplied(): Map<String, Long> {
+        val obj = try { JSONObject(prefs.getString("away_replied", "{}") ?: "{}") } catch (_: Throwable) { return emptyMap() }
+        val out = HashMap<String, Long>()
+        val it = obj.keys()
+        while (it.hasNext()) { val k = it.next(); out[k] = obj.optLong(k, 0L) }
+        return out
+    }
+    fun setAwayReplied(roomHash: String, lastMsgId: Long) {
+        val obj = try { JSONObject(prefs.getString("away_replied", "{}") ?: "{}") } catch (_: Throwable) { JSONObject() }
+        obj.put(roomHash, lastMsgId)
+        prefs.edit().putString("away_replied", obj.toString()).apply()
+    }
+    fun clearAwayReplied(roomHash: String) {
+        val obj = try { JSONObject(prefs.getString("away_replied", "{}") ?: "{}") } catch (_: Throwable) { JSONObject() }
+        obj.remove(roomHash)
+        prefs.edit().putString("away_replied", obj.toString()).apply()
+    }
+    fun clearAllAwayReplied() { prefs.edit().remove("away_replied").apply() }
+
+    // ---- update prompt throttling ----
+    fun updatePromptHandled(version: String): Boolean =
+        prefs.getString("upd_prompted_ver", "") == version &&
+            System.currentTimeMillis() - prefs.getLong("upd_prompted_at", 0L) < 24 * 3600_000L
+    fun markUpdatePrompted(version: String) {
+        prefs.edit().putString("upd_prompted_ver", version).putLong("upd_prompted_at", System.currentTimeMillis()).apply()
+    }
+
     fun isAiVoiceReplies(): Boolean = prefs.getBoolean("ai_voice_replies", false)
     fun setAiVoiceReplies(v: Boolean) { prefs.edit().putBoolean("ai_voice_replies", v).apply() }
 
@@ -758,7 +810,7 @@ class LocalStore(context: Context) {
     fun saveCachedMessages(roomHash: String, messages: List<ChatMessage>) {
         try {
             // Keep latest 180 messages cached to keep app storage crisp and fast
-            val slice = if (messages.size > 180) messages.takeLast(180) else messages
+            val slice = if (messages.size > 300) messages.takeLast(300) else messages
             val arr = JSONArray()
             slice.forEach { arr.put(it.toCacheJson()) }
             val tmp = File(cacheDir, "$roomHash.tmp")

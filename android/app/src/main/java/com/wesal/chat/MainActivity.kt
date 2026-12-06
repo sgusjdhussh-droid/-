@@ -318,6 +318,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         WesalApp.guardWithLock(this)
+        checkForAppUpdate()
         flushDueScheduledGlobal()
         refreshStatuses()
         updateBellBadge()
@@ -1365,6 +1366,7 @@ class MainActivity : AppCompatActivity() {
                     NotificationHelper.pollUnreadAndNotify(this@MainActivity, store)
                     refreshRoomsUi()
                     refreshStatuses()
+                    maybeSendAwayReplies()
                 } catch (_: Throwable) {
                 }
                 delay(AppConfig.HOME_SYNC_MS)
@@ -2955,6 +2957,16 @@ class MainActivity : AppCompatActivity() {
             store.setSendSoundEnabled(checked)
             if (checked) SoundHelper.playSend(this)
         }
+        sb.swAwayMode.isChecked = store.isAwayMode()
+        sb.swAwayMode.setOnCheckedChangeListener { _, checked ->
+            store.setAwayMode(checked)
+            if (!checked) store.clearAllAwayReplied()
+            Toast.makeText(
+                this,
+                if (checked) "🌙 وضع الغياب شغال — اللي هيبعتلك هيوصله رد «قافل دلوقتي» مرة واحدة" else "وضع الغياب اتقفل",
+                Toast.LENGTH_LONG
+            ).show()
+        }
         sb.swDataSaver.isChecked = store.isDataSaver()
         sb.swDataSaver.setOnCheckedChangeListener { _, checked ->
             store.setDataSaver(checked)
@@ -3029,6 +3041,98 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } catch (_: Throwable) {
+        }
+    }
+
+    /** Tells the user (dialog + system notification) when a newer Wesal exists. */
+    private fun checkForAppUpdate() {
+        val current = try {
+            packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
+        if (current.isBlank()) return
+        lifecycleScope.launch {
+            val info = UpdateChecker.check(current) ?: return@launch
+            if (isFinishing || isDestroyed) return@launch
+            if (store.updatePromptHandled(info.version)) return@launch
+            store.markUpdatePrompted(info.version)
+            notifyUpdateAvailable(info)
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle("🎉 في تحديث جديد لوصال v${info.version}")
+                .setMessage("نزل إصدار أجمد وأسرع! دوس «تحميل التحديث» ونزّله على طول، وثبّته فوق النسخة الحالية من غير ما يمسح أي حاجة.")
+                .setPositiveButton("⬇️ تحميل التحديث") { _, _ ->
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.downloadUrl)))
+                    } catch (_: Throwable) {
+                    }
+                }
+                .setNegativeButton("لاحقًا", null)
+                .show()
+        }
+    }
+
+    private fun notifyUpdateAvailable(info: UpdateChecker.UpdateInfo) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.downloadUrl))
+            val pi = android.app.PendingIntent.getActivity(
+                this, 991, intent,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+            val notif = androidx.core.app.NotificationCompat.Builder(this, NotificationHelper.CHANNEL_MESSAGES)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("🎉 تحديث وصال v${info.version} متاح")
+                .setContentText("دوس هنا لتحميل أحدث إصدار على طول")
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build()
+            androidx.core.app.NotificationManagerCompat.from(this).notify(991001, notif)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private var awayJobRunning = false
+
+    /**
+     * Away mode: when someone messages me while I'm "closed", they get ONE
+     * automatic "I'm away" reply per chat — never more, no matter how many
+     * messages they send, until I open that chat again.
+     */
+    private fun maybeSendAwayReplies() {
+        if (!store.isAwayMode() || !store.isPhoneRegistered() || awayJobRunning) return
+        val replied = store.getAwayReplied()
+        val targets = store.getRooms().filter { room ->
+            !room.isGroup && !room.iBlocked && !room.blockedMe &&
+                room.unreadCount > 0 &&
+                room.lastMessageId > (replied[room.roomHash] ?: 0L) &&
+                WesalApp.activeRoomHash != room.roomHash
+        }
+        if (targets.isEmpty()) return
+        awayJobRunning = true
+        val myId = store.getOrCreateDeviceId()
+        lifecycleScope.launch {
+            try {
+                for (room in targets) {
+                    val msg = ChatMessage(
+                        id = 0L, rev = 0L,
+                        clientMsgId = java.util.UUID.randomUUID().toString(),
+                        senderDeviceId = myId,
+                        msgType = "text",
+                        text = store.getAwayText(),
+                        createdAtMs = System.currentTimeMillis(),
+                        sendState = SendState.SENDING
+                    )
+                    val enc = withContext(Dispatchers.Default) {
+                        val key = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
+                        CryptoManager.encryptString(msg.toPayloadJson(), key)
+                    }
+                    val res = SupabaseApi.sendMessage(room.roomHash, myId, msg.clientMsgId, "text", enc)
+                    if (res is ApiResult.Success) store.setAwayReplied(room.roomHash, room.lastMessageId)
+                }
+            } catch (_: Throwable) {
+            } finally {
+                awayJobRunning = false
+            }
         }
     }
 

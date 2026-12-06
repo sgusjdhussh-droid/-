@@ -90,7 +90,6 @@ class ChatActivity : AppCompatActivity() {
     private var lastSendModeHasText: Boolean? = null
 
     // Voice playback
-    private var mediaPlayer: MediaPlayer? = null
     private var playingClientMsgId: String? = null
     private var playingProgress: Int = 0
     private var playingSec: Int = 0
@@ -210,6 +209,12 @@ class ChatActivity : AppCompatActivity() {
         NotificationHelper.cancelRoomNotification(this, room.roomHash)
         nameSyncPending = true
         markUnreadZeroLocally()
+        store.clearAwayReplied(room.roomHash)
+        persistCache()
+        if (VoicePlayback.currentKey != null) {
+            playingClientMsgId = VoicePlayback.currentKey
+            startPlaybackTick()
+        }
         startSyncLoop()
     }
 
@@ -232,7 +237,10 @@ class ChatActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
-        stopVoicePlayback()
+        // Voice notes keep playing in the background on purpose; only the
+        // progress ticker pauses while the chat is not visible.
+        playbackTickJob?.cancel()
+        playbackTickJob = null
         if (isRecording) cancelVoiceRecording()
         super.onStop()
     }
@@ -263,7 +271,7 @@ class ChatActivity : AppCompatActivity() {
             val isAutoPaired = room.isAutoPaired()
             menu.menu.add(0, 1, 0, if (isPhoneDm) "👤 معلومات الاتصال" else if (isAutoPaired) "🔒 معلومات التشفير" else "🔐 كود المحادثة والمشاركة")
             menu.menu.add(0, 2, 1, "🔍 بحث في الرسائل")
-            menu.menu.add(0, 3, 2, "🧹 مسح المحادثة للطرفين")
+            menu.menu.add(0, 3, 2, "🗑️ حذف الدردشة نهائيًا (من السيرفر)")
             menu.menu.add(0, 4, 3, "🚪 مغادرة وحذف المحادثة")
             val disappearText = when (room.disappearingHours) {
                 24 -> "⏳ رسائل ذاتية الاختفاء: ٢٤ ساعة ✓"
@@ -458,12 +466,16 @@ class ChatActivity : AppCompatActivity() {
             onReplyClick = { targetId -> jumpToMessage(targetId) },
             onRetryClick = { msg -> retryFailedMessage(msg) },
             onSwipeReply = { msg -> startReply(msg) },
-            onPollVote = { msg, emoji -> sendReaction(msg, emoji) },
+            onPollVote = { msg, emoji -> votePoll(msg, emoji) },
             onDoubleTapReact = { msg -> if (!msg.isDeleted && msg.id > 0L) sendReaction(msg, "❤️") },
             onAiNoteClick = { note -> if (!note.isTyping) copyText(note.text, "تم نسخ رد الذكاء ✓") }
         )
         adapter.myDeviceId = deviceId
         adapter.voiceSpeedLabel = voiceSpeedLabel()
+        adapter.voiceTranscripts = store.getAllVoiceTranscripts()
+        VoicePlayback.listener = VoicePlayback.Listener {
+            if (VoicePlayback.currentKey != null) startPlaybackTick()
+        }
         attachSwipeToReply()
         b.rvMessages.layoutManager = layoutManager
         b.rvMessages.adapter = adapter
@@ -1728,6 +1740,16 @@ class ChatActivity : AppCompatActivity() {
             copyText(msg.text, "تم نسخ النص ✓")
         }
 
+        val voiceKey = msg.clientMsgId.ifEmpty { "id_${msg.id}" }
+        sb.actTranscribe.visibility =
+            if (msg.msgType == "voice" && msg.mediaBase64.isNotEmpty() && !msg.isDeleted) View.VISIBLE else View.GONE
+        sb.actTranscribe.text =
+            if (store.getVoiceTranscript(voiceKey).isNotBlank()) "📝   النص المكتوب (اتحوّل ✓)" else "📝   تحويل الصوت إلى نص"
+        sb.actTranscribe.setOnClickListener {
+            dlg.dismiss()
+            transcribeVoiceMessage(msg)
+        }
+
         sb.actSaveImage.visibility =
             if (msg.msgType == "image" && msg.mediaBase64.isNotEmpty()) View.VISIBLE else View.GONE
         sb.actSaveImage.setOnClickListener {
@@ -1784,6 +1806,30 @@ class ChatActivity : AppCompatActivity() {
         dlg.show()
     }
 
+    /** Voice note -> readable text under the player (Gemini/Whisper on the server). */
+    private fun transcribeVoiceMessage(msg: ChatMessage) {
+        val key = msg.clientMsgId.ifEmpty { "id_${msg.id}" }
+        if (store.getVoiceTranscript(key).isNotBlank()) {
+            Toast.makeText(this, "النص موجود تحت الريكورد 📝", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(this, "بيحوّل الصوت لنص... 📝", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                try { CryptoManager.decodeBase64(msg.mediaBase64) } catch (_: Throwable) { ByteArray(0) }
+            }
+            val text = if (bytes.isEmpty()) null else AiHelper.transcribeAudio(bytes, msg.mediaMime.ifBlank { "audio/mp4" })
+            if (!text.isNullOrBlank()) {
+                store.setVoiceTranscript(key, text)
+                adapter.voiceTranscripts = store.getAllVoiceTranscripts()
+                renderMessages(scrollToEnd = false)
+                Toast.makeText(this@ChatActivity, "اتكتب تحت الريكورد ✓", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this@ChatActivity, "التحويل مشغول دلوقتي — جرّب تاني كمان شوية", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     /** Starts replying to [msg] (used by the actions sheet and by swipe-to-reply). */
     private fun startReply(msg: ChatMessage) {
         if (msg.isDeleted) return
@@ -1803,6 +1849,28 @@ class ChatActivity : AppCompatActivity() {
     private fun clearReply() {
         activeReply = null
         b.replyBar.visibility = View.GONE
+    }
+
+    /** Poll vote: single-choice replaces my reaction; multi-choice toggles options. */
+    private fun votePoll(msg: ChatMessage, emoji: String) {
+        if (msg.id <= 0L) return
+        if (!msg.pollMulti) {
+            sendReaction(msg, emoji)
+            return
+        }
+        val idx = messages.indexOfFirst { it.id == msg.id }
+        if (idx < 0) return
+        val current = messages[idx].reactions[deviceId].orEmpty()
+        val newValue = if (current.contains(emoji)) current.replace(emoji, "") else current + emoji
+        val map = messages[idx].reactions.toMutableMap()
+        if (newValue.isBlank()) map.remove(deviceId) else map[deviceId] = newValue
+        messages[idx] = messages[idx].copy(reactions = map)
+        renderMessages(scrollToEnd = false)
+        val msgId = msg.id
+        lifecycleScope.launch {
+            SupabaseApi.reactMessage(room.roomHash, deviceId, msgId, newValue)
+            persistCache()
+        }
     }
 
     private fun sendReaction(msg: ChatMessage, emoji: String) {
@@ -2000,11 +2068,18 @@ class ChatActivity : AppCompatActivity() {
         val opts = (1..4).map { i ->
             EditText(this).apply { hint = "اختيار $i${if (i <= 2) "" else " (اختياري)"}" }
         }
+        val multiToggle = android.widget.Switch(this).apply {
+            text = "✌️ اختيارات متعددة (ينفع تختار أكتر من اختيار)"
+            textSize = 14f
+            isChecked = false
+            setPadding(0, dp(10), 0, dp(4))
+        }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(4))
             addView(question)
             for (o in opts) addView(o)
+            addView(multiToggle)
         }
         MaterialAlertDialogBuilder(this)
             .setTitle("📊 استطلاع رأي")
@@ -2026,6 +2101,7 @@ class ChatActivity : AppCompatActivity() {
                         text = q,
                         pollQuestion = q,
                         pollOptions = options.take(4),
+                        pollMulti = multiToggle.isChecked,
                         createdAtMs = System.currentTimeMillis(),
                         sendState = SendState.SENDING
                     )
@@ -2168,11 +2244,21 @@ class ChatActivity : AppCompatActivity() {
                 is ApiResult.Success -> res.data
                 is ApiResult.Error -> LocalAi.respond(question)
             }
-            val idx = aiNotes.indexOfFirst { it.noteId == noteId }
-            if (idx >= 0) {
-                aiNotes[idx] = ChatRow.AiNote(noteId, answer, isTyping = false, createdAtMs = nowMs)
-                renderMessages(scrollToEnd = true)
-            }
+            // Shared AI: the answer is posted as a real message so everyone
+            // in the chat sees it and anyone can ask next (still only the
+            // typed question is sent to the AI — never the chat history).
+            aiNotes.removeAll { it.noteId == noteId }
+            dispatchOptimisticMessage(
+                ChatMessage(
+                    id = 0L, rev = 0L,
+                    clientMsgId = UUID.randomUUID().toString(),
+                    senderDeviceId = deviceId,
+                    msgType = "text",
+                    text = "🤖 وصال AI رد على سؤال «${question.take(60)}»:\n$answer",
+                    createdAtMs = System.currentTimeMillis(),
+                    sendState = SendState.SENDING
+                )
+            )
         }
     }
 
@@ -2342,51 +2428,51 @@ class ChatActivity : AppCompatActivity() {
 
     private fun toggleVoicePlayback(msg: ChatMessage) {
         val key = msg.clientMsgId.ifEmpty { "id_${msg.id}" }
-        if (playingClientMsgId == key) {
+        if (VoicePlayback.currentKey == key) {
             stopVoicePlayback()
             renderMessages(scrollToEnd = false)
             return
         }
-        stopVoicePlayback()
-        lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) {
-                MediaHelper.writeTempAudio(this@ChatActivity, key, msg.mediaBase64, msg.mediaMime)
-            }
-            if (file == null) {
-                Toast.makeText(this@ChatActivity, "تعذر تشغيل التسجيل الصوتي", Toast.LENGTH_SHORT).show()
-                return@launch
-            }
-            try {
-                val mp = MediaPlayer().apply {
-                    setDataSource(file.absolutePath)
-                    prepare()
-                    setOnCompletionListener {
-                        stopVoicePlayback()
-                        renderMessages(scrollToEnd = false)
-                    }
-                    start()
-                }
-                mediaPlayer = mp
-                applyVoiceSpeed()
-                playingClientMsgId = key
-                playingProgress = 0
-                playingSec = 0
-                renderMessages(scrollToEnd = false)
+        // Queue: every voice note in this chat, in order — when one finishes
+        // the next starts on its own, even with the app in the background.
+        val voiceMsgs = messages.filter {
+            it.msgType == "voice" && it.mediaBase64.isNotEmpty() && !it.isDeleted
+        }
+        val keys = voiceMsgs.map { it.clientMsgId.ifEmpty { "id_${it.id}" } }
+        val byKey = voiceMsgs.associateBy { it.clientMsgId.ifEmpty { "id_${it.id}" } }
+        playingClientMsgId = key
+        playingProgress = 0
+        playingSec = 0
+        renderMessages(scrollToEnd = false)
+        VoicePlayback.play(key, keys) { k ->
+            val m = byKey[k] ?: return@play null
+            MediaHelper.writeTempAudio(this, k, m.mediaBase64, m.mediaMime)
+        }
+        VoicePlayback.setSpeed(voiceSpeedValues[store.getVoiceSpeedIndex()])
+        startPlaybackTick()
+    }
 
-                playbackTickJob = lifecycleScope.launch {
-                    while (isActive && mediaPlayer != null && playingClientMsgId == key) {
-                        val dur = mp.duration.coerceAtLeast(1)
-                        val pos = mp.currentPosition
-                        playingProgress = ((pos * 100L) / dur).toInt().coerceIn(0, 100)
-                        playingSec = pos / 1000
-                        renderMessages(scrollToEnd = false)
-                        delay(200L)
-                    }
+    private fun startPlaybackTick() {
+        playbackTickJob?.cancel()
+        playbackTickJob = lifecycleScope.launch {
+            while (isActive && VoicePlayback.currentKey != null) {
+                val key = VoicePlayback.currentKey
+                if (key != playingClientMsgId) {
+                    playingClientMsgId = key
+                    playingProgress = 0
+                    playingSec = 0
                 }
-            } catch (_: Throwable) {
-                stopVoicePlayback()
-                Toast.makeText(this@ChatActivity, "صيغة الصوت غير مدعومة على هذا الجهاز", Toast.LENGTH_SHORT).show()
+                val dur = VoicePlayback.durationMs().coerceAtLeast(1)
+                val pos = VoicePlayback.positionMs()
+                playingProgress = ((pos * 100L) / dur).toInt().coerceIn(0, 100)
+                playingSec = pos / 1000
+                renderMessages(scrollToEnd = false)
+                delay(220L)
             }
+            playingClientMsgId = null
+            playingProgress = 0
+            playingSec = 0
+            renderMessages(scrollToEnd = false)
         }
     }
 
@@ -2401,13 +2487,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun applyVoiceSpeed() {
-        val mp = mediaPlayer ?: return
-        if (android.os.Build.VERSION.SDK_INT >= 23) {
-            try {
-                mp.playbackParams = mp.playbackParams.setSpeed(voiceSpeedValues[store.getVoiceSpeedIndex()])
-            } catch (_: Throwable) {
-            }
-        }
+        VoicePlayback.setSpeed(voiceSpeedValues[store.getVoiceSpeedIndex()])
     }
 
     private fun cycleVoiceSpeed(msg: ChatMessage) {
@@ -2423,9 +2503,7 @@ class ChatActivity : AppCompatActivity() {
     private fun stopVoicePlayback() {
         playbackTickJob?.cancel()
         playbackTickJob = null
-        try { mediaPlayer?.stop() } catch (_: Throwable) {}
-        try { mediaPlayer?.release() } catch (_: Throwable) {}
-        mediaPlayer = null
+        VoicePlayback.stop()
         playingClientMsgId = null
         playingProgress = 0
         playingSec = 0

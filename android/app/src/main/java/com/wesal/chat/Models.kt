@@ -155,6 +155,7 @@ data class ChatMessage(
     val edited: Boolean = false,
     val pollQuestion: String = "",
     val pollOptions: List<String> = emptyList(),
+    val pollMulti: Boolean = false,
     val reply: ReplyRef? = null,
     val reactions: Map<String, String> = emptyMap(),
     val isDeleted: Boolean = false,
@@ -190,6 +191,7 @@ data class ChatMessage(
                 val arr = org.json.JSONArray()
                 for (opt in pollOptions) arr.put(opt)
                 put("o", arr)
+                if (pollMulti) put("pm", 1)
             })
         }
         if (reply != null) put("r", reply.toJson())
@@ -211,6 +213,7 @@ data class ChatMessage(
         val pollArr = org.json.JSONArray()
         for (opt in pollOptions) pollArr.put(opt)
         put("pollOptions", pollArr)
+        put("pollMulti", pollMulti)
         if (reply != null) put("reply", reply.toJson())
         val rxObj = JSONObject()
         reactions.forEach { (k, v) -> rxObj.put(k, v) }
@@ -251,6 +254,7 @@ data class ChatMessage(
                 disappearSec = o.optInt("disappearSec", 0),
                 edited = o.optBoolean("edited", false),
                 pollQuestion = o.optString("pollQuestion", ""),
+                pollMulti = o.optBoolean("pollMulti", false),
                 pollOptions = buildList {
                     val arr = o.optJSONArray("pollOptions")
                     if (arr != null) for (i in 0 until arr.length()) add(arr.optString(i, ""))

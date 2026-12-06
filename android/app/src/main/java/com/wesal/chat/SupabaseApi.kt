@@ -1284,6 +1284,7 @@ object SupabaseApi {
                     val arr = p.optJSONObject("poll")?.optJSONArray("o")
                     if (arr != null) for (i in 0 until arr.length()) add(arr.optString(i, ""))
                 },
+                pollMulti = p.optJSONObject("poll")?.optInt("pm", 0) == 1,
                 reply = ReplyRef.fromJson(p.optJSONObject("r")),
                 reactions = raw.reactions,
                 isDeleted = false,

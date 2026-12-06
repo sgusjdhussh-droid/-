@@ -104,6 +104,61 @@ object AiHelper {
         )
     }
 
+    /** Transcribes a voice note to text (server: Gemini, Whisper fallback). */
+    suspend fun transcribeAudio(audioBytes: ByteArray, mime: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = JSONObject().apply {
+                put("transcribe_only", true)
+                put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "حوّل الصوت لنص")))
+                put("audio_b64", android.util.Base64.encodeToString(audioBytes, android.util.Base64.NO_WRAP))
+                put("audio_mime", mime)
+            }
+            val raw = httpPostJson(
+                "${AppConfig.SUPABASE_URL}/functions/v1/ai-chat",
+                body,
+                mapOf(
+                    "apikey" to AppConfig.SUPABASE_ANON_KEY,
+                    "Authorization" to "Bearer ${AppConfig.SUPABASE_ANON_KEY}"
+                ),
+                readTimeoutMs = 45_000
+            )
+            JSONObject(raw).optString("transcript", "").trim().ifBlank { null }
+        }.getOrNull()
+    }
+
+    data class ScheduleRequest(val toName: String, val atMs: Long, val text: String)
+
+    /**
+     * If [text] is a "send a message to X at time T" request, extracts it as
+     * structured data; otherwise null (treat as a normal chat message).
+     */
+    suspend fun extractSchedule(store: LocalStore, text: String): ScheduleRequest? = withContext(Dispatchers.IO) {
+        runCatching {
+            val now = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
+            val prompt = "الوقت الحالي: $now\n" +
+                "المستخدم كتب: «$text»\n" +
+                "لو ده طلب إنه يبعت رسالة لشخص في وقت معين، أعد JSON فقط بالشكل ده من غير أي كلام تاني: " +
+                "{"to":"اسم الشخص","at":"yyyy-MM-dd HH:mm","text":"نص الرسالة اللي هتتبعت"}. " +
+                "«بكرة» يعني اليوم اللي بعد النهاردة، و«الصبح» 9:00، و«الضهر» 13:00، و«بالليل» 21:00. " +
+                "لو مش طلب جدولة أعد {"none":true} بس."
+            val res = ask(store, prompt)
+            val answer = (res as? ApiResult.Success)?.data ?: return@runCatching null
+            val start = answer.indexOf('{')
+            val end = answer.lastIndexOf('}')
+            if (start < 0 || end <= start) return@runCatching null
+            val obj = JSONObject(answer.substring(start, end + 1))
+            if (obj.optBoolean("none", false)) return@runCatching null
+            val to = obj.optString("to", "").trim()
+            val atStr = obj.optString("at", "").trim()
+            val msgText = obj.optString("text", "").trim()
+            if (to.isBlank() || msgText.isBlank()) return@runCatching null
+            val atMs = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+                .parse(atStr)?.time ?: return@runCatching null
+            if (atMs <= System.currentTimeMillis()) return@runCatching null
+            ScheduleRequest(to, atMs, msgText)
+        }.getOrNull()
+    }
+
     /** Server-side Arabic voice (Gemini TTS -> WAV). Null -> caller falls back to the device TTS. */
     suspend fun synthesizeSpeech(text: String): ByteArray? = withContext(Dispatchers.IO) {
         runCatching {

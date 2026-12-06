@@ -322,7 +322,7 @@ object SupabaseApi {
             .addHeader("apikey", AppConfig.SUPABASE_ANON_KEY)
             .addHeader("Authorization", "Bearer ${AppConfig.SUPABASE_ANON_KEY}")
             .addHeader("Content-Type", "application/json")
-            .post(body.toString().toRequestBody(jsonMedia))
+            .post(body.toString().toRequestBody(jsonMediaType))
             .build()
         try {
             client.newCall(req).execute().use { resp ->
@@ -351,7 +351,7 @@ object SupabaseApi {
                 val msg = when {
                     code == "wrong_pin" && left > 0 -> "الرقم السري غير صحيح (متبقي $left محاولات)"
                     code == "pin_locked" && retry > 0 -> "تم إيقاف المحاولات لحماية الحساب — حاول بعد ${(retry + 59) / 60} دقيقة"
-                    else -> mapError(code)
+                    else -> mapArabicError(code)
                 }
                 null to PhoneRegisterError(
                     code = code,
@@ -362,7 +362,7 @@ object SupabaseApi {
                 )
             }
         } catch (_: Throwable) {
-            null to PhoneRegisterError("network", mapError("network"))
+            null to PhoneRegisterError("network", mapArabicError("network"))
         }
     }
 

@@ -1153,6 +1153,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val myPhoneHash = store.getMyPhoneHash()
+        val myPhoneE164 = store.getMyPhoneE164()
         val authTokenHash = store.getAuthTokenHash()
         val targetPhoneHash = CryptoManager.derivePhoneHash(e164)
 
@@ -1247,7 +1248,7 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
         ) {
-            requestContactsPermission.launch(Unit)
+            requestContactsPermission.launch(Manifest.permission.READ_CONTACTS)
             sb.pbContacts.visibility = View.GONE
             return
         }

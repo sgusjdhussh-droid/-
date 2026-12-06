@@ -809,7 +809,7 @@ class LocalStore(context: Context) {
     @Synchronized
     fun saveCachedMessages(roomHash: String, messages: List<ChatMessage>) {
         try {
-            // Keep latest 180 messages cached to keep app storage crisp and fast
+            // Keep latest 300 messages cached to keep app storage crisp and fast
             val slice = if (messages.size > 300) messages.takeLast(300) else messages
             val arr = JSONArray()
             slice.forEach { arr.put(it.toCacheJson()) }

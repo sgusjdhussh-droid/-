@@ -187,6 +187,13 @@ class ChatActivity : AppCompatActivity() {
 
         lastRev = store.getLastRev(room.roomHash)
         val cached = store.loadCachedMessages(room.roomHash)
+        if (cached.isEmpty() && lastRev > 0L) {
+            // Cache lost/corrupt while the revision survived: without this,
+            // sync would only fetch brand-new messages and the older
+            // history would never come back. Refetch from the start.
+            lastRev = 0L
+            store.setLastRev(room.roomHash, 0L)
+        }
         if (cached.isNotEmpty()) {
             messages.clear()
             messages.addAll(cached)

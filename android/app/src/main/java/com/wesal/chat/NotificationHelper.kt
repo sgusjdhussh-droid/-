@@ -218,6 +218,7 @@ object NotificationHelper {
 
                     val key = CryptoManager.deriveAesKey(secret, dm.roomHash)
                     val preview = when {
+                        store.isChatLocked(dm.roomHash) -> "🔒 رسالة جديدة في محادثة مقفلة"
                         dm.iBlocked -> "🚫 قمت بحظر هذا الرقم"
                         dm.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
                         dm.latestDeleted -> "🚫 رسالة محذوفة"

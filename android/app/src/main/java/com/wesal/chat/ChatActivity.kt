@@ -267,6 +267,9 @@ class ChatActivity : AppCompatActivity() {
             }
             menu.menu.add(0, 6, 5, disappearText)
             menu.menu.add(0, 8, 7, "🤖 لخّص ما فاتني (AI)")
+            menu.menu.add(0, 9, 8, "🎨 خلفية وثيم المحادثة")
+            menu.menu.add(0, 10, 9, "⭐ الرسائل المفضلة")
+            menu.menu.add(0, 11, 10, if (store.isChatLocked(room.roomHash)) "🔓 فك قفل المحادثة" else "🔒 قفل المحادثة برمز سري")
             if (isPhoneDm) {
                 val blockText = if (room.iBlocked) "🔓 إلغاء الحظر" else "🔒 حظر الاتصال"
                 menu.menu.add(0, 5, 4, blockText)
@@ -280,6 +283,9 @@ class ChatActivity : AppCompatActivity() {
                     5 -> toggleBlockPhoneUser()
                     6 -> showDisappearingDialog()
                     8 -> confirmCatchMeUp()
+                    9 -> showChatThemeSheet()
+                    10 -> showStarredMessages()
+                    11 -> toggleChatLock()
                 }
                 true
             }
@@ -450,6 +456,9 @@ class ChatActivity : AppCompatActivity() {
         attachSwipeToReply()
         b.rvMessages.layoutManager = layoutManager
         b.rvMessages.adapter = adapter
+        applyChatTheme()
+        adapter.starredIds = store.getStarredIds(room.roomHash)
+        enforceChatLock()
         b.rvMessages.itemAnimator = null
 
         b.rvMessages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -1440,6 +1449,11 @@ class ChatActivity : AppCompatActivity() {
             dlg.dismiss()
             startReply(msg)
         }
+        sb.actStar.text = if (store.isStarred(room.roomHash, msg.clientMsgId)) "⭐   إلغاء التفضيل" else "⭐   تفضيل الرسالة"
+        sb.actStar.setOnClickListener {
+            dlg.dismiss()
+            toggleStar(msg)
+        }
 
         sb.actCopy.visibility = if (msg.text.isNotBlank()) View.VISIBLE else View.GONE
         sb.actCopy.setOnClickListener {
@@ -2163,6 +2177,253 @@ class ChatActivity : AppCompatActivity() {
         square.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
         android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
     } catch (_: Throwable) { null }
+
+    // ------- per-chat theme (wallpaper + bubble colors) -------
+
+    private val bubblePresets = listOf(
+        "violet" to (0xFF7C3AED.toInt() to 0xFFC026D3.toInt()),
+        "whatsapp" to (0xFF075E54.toInt() to 0xFF128C7E.toInt()),
+        "ocean" to (0xFF2563EB.toInt() to 0xFF06B6D4.toInt()),
+        "rose" to (0xFFE11D48.toInt() to 0xFFF59E0B.toInt()),
+        "mono" to (0xFF334155.toInt() to 0xFF64748B.toInt())
+    )
+
+    private val wallpaperPresets = listOf(
+        "default" to null,
+        "lavender" to (0xFFEDE9FE.toInt() to 0xFFFDF4FF.toInt()),
+        "mint" to (0xFFD1FAE5.toInt() to 0xFFECFDF5.toInt()),
+        "sunset" to (0xFFFFE4E6.toInt() to 0xFFFFF7ED.toInt()),
+        "night" to (0xFF1E1B4B.toInt() to 0xFF0F172A.toInt())
+    )
+
+    private fun applyChatTheme() {
+        val (bg, bubble) = store.getChatTheme(room.roomHash)
+        adapter.outBubbleColors = bubblePresets.firstOrNull { it.first == bubble }?.second
+        when {
+            bg == "photo" && store.chatBgFile(room.roomHash).exists() -> {
+                val bmp = runCatching { android.graphics.BitmapFactory.decodeFile(store.chatBgFile(room.roomHash).absolutePath) }.getOrNull()
+                if (bmp != null) {
+                    b.rvMessages.background = android.graphics.drawable.BitmapDrawable(resources, bmp)
+                }
+            }
+            bg == "default" -> b.rvMessages.background = null
+            else -> {
+                val colors = wallpaperPresets.firstOrNull { it.first == bg }?.second
+                if (colors != null) {
+                    b.rvMessages.background = android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(colors.first, colors.second)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun showChatThemeSheet() {
+        val sheet = BottomSheetDialog(this)
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val (curBg, curBubble) = store.getChatTheme(room.roomHash)
+        var selBg = curBg
+        var selBubble = curBubble
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(22))
+        }
+        fun title(text: String) = TextView(this).apply {
+            this.text = text
+            textSize = 15f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_primary))
+            setPadding(0, dp(12), 0, dp(8))
+        }
+        fun swatch(colors: Pair<Int, Int>?, label: String, selected: Boolean, onClick: () -> Unit): View {
+            val v = View(this@ChatActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(10) }
+                background = if (colors == null) {
+                    android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(ContextCompat.getColor(this@ChatActivity, R.color.bg_app))
+                        setStroke(dp(2), ContextCompat.getColor(this@ChatActivity, R.color.divider))
+                    }
+                } else {
+                    android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(colors.first, colors.second)
+                    ).apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        if (selected) setStroke(dp(3), ContextCompat.getColor(this@ChatActivity, R.color.accent_pink))
+                    }
+                }
+                setOnClickListener { onClick() }
+            }
+            val col = LinearLayout(this@ChatActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+                addView(v)
+                addView(TextView(this@ChatActivity).apply {
+                    text = label
+                    textSize = 10.5f
+                    setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
+                })
+            }
+            return col
+        }
+        root.addView(title("🎨 خلفية المحادثة"))
+        val bgRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val bgLabels = mapOf("default" to "افتراضي", "lavender" to "بنفسجي", "mint" to "نعناعي", "sunset" to "غروب", "night" to "ليلي")
+        for ((id, colors) in wallpaperPresets) {
+            bgRow.addView(swatch(colors, bgLabels[id] ?: id, selBg == id) {
+                selBg = id
+                store.setChatTheme(room.roomHash, selBg, selBubble)
+                applyChatTheme()
+                sheet.dismiss()
+                showChatThemeSheet()
+            })
+        }
+        root.addView(bgRow)
+        root.addView(MaterialButton(this).apply {
+            text = "🖼️ صورة من المعرض كخلفية"
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }
+            setOnClickListener {
+                sheet.dismiss()
+                chatBgPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+        })
+        root.addView(title("💬 لون فقاعاتي"))
+        val bubbleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val bubbleLabels = mapOf("violet" to "وصال", "whatsapp" to "أخضر", "ocean" to "محيط", "rose" to "وردي", "mono" to "رصاصي")
+        for ((id, colors) in bubblePresets) {
+            bubbleRow.addView(swatch(colors, bubbleLabels[id] ?: id, selBubble == id) {
+                selBubble = id
+                store.setChatTheme(room.roomHash, selBg, selBubble)
+                applyChatTheme()
+                adapter.notifyDataSetChanged()
+                sheet.dismiss()
+                showChatThemeSheet()
+            })
+        }
+        root.addView(bubbleRow)
+        sheet.setContentView(root)
+        sheet.show()
+    }
+
+    private val chatBgPicker = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val bmp = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return@runCatching false
+                        val maxSide = 1080
+                        val scale = minOf(1f, maxSide.toFloat() / maxOf(bmp.width, bmp.height).coerceAtLeast(1))
+                        val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
+                        store.chatBgFile(room.roomHash).outputStream().use { out -> scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out) }
+                        true
+                    }.getOrDefault(false)
+                }
+                if (ok) {
+                    val (_, bubble) = store.getChatTheme(room.roomHash)
+                    store.setChatTheme(room.roomHash, "photo", bubble)
+                    applyChatTheme()
+                    Toast.makeText(this@ChatActivity, "تم تعيين الخلفية 🎨", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this@ChatActivity, "تعذر قراءة الصورة", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    // ------- per-chat lock -------
+
+    private fun toggleChatLock() {
+        val locked = store.isChatLocked(room.roomHash)
+        if (locked) {
+            store.setChatLocked(room.roomHash, false)
+            Toast.makeText(this, "اتفتح قفل المحادثة 🔓", Toast.LENGTH_SHORT).show()
+        } else {
+            store.setChatLocked(room.roomHash, true)
+            store.unlockedSessionChats.remove(room.roomHash)
+            Toast.makeText(this, "المحادثة بقت مقفلة برمزك السري 🔒", Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
+
+    private fun enforceChatLock() {
+        if (!store.isChatLocked(room.roomHash)) return
+        if (store.unlockedSessionChats.contains(room.roomHash)) return
+        val input = EditText(this).apply {
+            hint = if (store.isAppLockEnabled()) "الرمز السري" else "اعمل رمز سري (4 أرقام على الأقل)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🔒 محادثة مقفلة")
+            .setMessage(if (store.isAppLockEnabled()) "دخل رمزك السري عشان تفتح المحادثة دي." else "المحادثة دي مقفلة. اعمل رمز سري دلوقتي وهيبقى رمز قفل التطبيق والمحادثات.")
+            .setView(container)
+            .setCancelable(false)
+            .setPositiveButton("فتح") { _, _ ->
+                val pin = input.text?.toString()?.trim().orEmpty()
+                val okPin = if (store.isAppLockEnabled()) {
+                    store.verifyAppLockPin(pin)
+                } else if (pin.length >= 4) {
+                    store.setAppLockPin(pin)
+                    true
+                } else false
+                if (okPin) {
+                    store.unlockedSessionChats.add(room.roomHash)
+                } else {
+                    Toast.makeText(this, "الرمز غلط ❌", Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+            }
+            .setNegativeButton("رجوع") { _, _ -> finish() }
+            .show()
+    }
+
+    // ------- starred messages -------
+
+    private fun toggleStar(msg: ChatMessage) {
+        val now = !store.isStarred(room.roomHash, msg.clientMsgId)
+        store.setStarred(room.roomHash, msg.clientMsgId, now)
+        adapter.starredIds = store.getStarredIds(room.roomHash)
+        adapter.notifyDataSetChanged()
+        Toast.makeText(this, if (now) "اتضافت للمفضلة ⭐" else "اتشالت من المفضلة", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showStarredMessages() {
+        val ids = store.getStarredIds(room.roomHash)
+        val starred = messages.filter { ids.contains(it.clientMsgId) && !it.isDeleted }
+        if (starred.isEmpty()) {
+            Toast.makeText(this, "مفيش رسائل مفضلة لسه — ضغطة طويلة على أي رسالة ⭐", Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = starred.map { m ->
+            val body = when {
+                m.text.isNotBlank() -> m.text.replace("\n", " ").take(70)
+                m.msgType == "voice" -> "🎤 رسالة صوتية"
+                m.msgType == "image" -> "📷 صورة"
+                m.msgType == "sticker" -> "✨ استيكر"
+                else -> "رسالة"
+            }
+            (if (m.senderDeviceId == deviceId) "أنت: " else "") + body
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("⭐ الرسائل المفضلة (${starred.size})")
+            .setItems(labels) { _, which ->
+                val target = starred[which]
+                val idx = messages.indexOf(target)
+                if (idx >= 0) b.rvMessages.smoothScrollToPosition(idx)
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
 
     private fun showBigProfile() {
         val pb = DialogProfileBinding.inflate(layoutInflater)

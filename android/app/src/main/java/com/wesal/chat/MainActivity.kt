@@ -1351,7 +1351,7 @@ class MainActivity : AppCompatActivity() {
             val custom = store.getCustomName(room.partnerPhoneHash)
             MaterialAlertDialogBuilder(this)
                 .setTitle(room.effectiveTitle())
-                .setItems(arrayOf("✏️ تسمية الصديق باسم من عندي", "🙈 إخفاء المحادثة والصديق", "🔒 معلومات التشفير", "🚪 مغادرة وحذف المحادثة")) { _, which ->
+                .setItems(arrayOf("✏️ تسمية الصديق باسم من عندي", "🙈 إخفاء المحادثة والصديق", if (store.isChatLocked(room.roomHash)) "🔓 فك قفل المحادثة" else "🔒 قفل المحادثة برمز سري", "🔐 معلومات التشفير", "🚪 مغادرة وحذف المحادثة")) { _, which ->
                     when (which) {
                         0 -> promptRenameFriend(room, custom)
                         1 -> {
@@ -1359,8 +1359,14 @@ class MainActivity : AppCompatActivity() {
                             applyRoomFilter()
                             Toast.makeText(this, "اتخفت 🙈 — هتلاقيها في الأصدقاء ← المخفيين (برمزك السري)", Toast.LENGTH_LONG).show()
                         }
-                        2 -> showAutoPairedInfoDialog(room)
-                        3 -> confirmLeaveRoom(room)
+                        2 -> {
+                            val nowLocked = !store.isChatLocked(room.roomHash)
+                            store.setChatLocked(room.roomHash, nowLocked)
+                            if (nowLocked) store.unlockedSessionChats.remove(room.roomHash)
+                            Toast.makeText(this, if (nowLocked) "المحادثة بقت مقفلة 🔒" else "اتفتح القفل 🔓", Toast.LENGTH_SHORT).show()
+                        }
+                        3 -> showAutoPairedInfoDialog(room)
+                        4 -> confirmLeaveRoom(room)
                     }
                 }
                 .show()

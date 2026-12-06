@@ -72,6 +72,12 @@ class MessagesAdapter(
     /** accountId -> display name, used to label senders inside group chats. */
     var groupSenderNames: Map<String, String> = emptyMap()
 
+    /** Optional per-chat bubble gradient for outgoing messages (start,end colors). */
+    var outBubbleColors: Pair<Int, Int>? = null
+
+    /** Starred message ids in this chat (a star is shown next to the time). */
+    var starredIds: Set<String> = emptySet()
+
     /** My own device/account id, used to highlight my poll vote. */
     var myDeviceId: String = ""
 
@@ -166,6 +172,21 @@ class MessagesAdapter(
                 metaTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta)
             )
 
+            // per-chat bubble gradient + favorite star
+            val oc = outBubbleColors
+            if (oc != null && m.msgType != "sticker") {
+                b.bubble.background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(oc.first, oc.second)
+                ).apply {
+                    val d = ctx.resources.displayMetrics.density
+                    cornerRadii = floatArrayOf(22*d, 22*d, 10*d, 10*d, 22*d, 22*d, 22*d, 22*d)
+                }
+            }
+            if (starredIds.contains(m.clientMsgId)) {
+                b.tvTime.text = b.tvTime.text.toString() + " ⭐"
+            }
+
             // Delivery & Read receipt indicator
             when {
                 m.isDeleted -> b.tvStatus.visibility = View.GONE
@@ -227,6 +248,9 @@ class MessagesAdapter(
                 normalTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_in),
                 metaTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_in_meta)
             )
+            if (starredIds.contains(m.clientMsgId)) {
+                b.tvTime.text = b.tvTime.text.toString() + " ⭐"
+            }
         }
     }
 

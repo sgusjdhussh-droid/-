@@ -392,6 +392,77 @@ class LocalStore(context: Context) {
         prefs.edit().putString(KEY_HIDDEN_CONTACTS, arr.toString()).apply()
     }
 
+    // --- Per-chat lock (PIN of the app lock) ---
+    fun isChatLocked(roomHash: String): Boolean =
+        roomHash.isNotBlank() && getLockedChats().contains(roomHash)
+
+    fun getLockedChats(): Set<String> {
+        return try {
+            val arr = org.json.JSONArray(prefs.getString(KEY_LOCKED_CHATS, "[]"))
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        } catch (_: Throwable) { emptySet() }
+    }
+
+    fun setChatLocked(roomHash: String, locked: Boolean) {
+        if (roomHash.isBlank()) return
+        val set = getLockedChats().toMutableSet()
+        if (locked) set.add(roomHash) else set.remove(roomHash)
+        val arr = org.json.JSONArray()
+        for (h in set) arr.put(h)
+        prefs.edit().putString(KEY_LOCKED_CHATS, arr.toString()).apply()
+        if (!locked) unlockedSessionChats.add(roomHash)
+    }
+
+    /** Chats unlocked during this app session (in-memory only). */
+    val unlockedSessionChats: MutableSet<String> = HashSet()
+
+    // --- Per-chat theme: (wallpaper, bubble preset) ---
+    fun getChatTheme(roomHash: String): Pair<String, String> {
+        if (roomHash.isBlank()) return "default" to "violet"
+        return try {
+            val root = org.json.JSONObject(prefs.getString(KEY_CHAT_THEMES, "{}"))
+            val o = root.optJSONObject(roomHash) ?: return "default" to "violet"
+            o.optString("bg", "default") to o.optString("bubble", "violet")
+        } catch (_: Throwable) { "default" to "violet" }
+    }
+
+    fun setChatTheme(roomHash: String, bg: String, bubble: String) {
+        if (roomHash.isBlank()) return
+        try {
+            val root = org.json.JSONObject(prefs.getString(KEY_CHAT_THEMES, "{}"))
+            root.put(roomHash, org.json.JSONObject().apply { put("bg", bg); put("bubble", bubble) })
+            prefs.edit().putString(KEY_CHAT_THEMES, root.toString()).apply()
+        } catch (_: Throwable) {}
+    }
+
+    fun chatBgFile(roomHash: String): java.io.File = java.io.File(appContext.filesDir, "chat_bg_$roomHash.jpg")
+
+    // --- Starred (favorite) messages per room, by clientMsgId ---
+    fun isStarred(roomHash: String, clientMsgId: String): Boolean =
+        getStarredIds(roomHash).contains(clientMsgId)
+
+    fun getStarredIds(roomHash: String): Set<String> {
+        if (roomHash.isBlank()) return emptySet()
+        return try {
+            val root = org.json.JSONObject(prefs.getString(KEY_STARRED, "{}"))
+            val arr = root.optJSONArray(roomHash) ?: return emptySet()
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        } catch (_: Throwable) { emptySet() }
+    }
+
+    fun setStarred(roomHash: String, clientMsgId: String, starred: Boolean) {
+        if (roomHash.isBlank() || clientMsgId.isBlank()) return
+        try {
+            val set = getStarredIds(roomHash).toMutableSet()
+            if (starred) set.add(clientMsgId) else set.remove(clientMsgId)
+            val root = org.json.JSONObject(prefs.getString(KEY_STARRED, "{}"))
+            val arr = org.json.JSONArray()
+            for (id in set) arr.put(id)
+            root.put(roomHash, arr)
+            prefs.edit().putString(KEY_STARRED, root.toString()).apply()
+        } catch (_: Throwable) {}
+    }
+
     fun getAiProvider(): String = prefs.getString(KEY_AI_PROVIDER, AiHelper.PROVIDER_POLLINATIONS).orEmpty()
         .ifBlank { AiHelper.PROVIDER_POLLINATIONS }
 
@@ -645,6 +716,9 @@ class LocalStore(context: Context) {
         private const val KEY_AI_NAME = "ai_buddy_name"
         private const val KEY_CUSTOM_NAMES = "custom_friend_names_v1"
         private const val KEY_HIDDEN_CONTACTS = "hidden_contacts_v1"
+        private const val KEY_LOCKED_CHATS = "locked_chats_v1"
+        private const val KEY_CHAT_THEMES = "chat_themes_v1"
+        private const val KEY_STARRED = "starred_messages_v1"
         private const val KEY_AUTO_OPEN = "auto_open_chat"
         private const val KEY_PENDING_PRIV = "pending_ecdh_priv"
         private const val KEY_PENDING_PUB = "pending_ecdh_pub"

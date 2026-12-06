@@ -34,6 +34,7 @@ class RoomsAdapter(
             }
 
             b.viewOnline.visibility = if (room.partnerOnline) View.VISIBLE else View.GONE
+            if (room.partnerOnline) UiKit.startPulse(b.viewOnline) else UiKit.stopPulse(b.viewOnline)
 
             val preview = when {
                 room.lastPreview.isNotBlank() -> room.lastPreview

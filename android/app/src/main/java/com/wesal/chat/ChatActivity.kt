@@ -83,7 +83,6 @@ class ChatActivity : AppCompatActivity() {
     private var isRecording: Boolean = false
     private var recTimerJob: Job? = null
     private var didFirstRender: Boolean = false
-    private var typingDotsJob: Job? = null
     private var lastSendModeHasText: Boolean? = null
 
     // Voice playback
@@ -265,23 +264,37 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    /** Animated "typing..." dots while the partner types; stops when the strip hides. */
+    private var lastTypingVisible: Boolean = false
+    private var lastStatusText: String = ""
+
+    /** Bouncing 3-dot typing indicator + a soft slide-in when the strip appears. */
     private fun updateTypingDots(active: Boolean) {
-        if (!active || !UiKit.animationsEnabled(this)) {
-            typingDotsJob?.cancel()
-            typingDotsJob = null
-            return
+        if (active) {
+            b.typingDots.start()
+            if (!lastTypingVisible && UiKit.animationsEnabled(this)) {
+                b.typingStrip.alpha = 0f
+                b.typingStrip.translationY = 8f * resources.displayMetrics.density
+                b.typingStrip.animate().alpha(1f).translationY(0f).setDuration(220L).start()
+            }
+        } else {
+            b.typingDots.stop()
         }
-        if (typingDotsJob?.isActive == true) return
-        val base = "${room.effectiveTitle()} يكتب الآن"
-        typingDotsJob = lifecycleScope.launch {
-            var dots = 0
-            while (isActive) {
-                b.tvTypingLabel.text = base + ".".repeat(dots)
-                dots = (dots + 1) % 4
-                delay(450L)
+        lastTypingVisible = active
+    }
+
+    /** Fades the header status (online / last seen / typing) whenever it actually changes. */
+    private fun animateStatusIfChanged() {
+        val now = b.tvPartnerStatus.text?.toString().orEmpty()
+        if (now != lastStatusText) {
+            lastStatusText = now
+            if (UiKit.animationsEnabled(this)) {
+                b.tvPartnerStatus.alpha = 0.25f
+                b.tvPartnerStatus.translationY = 3f * resources.displayMetrics.density
+                b.tvPartnerStatus.animate().alpha(1f).translationY(0f).setDuration(260L).start()
             }
         }
+        if (b.viewOnlineDot.visibility == View.VISIBLE) UiKit.startPulse(b.viewOnlineDot)
+        else UiKit.stopPulse(b.viewOnlineDot)
     }
 
     private fun updateHeaderText() {
@@ -306,6 +319,7 @@ class ChatActivity : AppCompatActivity() {
             b.waitingBanner.visibility = View.GONE
             b.tvOfflineBar.visibility = if (consecutiveFailures >= 2) View.VISIBLE else View.GONE
             updateTypingDots(false)
+            animateStatusIfChanged()
             return
         }
 
@@ -328,7 +342,7 @@ class ChatActivity : AppCompatActivity() {
                 b.tvPartnerStatus.text = "يكتب الآن..."
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_typing))
                 b.typingStrip.visibility = View.VISIBLE
-                b.tvTypingLabel.text = "${room.effectiveTitle()} يكتب الآن..."
+                b.tvTypingLabel.text = "${room.effectiveTitle()} يكتب الآن"
             }
             ps.isOnline -> {
                 b.viewOnlineDot.visibility = View.VISIBLE
@@ -345,6 +359,7 @@ class ChatActivity : AppCompatActivity() {
         }
 
         updateTypingDots(b.typingStrip.visibility == View.VISIBLE)
+        animateStatusIfChanged()
         b.waitingBanner.visibility = if (!room.isAutoPaired() && memberCount < 2 && ps == null) View.VISIBLE else View.GONE
         b.tvOfflineBar.visibility = if (consecutiveFailures >= 2) View.VISIBLE else View.GONE
     }

@@ -92,9 +92,9 @@ jobs:
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_PATH"
           "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | head -n 15
-          cp "$APK_PATH" ../Wesal-v1.5.0.apk
+          cp "$APK_PATH" ../Wesal-v1.5.1.apk
           cd ..
-          sha256sum Wesal-v1.5.0.apk | tee Wesal-v1.5.0.apk.sha256
+          sha256sum Wesal-v1.5.1.apk | tee Wesal-v1.5.1.apk.sha256
 
       - name: Live Supabase REST RPC smoke test
         run: |
@@ -103,23 +103,25 @@ jobs:
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Wesal-v1.5.0-apk
+          name: Wesal-v1.5.1-apk
           path: |
-            Wesal-v1.5.0.apk
-            Wesal-v1.5.0.apk.sha256
+            Wesal-v1.5.1.apk
+            Wesal-v1.5.1.apk.sha256
           retention-days: 90
 
       - name: Publish public GitHub Release for direct Android download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="wesal-v1.5.0"
-          SIZE=$(du -h Wesal-v1.5.0.apk | cut -f1)
-          SHA=$(cut -d' ' -f1 Wesal-v1.5.0.apk.sha256)
+          TAG="wesal-v1.5.1"
+          SIZE=$(du -h Wesal-v1.5.1.apk | cut -f1)
+          SHA=$(cut -d' ' -f1 Wesal-v1.5.1.apk.sha256)
           cat > release-notes.md <<EOF
-          تطبيق **وصال (Wesal) v1.5.0** — حسابك برقم هاتفك الشخصي! 📱🔒
+          تطبيق **وصال (Wesal) v1.5.1** — حسابك برقم هاتفك الشخصي! 📱🔒
 
-          **الجديد في v1.5.0:**
+          **الجديد في v1.5.1:**
+          - 💬 **مؤشر كتابة حي:** ٣ نقط بتنطّ بحركة ناعمة لما حد بيكتب، وشريط الكتابة بيظهر بانسيابية.
+          - 🟢 **نقطة «متصل الآن» نابضة** وانتقالات ناعمة لنص الحالة وآخر ظهور — وكل الحركات بتقف تلقائياً مع إعداد تقليل الحركة.
           - 🇪🇬 **ملصقات مصرية بالهبل:** أكتر من 35 عبارة مصرية (يا معلم، صباح الفل، على رأسي...) بتتبعت كاستيكر كبير ملوّن بضغطة واحدة.
           - 🎵 **أصوات من الإنترنت:** ابعت أي مقطع صوتي قصير برابط مباشر HTTPS (mp3/ogg/m4a) وهيوصل مشفّر كرسالة صوتية.
           - 💜 **هوية بصرية جديدة فاخرة:** بنفسجي/فيوليت أنيق بتدرّجات ناعمة في الوضعين الفاتح والداكن، وأيقونة تطبيق جديدة.
@@ -140,15 +142,15 @@ jobs:
           - ⚡ الربط التلقائي القريب بدون أكواد (v1.1.0) ما زال متاحاً كخيار إضافي من الإعدادات.
           - الحجم: ${SIZE} | SHA-256: \`${SHA}\`
 
-          **ملاحظة التحديث:** ثبّت \`Wesal-v1.5.0.apk\` فوق النسخة الحالية على الجهازين، وسجّل كل واحد برقم هاتفه الشخصي، وابدأوا المراسلة فوراً.
+          **ملاحظة التحديث:** ثبّت \`Wesal-v1.5.1.apk\` فوق النسخة الحالية على الجهازين، وسجّل كل واحد برقم هاتفه الشخصي، وابدأوا المراسلة فوراً.
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Wesal-v1.5.0.apk Wesal-v1.5.0.apk.sha256 --clobber
-            gh release edit "$TAG" --title "وصال (Wesal) v1.5.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
+            gh release upload "$TAG" Wesal-v1.5.1.apk Wesal-v1.5.1.apk.sha256 --clobber
+            gh release edit "$TAG" --title "وصال (Wesal) v1.5.1 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
           else
-            gh release create "$TAG" Wesal-v1.5.0.apk Wesal-v1.5.0.apk.sha256 \
+            gh release create "$TAG" Wesal-v1.5.1.apk Wesal-v1.5.1.apk.sha256 \
               --target "${{ github.sha }}" \
-              --title "وصال (Wesal) v1.5.0 — حساب برقم الهاتف APK" \
+              --title "وصال (Wesal) v1.5.1 — حساب برقم الهاتف APK" \
               --notes-file release-notes.md \
               --latest
           fi

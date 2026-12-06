@@ -332,6 +332,12 @@
         android:paddingBottom="6dp"
         android:visibility="gone">
 
+        <com.wesal.chat.TypingDotsView
+            android:id="@+id/typingDots"
+            android:layout_width="36dp"
+            android:layout_height="14dp"
+            android:layout_marginEnd="2dp" />
+
         <TextView
             android:id="@+id/tvTypingLabel"
             android:layout_width="wrap_content"

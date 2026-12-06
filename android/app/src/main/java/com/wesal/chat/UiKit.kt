@@ -1,5 +1,6 @@
 package com.wesal.chat
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -51,6 +52,33 @@ object UiKit {
             .setDuration(240L)
             .setInterpolator(DecelerateInterpolator())
             .start()
+    }
+
+    /** Gentle infinite pulse for "online" dots. Idempotent; cancel with [stopPulse]. */
+    fun startPulse(view: View) {
+        if (!animationsEnabled(view.context)) return
+        val existing = view.getTag(R.id.wesal_pulse_animator) as? ValueAnimator
+        if (existing?.isRunning == true) return
+        val anim = ValueAnimator.ofFloat(1f, 1.35f, 1f).apply {
+            duration = 1_600L
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener {
+                val v = it.animatedValue as Float
+                view.scaleX = v
+                view.scaleY = v
+                view.alpha = 1.15f - (v - 1f) * 0.9f
+            }
+            start()
+        }
+        view.setTag(R.id.wesal_pulse_animator, anim)
+    }
+
+    fun stopPulse(view: View) {
+        (view.getTag(R.id.wesal_pulse_animator) as? ValueAnimator)?.cancel()
+        view.setTag(R.id.wesal_pulse_animator, null)
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.alpha = 1f
     }
 
     /** Quick springy pop for send/mic morphs and primary taps. */

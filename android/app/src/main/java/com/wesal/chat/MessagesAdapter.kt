@@ -56,7 +56,8 @@ class MessagesAdapter(
     private val onSwipeReply: (ChatMessage) -> Unit = {},
     private val onPollVote: (ChatMessage, String) -> Unit = { _, _ -> },
     private val onDoubleTapReact: (ChatMessage) -> Unit = {},
-    private val onAiNoteClick: (ChatRow.AiNote) -> Unit = {}
+    private val onAiNoteClick: (ChatRow.AiNote) -> Unit = {},
+    private val onFileClick: (ChatMessage) -> Unit = {}
 ) : ListAdapter<ChatRow, RecyclerView.ViewHolder>(RowDiff) {
 
     /** AiNote ids whose entrance/typewriter animation already played. */
@@ -179,6 +180,11 @@ class MessagesAdapter(
                 tvVoiceDuration = b.tvVoiceDuration,
                 tvVoiceSpeed = b.tvVoiceSpeed,
                 tvVoiceTranscript = b.tvVoiceTranscript,
+                fileBox = b.fileBox,
+                tvFileIcon = b.tvFileIcon,
+                tvFileName = b.tvFileName,
+                tvFileMeta = b.tvFileMeta,
+                tvFileAction = b.tvFileAction,
                 tvBody = b.tvBody,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
@@ -261,13 +267,18 @@ class MessagesAdapter(
                 tvVoiceDuration = b.tvVoiceDuration,
                 tvVoiceSpeed = b.tvVoiceSpeed,
                 tvVoiceTranscript = b.tvVoiceTranscript,
+                fileBox = b.fileBox,
+                tvFileIcon = b.tvFileIcon,
+                tvFileName = b.tvFileName,
+                tvFileMeta = b.tvFileMeta,
+                tvFileAction = b.tvFileAction,
                 tvBody = b.tvBody,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
                 pollBox = b.pollBox,
                 tvSenderName = b.tvSenderName,
                 bubbleBgRes = R.drawable.bg_bubble_in,
-                senderName = groupSenderNames[m.senderDeviceId].orEmpty(),
+                senderName = if (m.isAi) "🤖 وصال AI — طرف ثالث" else groupSenderNames[m.senderDeviceId].orEmpty(),
                 normalTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_in),
                 metaTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_in_meta)
             )
@@ -291,6 +302,11 @@ class MessagesAdapter(
         tvVoiceDuration: TextView,
         tvVoiceSpeed: TextView,
         tvVoiceTranscript: TextView,
+        fileBox: LinearLayout,
+        tvFileIcon: TextView,
+        tvFileName: TextView,
+        tvFileMeta: TextView,
+        tvFileAction: TextView,
         tvBody: TextView,
         tvTime: TextView,
         tvReactions: TextView,
@@ -330,6 +346,7 @@ class MessagesAdapter(
             tvSenderName?.visibility = View.GONE
             ivPhoto.visibility = View.GONE
             voiceBox.visibility = View.GONE
+            fileBox.visibility = View.GONE
             tvReactions.visibility = View.GONE
             pollBox.visibility = View.GONE
             tvBody.visibility = View.VISIBLE
@@ -353,6 +370,7 @@ class MessagesAdapter(
             tvSenderName?.visibility = View.GONE
             ivPhoto.visibility = View.GONE
             voiceBox.visibility = View.GONE
+            fileBox.visibility = View.GONE
             tvReactions.visibility = View.GONE
             tvBody.visibility = View.VISIBLE
             tvBody.textSize = 14f
@@ -368,6 +386,7 @@ class MessagesAdapter(
             tvSenderName?.visibility = View.GONE
             ivPhoto.visibility = View.GONE
             voiceBox.visibility = View.GONE
+            fileBox.visibility = View.GONE
             tvReactions.visibility = View.GONE
             tvBody.visibility = View.VISIBLE
             tvBody.textSize = 13.5f
@@ -499,6 +518,39 @@ class MessagesAdapter(
             tvVoiceTranscript.visibility = View.GONE
             btnPlayVoice.setOnClickListener(null)
             tvVoiceSpeed.setOnClickListener(null)
+        }
+
+        // Generic file card (any type: audio, video, documents, archives…)
+        if (m.msgType == "file") {
+            fileBox.visibility = View.VISIBLE
+            val mime = m.mediaMime.lowercase()
+            tvFileIcon.text = when {
+                mime.startsWith("video/") -> "🎬"
+                mime.startsWith("audio/") -> "🎵"
+                mime.startsWith("image/") -> "🖼️"
+                mime.contains("pdf") -> "📕"
+                mime.contains("zip") || mime.contains("compressed") || mime.contains("rar") || mime.contains("7z") -> "🗜️"
+                mime.startsWith("text/") -> "📄"
+                else -> "📎"
+            }
+            tvFileName.text = m.fileName.ifBlank { "ملف مرفق" }
+            val stateText = when (m.sendState) {
+                SendState.SENDING -> "جاري الرفع والتشفير…"
+                SendState.FAILED -> "فشل الإرسال — اضغط لإعادة المحاولة"
+                SendState.SENT -> "اضغط للتنزيل والفتح"
+            }
+            tvFileMeta.text = "${FileStorage.formatSize(m.fileSize)} • ${m.mediaMime.ifBlank { "نوع غير معروف" }}\n$stateText"
+            tvFileAction.text = if (m.sendState == SendState.FAILED) "إعادة" else "فتح"
+            fileBox.setOnClickListener { onFileClick(m) }
+            fileBox.setOnLongClickListener {
+                Motion.breathe(bubble)
+                onLongPress(m)
+                true
+            }
+        } else {
+            fileBox.visibility = View.GONE
+            fileBox.setOnClickListener(null)
+            fileBox.setOnLongClickListener(null)
         }
 
         // Text body

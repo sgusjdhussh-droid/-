@@ -19,8 +19,11 @@ import java.net.URLEncoder
  * Google Gemini / Groq also stay available with the user's own free key.
  * No OpenAI is used anywhere.
  *
- * Privacy rule (unchanged): the AI NEVER reads chats on its own; it only
- * processes text the user explicitly types, pastes, or confirms to summarize.
+ * Privacy rule: the AI never reads chats on its own. It processes text the
+ * user explicitly types/pastes/confirms, plus — only in a chat where the
+ * user has explicitly switched ON the persistent AI companion for that chat —
+ * the recent messages needed for the companion to answer as a third party.
+ * Switching the companion off stops that access immediately.
  */
 object AiHelper {
 
@@ -45,6 +48,18 @@ object AiHelper {
 
     fun buildReplySuggestPrompt(incoming: String): String =
         "وصلتني الرسالة دي: «$incoming»\nاقترح 3 ردود مناسبة وطبيعية (من سطر واحد)، مرقّمة، بنفس لغة الرسالة."
+
+    /**
+     * Prompt for the opt-in persistent companion. The caller supplies only a
+     * short recent transcript from the one chat where the owner enabled it.
+     */
+    fun buildCompanionPrompt(chatTitle: String, transcript: String): String =
+        "أنت الآن «وصال AI» وموجود كطرف ثالث داخل محادثة اسمها «$chatTitle». " +
+            "المشغّل فعّلك بإرادته ولسه ما وقّفكش. اقرأ آخر الرسائل ورد ردًا واحدًا مفيدًا وطبيعيًا على أحدث كلام، " +
+            "من غير ما تدّعي إنك واحد من الأشخاص، ومن غير ما تكرر نفسك. خليك مختصر غالبًا (1-4 جمل) إلا لو السؤال محتاج شرح. " +
+            "لو آخر كلام مش محتاج رد حقيقي، رد بتفاعل قصير وذكي بدل الصمت. لا تبدأ ردك بعبارة «وصال AI رد». " +
+            "لو أحدث رسالة صوت أو صورة ومحتواها النصي مش موجود عندك، ما تدّعيش إنك سمعته أو شفته؛ تفاعل بصراحة واطلب كتابة المقصود لو لازم.\\n\\n" +
+            "آخر رسائل المحادثة:\\n$transcript"
 
     fun isMostlyArabic(text: String): Boolean {
         val letters = text.filter { it.isLetter() }

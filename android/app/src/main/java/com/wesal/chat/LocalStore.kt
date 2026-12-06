@@ -171,6 +171,29 @@ class LocalStore(context: Context) {
     fun isAiVoiceReplies(): Boolean = prefs.getBoolean("ai_voice_replies", false)
     fun setAiVoiceReplies(v: Boolean) { prefs.edit().putBoolean("ai_voice_replies", v).apply() }
 
+    // ---- persistent in-chat AI companion (explicitly enabled per room) ----
+    fun isAiCompanionEnabled(roomHash: String): Boolean =
+        prefs.getBoolean("ai_companion_enabled_$roomHash", false)
+
+    fun setAiCompanionEnabled(roomHash: String, enabled: Boolean) {
+        prefs.edit().putBoolean("ai_companion_enabled_$roomHash", enabled).apply()
+    }
+
+    fun getAiCompanionLastHandledId(roomHash: String): Long =
+        prefs.getLong("ai_companion_handled_$roomHash", 0L)
+
+    fun setAiCompanionLastHandledId(roomHash: String, messageId: Long) {
+        val current = getAiCompanionLastHandledId(roomHash)
+        if (messageId > current) {
+            prefs.edit().putLong("ai_companion_handled_$roomHash", messageId).apply()
+        }
+    }
+
+    fun getAiCompanionRoomHashes(): List<String> = prefs.all.keys
+        .filter { it.startsWith("ai_companion_enabled_") }
+        .map { it.removePrefix("ai_companion_enabled_") }
+        .filter { isAiCompanionEnabled(it) }
+
     fun setDataSaver(value: Boolean) {
         prefs.edit().putBoolean(KEY_DATA_SAVER, value).apply()
     }

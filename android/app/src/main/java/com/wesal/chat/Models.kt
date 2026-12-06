@@ -152,10 +152,15 @@ data class ChatMessage(
     val rev: Long,
     val clientMsgId: String,
     val senderDeviceId: String,
-    val msgType: String, // "text" | "image" | "voice"
+    val msgType: String, // "text" | "image" | "voice" | "sticker" | "file"
     val text: String = "",
     val mediaBase64: String = "",
     val mediaMime: String = "",
+    val fileName: String = "",
+    val filePath: String = "",
+    val fileSize: Long = 0L,
+    val localFileUri: String = "",
+    val isAi: Boolean = false,
     val durationSec: Int = 0,
     val disappearSec: Int = 0,
     val edited: Boolean = false,
@@ -178,6 +183,7 @@ data class ChatMessage(
         msgType == "sticker" -> if (mediaBase64.isNotEmpty()) "✨ استيكر" else "✨ ${text.ifBlank { "استيكر" }}"
         msgType == "image" -> if (text.isNotBlank()) "📷 $text" else "📷 صورة"
         msgType == "voice" -> "🎤 رسالة صوتية (${TimeFormatter.formatDuration(durationSec)})"
+        msgType == "file" -> "📎 ${fileName.ifBlank { "ملف" }}"
         else -> text
     }
 
@@ -186,6 +192,10 @@ data class ChatMessage(
         if (text.isNotEmpty()) put("t", text)
         if (mediaBase64.isNotEmpty()) put("m", mediaBase64)
         if (mediaMime.isNotEmpty()) put("mm", mediaMime)
+        if (fileName.isNotEmpty()) put("fn", fileName)
+        if (filePath.isNotEmpty()) put("fp", filePath)
+        if (fileSize > 0L) put("fs", fileSize)
+        if (isAi) put("ai", 1)
         if (durationSec > 0) put("d", durationSec)
         if (disappearSec > 0) put("x", disappearSec)
         if (edited) put("e", 1)
@@ -212,6 +222,11 @@ data class ChatMessage(
         put("text", text)
         put("mediaBase64", mediaBase64)
         put("mediaMime", mediaMime)
+        put("fileName", fileName)
+        put("filePath", filePath)
+        put("fileSize", fileSize)
+        put("localFileUri", localFileUri)
+        put("isAi", isAi)
         put("durationSec", durationSec)
         put("disappearSec", disappearSec)
         put("edited", edited)
@@ -256,6 +271,11 @@ data class ChatMessage(
                 text = o.optString("text", ""),
                 mediaBase64 = o.optString("mediaBase64", ""),
                 mediaMime = o.optString("mediaMime", ""),
+                fileName = o.optString("fileName", ""),
+                filePath = o.optString("filePath", ""),
+                fileSize = o.optLong("fileSize", 0L),
+                localFileUri = o.optString("localFileUri", ""),
+                isAi = o.optBoolean("isAi", false),
                 durationSec = o.optInt("durationSec", 0),
                 disappearSec = o.optInt("disappearSec", 0),
                 edited = o.optBoolean("edited", false),

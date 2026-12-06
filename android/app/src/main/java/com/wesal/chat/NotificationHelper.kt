@@ -225,6 +225,7 @@ object NotificationHelper {
                         dm.latestMsgType == "sticker" -> "✨ استيكر"
                         dm.latestMsgType == "image" -> "📷 صورة"
                         dm.latestMsgType == "voice" -> "🎤 رسالة صوتية"
+                        dm.latestMsgType == "file" -> "📎 ملف"
                         dm.latestPayloadEnc.isNotEmpty() -> {
                             val plain = CryptoManager.decryptString(dm.latestPayloadEnc, key)
                             if (plain != null) {
@@ -336,6 +337,7 @@ object NotificationHelper {
                         g.latestMsgType == "sticker" -> "✨ استيكر"
                         g.latestMsgType == "image" -> "📷 صورة"
                         g.latestMsgType == "voice" -> "🎤 رسالة صوتية"
+                        g.latestMsgType == "file" -> "📎 ملف"
                         g.latestPayloadEnc.isNotEmpty() -> {
                             val plain = CryptoManager.decryptString(g.latestPayloadEnc, groupKey)
                             if (plain != null) {
@@ -377,6 +379,10 @@ object NotificationHelper {
             }
         }
 
+        // Persistent AI companions run on the enabling phone. This pass is
+        // deliberately before the legacy-room early return below.
+        AiCompanionEngine.processEnabledRooms(context, store)
+
         // 2. Also poll any non-phone legacy/auto-paired rooms
         val otherRooms = store.getRooms().filterNot { it.isPhoneDm() }
         if (otherRooms.isEmpty()) return@withContext
@@ -400,6 +406,7 @@ object NotificationHelper {
                 info.latestMsgType == "sticker" -> "✨ استيكر"
                 info.latestMsgType == "image" -> "📷 صورة جديدة"
                 info.latestMsgType == "voice" -> "🎤 رسالة صوتية"
+                info.latestMsgType == "file" -> "📎 ملف"
                 info.latestPayloadEnc.isNotEmpty() -> {
                     val plain = CryptoManager.decryptString(info.latestPayloadEnc, key)
                     if (plain != null) {

@@ -13,6 +13,8 @@ import javax.crypto.KeyAgreement
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import java.io.InputStream
+import java.io.OutputStream
 
 /**
  * End-to-End Encryption manager (cross-compatible with the Wesal Web Companion).
@@ -232,6 +234,66 @@ object CryptoManager {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    /**
+     * Streaming AES-256-GCM file encryption. Format: raw 12-byte IV followed
+     * by ciphertext+tag. Returns the number of plaintext bytes consumed, so
+     * large audio/video files never need to fit in memory or in Base64.
+     */
+    fun encryptStream(input: InputStream, output: OutputStream, key: SecretKeySpec, maxPlainBytes: Long): Long {
+        val iv = ByteArray(GCM_IV_LEN)
+        secureRandom.nextBytes(iv)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        output.write(iv)
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read == 0) continue
+            total += read
+            require(total <= maxPlainBytes) { "file_too_large" }
+            val encrypted = cipher.update(buffer, 0, read)
+            if (encrypted.isNotEmpty()) output.write(encrypted)
+        }
+        val tail = cipher.doFinal()
+        if (tail.isNotEmpty()) output.write(tail)
+        output.flush()
+        return total
+    }
+
+    /** Streaming counterpart of [encryptStream]; GCM tag failure throws. */
+    fun decryptStream(input: InputStream, output: OutputStream, key: SecretKeySpec): Long {
+        val iv = ByteArray(GCM_IV_LEN)
+        var offset = 0
+        while (offset < iv.size) {
+            val read = input.read(iv, offset, iv.size - offset)
+            require(read > 0) { "invalid_encrypted_file" }
+            offset += read
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read == 0) continue
+            val plain = cipher.update(buffer, 0, read)
+            if (plain.isNotEmpty()) {
+                output.write(plain)
+                total += plain.size
+            }
+        }
+        val tail = cipher.doFinal()
+        if (tail.isNotEmpty()) {
+            output.write(tail)
+            total += tail.size
+        }
+        output.flush()
+        return total
     }
 
     /** RFC 2898 PBKDF2-HMAC-SHA256 implemented directly with HmacSHA256 (works on API 24+ & JVM). */

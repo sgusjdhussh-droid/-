@@ -456,6 +456,41 @@
             android:src="@drawable/ic_close" />
     </LinearLayout>
 
+    <!-- Persistent AI companion state -->
+    <LinearLayout
+        android:id="@+id/aiCompanionBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/bg_banner"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="7dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvAiCompanionState"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="🤖 رفيق AI شغّال هنا — بيرد كطرف ثالث لحد ما توقّفه"
+            android:textColor="@color/brand_primary"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnStopAiCompanion"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="10dp"
+            android:text="إيقاف"
+            android:textColor="@color/status_danger"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <!-- Scheduled message bar -->
     <TextView
         android:id="@+id/scheduledBar"
@@ -537,9 +572,9 @@
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="إرفاق صورة أو GIF أو استطلاع أو صوت"
+                    android:contentDescription="إرفاق أي ملف أو صورة أو GIF أو استطلاع أو صوت"
                     android:padding="8dp"
-                    android:src="@drawable/ic_image" />
+                    android:src="@drawable/ic_attach" />
             </LinearLayout>
 
             <ImageButton

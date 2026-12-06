@@ -140,14 +140,14 @@ object AiHelper {
                 "لو ده طلب إنه يبعت رسالة لشخص في وقت معين، أعد JSON فقط بالشكل ده من غير أي كلام تاني: " +
                 """{"to":"PERSON","at":"yyyy-MM-dd HH:mm","text":"MSG"}. """ +
                 "«بكرة» يعني اليوم اللي بعد النهاردة، و«الصبح» 9:00، و«الضهر» 13:00، و«بالليل» 21:00. " +
-                "لو مش طلب جدولة أعد {"none":true} بس."
+                "if not a scheduling request reply with the word NONE only."
             val res = ask(store, prompt)
             val answer = (res as? ApiResult.Success)?.data ?: return@runCatching null
             val start = answer.indexOf('{')
             val end = answer.lastIndexOf('}')
             if (start < 0 || end <= start) return@runCatching null
             val obj = JSONObject(answer.substring(start, end + 1))
-            if (obj.optBoolean("none", false)) return@runCatching null
+            if (obj.optBoolean("none", false) || answer.contains("NONE")) return@runCatching null
             val to = obj.optString("to", "").trim()
             val atStr = obj.optString("at", "").trim()
             val msgText = obj.optString("text", "").trim()

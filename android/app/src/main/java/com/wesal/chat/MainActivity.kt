@@ -23,6 +23,7 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -60,6 +61,47 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: RoomsAdapter
     private var allRooms: List<SavedRoom> = emptyList()
     private var roomQuery: String = ""
+    private var statusOwners: List<OwnerStatuses> = emptyList()
+
+    private val statusPhotoPicker = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val img = withContext(Dispatchers.IO) { MediaHelper.compressImageUri(this@MainActivity, uri) }
+                if (img == null) {
+                    Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show()
+                } else {
+                    askStatusDuration(StatusContent(kind = "photo", mediaBase64 = img.base64, mediaMime = img.mime))
+                }
+            }
+        }
+    }
+
+    private val statusVideoPicker = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            Toast.makeText(this, "جاري تجهيز الفيديو... 🎬", Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                val picked = withContext(Dispatchers.IO) {
+                    MediaHelper.readUriBytes(this@MainActivity, uri, MediaHelper.MAX_STATUS_VIDEO_BYTES)
+                }
+                val mime = picked?.second.orEmpty()
+                if (picked == null || !mime.startsWith("video/")) {
+                    Toast.makeText(this@MainActivity, "اختار فيديو قصير وخفيف (لحد ~2.5MB)", Toast.LENGTH_LONG).show()
+                } else {
+                    askStatusDuration(
+                        StatusContent(
+                            kind = "video",
+                            mediaBase64 = android.util.Base64.encodeToString(picked.first, android.util.Base64.NO_WRAP),
+                            mediaMime = mime
+                        )
+                    )
+                }
+            }
+        }
+    }
 
     private var homePollJob: Job? = null
     private var pairPollJob: Job? = null
@@ -144,6 +186,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         WesalApp.guardWithLock(this)
+        refreshStatuses()
         WesalApp.activeRoomHash = null
         updateActiveView()
         WesalApp.syncBackgroundServiceState(this)
@@ -1308,6 +1351,354 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return map.values.filter { !it.blockedMe }
+    }
+
+    // ---------- Statuses (stories) ----------
+
+    private fun refreshStatuses() {
+        if (!store.isPhoneRegistered()) {
+            renderStatusRow()
+            return
+        }
+        lifecycleScope.launch {
+            val res = SupabaseApi.listStatuses(store.getMyPhoneHash(), store.getAuthTokenHash())
+            if (res is ApiResult.Success) {
+                val grouped = LinkedHashMap<String, MutableList<StatusBundle>>()
+                val names = HashMap<String, String>()
+                val nowMs = System.currentTimeMillis()
+                for (post in res.data) {
+                    if (post.expiresAtMs in 1..nowMs) continue
+                    val content = decryptStatus(post) ?: continue
+                    grouped.getOrPut(post.ownerHash) { ArrayList() }.add(StatusBundle(post, content))
+                    names[post.ownerHash] = post.ownerName
+                }
+                val myHash = store.getMyPhoneHash()
+                val owners = grouped.entries.map { (hash, items) ->
+                    OwnerStatuses(
+                        ownerHash = hash,
+                        ownerName = names[hash].orEmpty().ifBlank { "صديق" },
+                        mine = hash == myHash,
+                        items = items.sortedBy { it.post.createdAtMs }
+                    )
+                }.sortedWith(compareByDescending<OwnerStatuses> { it.mine }.thenByDescending { it.items.maxOfOrNull { b -> b.post.createdAtMs } ?: 0L })
+                statusOwners = owners
+                StatusRepository.owners = owners
+            }
+            renderStatusRow()
+        }
+    }
+
+    private fun decryptStatus(post: StatusPost): StatusContent? = try {
+        val identity = store.getOrCreateIdentityEcdhPair()
+        val myHash = store.getMyPhoneHash()
+        val dmRoom = CryptoManager.deriveDmRoomHash(myHash, post.ownerHash)
+        val ownerPub = post.ownerPubSpki.ifBlank { identity.publicSpkiB64 }
+        val pairSecret = CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, ownerPub, dmRoom)
+        val secret = CryptoManager.decryptString(post.wrappedKeyEnc, CryptoManager.deriveAesKey(pairSecret, dmRoom))
+        if (secret == null) {
+            null
+        } else {
+            val plain = CryptoManager.decryptString(post.payloadEnc, CryptoManager.deriveAesKey(secret, post.keySalt))
+            if (plain == null) null else StatusContent.fromJson(org.json.JSONObject(plain))
+        }
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun renderStatusRow() {
+        if (!::b.isInitialized) return
+        b.statusList.removeAllViews()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        // My status circle (always first)
+        val myItems = statusOwners.firstOrNull { it.mine }
+        val myCircle = buildStatusCircle(
+            label = "حالتك",
+            seed = store.getMyPhoneHash().ifBlank { "me" },
+            letter = store.getDisplayName().trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و",
+            hasStatus = myItems != null,
+            isMine = true
+        ) {
+            if (myItems != null) openStatusViewer(myItems.ownerHash) else showPostStatusSheet()
+        }
+        b.statusList.addView(myCircle)
+
+        for (owner in statusOwners) {
+            if (owner.mine) continue
+            val circle = buildStatusCircle(
+                label = owner.ownerName,
+                seed = owner.ownerHash,
+                letter = owner.ownerName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و",
+                hasStatus = true,
+                isMine = false
+            ) { openStatusViewer(owner.ownerHash) }
+            b.statusList.addView(circle)
+        }
+    }
+
+    private fun buildStatusCircle(
+        label: String,
+        seed: String,
+        letter: String,
+        hasStatus: Boolean,
+        isMine: Boolean,
+        onClick: () -> Unit
+    ): View {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(dp(72), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(10)
+            }
+            setOnClickListener { onClick() }
+        }
+        val frame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(62), dp(62))
+        }
+        if (hasStatus) {
+            frame.addView(View(this).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(62), dp(62))
+                setBackgroundResource(R.drawable.bg_status_ring)
+            })
+        }
+        val avatar = TextView(this).apply {
+            text = letter
+            textSize = 22f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = android.view.Gravity.CENTER
+            setTextColor(android.graphics.Color.WHITE)
+            setBackgroundResource(R.drawable.bg_avatar_circle)
+            layoutParams = FrameLayout.LayoutParams(dp(54), dp(54), android.view.Gravity.CENTER)
+        }
+        UiKit.avatarGradient(avatar, seed)
+        frame.addView(avatar)
+        if (isMine) {
+            frame.addView(TextView(this).apply {
+                text = "+"
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = android.view.Gravity.CENTER
+                setTextColor(android.graphics.Color.WHITE)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(ContextCompat.getColor(this@MainActivity, R.color.brand_primary))
+                    setStroke(dp(2), android.graphics.Color.WHITE)
+                }
+                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), android.view.Gravity.BOTTOM or android.view.Gravity.END)
+                setOnClickListener { showPostStatusSheet() }
+            })
+        }
+        container.addView(frame)
+        container.addView(TextView(this).apply {
+            text = label
+            textSize = 11f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            gravity = android.view.Gravity.CENTER
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(dp(68), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+            }
+        })
+        return container
+    }
+
+    private fun openStatusViewer(ownerHash: String) {
+        startActivity(
+            Intent(this, StatusViewerActivity::class.java)
+                .putExtra(StatusViewerActivity.EXTRA_OWNER_HASH, ownerHash)
+        )
+        overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+    }
+
+    private fun showPostStatusSheet() {
+        if (!store.isPhoneRegistered()) {
+            Toast.makeText(this, "سجّل برقم الهاتف أولاً", Toast.LENGTH_SHORT).show()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("إضافة حالة ✨")
+            .setItems(arrayOf("✍️ حالة نصية", "🖼️ صورة", "🎬 فيديو قصير", "🎵 أغنية برابط")) { _, which ->
+                when (which) {
+                    0 -> showTextStatusDialog()
+                    1 -> try {
+                        statusPhotoPicker.launch(
+                            androidx.activity.result.PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly
+                            )
+                        )
+                    } catch (_: Throwable) {
+                        Toast.makeText(this, "تعذر فتح المعرض", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> try {
+                        statusVideoPicker.launch(
+                            androidx.activity.result.PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.VideoOnly
+                            )
+                        )
+                    } catch (_: Throwable) {
+                        Toast.makeText(this, "تعذر فتح المعرض", Toast.LENGTH_SHORT).show()
+                    }
+                    else -> showMusicStatusDialog()
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun showTextStatusDialog() {
+        val input = EditText(this).apply {
+            hint = "اكتب حالتك... ✍️"
+            minLines = 2
+            maxLines = 5
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("حالة نصية ✍️")
+            .setView(container)
+            .setPositiveButton("التالي") { _, _ ->
+                val text = input.text?.toString()?.trim().orEmpty()
+                if (text.isBlank()) {
+                    Toast.makeText(this, "اكتب حاجة الأول", Toast.LENGTH_SHORT).show()
+                } else {
+                    askStatusDuration(StatusContent(kind = "text", text = text))
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun showMusicStatusDialog() {
+        val linkInput = EditText(this).apply {
+            hint = "رابط الأغنية (يوتيوب/ساوند كلاود/mp3)"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        val captionInput = EditText(this).apply {
+            hint = "اكتب حاجة مع الأغنية (اختياري) 🎧"
+            setSingleLine(false)
+            maxLines = 2
+        }
+        val searchBtn = com.google.android.material.button.MaterialButton(this).apply {
+            text = "🔍 ابحث عن أغنية على يوتيوب"
+            setOnClickListener {
+                val q = captionInput.text?.toString()?.trim().orEmpty()
+                try {
+                    startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            android.net.Uri.parse(
+                                "https://www.youtube.com/results?search_query=" +
+                                    android.net.Uri.encode(q.ifBlank { "أغاني" })
+                            )
+                        )
+                    )
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(linkInput)
+            addView(captionInput)
+            addView(searchBtn)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("حالة موسيقية 🎵")
+            .setView(container)
+            .setPositiveButton("التالي") { _, _ ->
+                val url = linkInput.text?.toString()?.trim().orEmpty()
+                if (url.isBlank() || !url.startsWith("http")) {
+                    Toast.makeText(this, "حط رابط أغنية صحيح", Toast.LENGTH_SHORT).show()
+                } else {
+                    askStatusDuration(
+                        StatusContent(
+                            kind = "music",
+                            text = captionInput.text?.toString()?.trim().orEmpty(),
+                            musicUrl = url
+                        )
+                    )
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun askStatusDuration(content: StatusContent) {
+        val labels = arrayOf("12 ساعة ⏳", "24 ساعة ⏳", "48 ساعة ⏳")
+        val hours = intArrayOf(12, 24, 48)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("الحالة هتفضل قد إيه؟")
+            .setItems(labels) { _, which -> uploadStatus(content, hours[which]) }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun uploadStatus(content: StatusContent, hours: Int) {
+        val myHash = store.getMyPhoneHash()
+        Toast.makeText(this, "جاري نشر الحالة... ✨", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            try {
+                val identity = store.getOrCreateIdentityEcdhPair()
+                val secret = CryptoManager.generateGroupSecret()
+                val keySalt = "wesal:status:" + UUID.randomUUID().toString()
+                val payloadEnc = withContext(Dispatchers.Default) {
+                    CryptoManager.encryptString(content.toJson(), CryptoManager.deriveAesKey(secret, keySalt))
+                }
+
+                val friends = LinkedHashMap<String, String>()
+                for (room in store.getRooms()) {
+                    if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && !room.blockedMe) {
+                        friends[room.partnerPhoneHash] = room.partnerPubSpki
+                    }
+                }
+                for (m in store.getFriendSuggestions()) {
+                    if (m.user.identityPubSpki.isNotBlank()) {
+                        friends[m.user.phoneHash] = m.user.identityPubSpki
+                    }
+                }
+
+                val keys = ArrayList<StatusKeyInput>()
+                suspend fun wrapFor(viewerHash: String, pubSpki: String): StatusKeyInput? =
+                    withContext(Dispatchers.Default) {
+                        try {
+                            val dmRoom = CryptoManager.deriveDmRoomHash(myHash, viewerHash)
+                            val pairSecret = CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, pubSpki, dmRoom)
+                            StatusKeyInput(viewerHash, CryptoManager.encryptString(secret, CryptoManager.deriveAesKey(pairSecret, dmRoom)))
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                wrapFor(myHash, identity.publicSpkiB64)?.let { keys.add(it) }
+                for ((hash, pub) in friends) {
+                    if (hash == myHash) continue
+                    wrapFor(hash, pub)?.let { keys.add(it) }
+                }
+
+                val res = SupabaseApi.postStatus(myHash, store.getAuthTokenHash(), payloadEnc, keySalt, hours, keys)
+                withContext(Dispatchers.Main) {
+                    if (res is ApiResult.Success) {
+                        Toast.makeText(this@MainActivity, "تم نشر حالتك ✓ هتختفي بعد $hours ساعة", Toast.LENGTH_SHORT).show()
+                        refreshStatuses()
+                    } else {
+                        Toast.makeText(this@MainActivity, "تعذر نشر الحالة", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (e: Throwable) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, "تعذر نشر الحالة: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     private fun showCreateGroupSheet() {

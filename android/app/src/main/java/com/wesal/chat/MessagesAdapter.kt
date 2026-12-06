@@ -1,6 +1,7 @@
 package com.wesal.chat
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.SpannableString
@@ -48,8 +49,17 @@ class MessagesAdapter(
     private val onImageClick: (ChatMessage) -> Unit,
     private val onVoiceToggle: (ChatMessage) -> Unit,
     private val onReplyClick: (Long) -> Unit,
-    private val onRetryClick: (ChatMessage) -> Unit
+    private val onRetryClick: (ChatMessage) -> Unit,
+    private val onSwipeReply: (ChatMessage) -> Unit = {}
 ) : ListAdapter<ChatRow, RecyclerView.ViewHolder>(RowDiff) {
+
+    /** Message at an adapter position (for swipe gestures), or null for headers. */
+    fun messageAt(position: Int): ChatMessage? =
+        (getItem(position) as? ChatRow.Msg)?.message
+
+    fun requestSwipeReply(position: Int) {
+        messageAt(position)?.let { onSwipeReply(it) }
+    }
 
     /** accountId -> display name, used to label senders inside group chats. */
     var groupSenderNames: Map<String, String> = emptyMap()
@@ -293,6 +303,34 @@ class MessagesAdapter(
             }
             val key = m.clientMsgId.ifEmpty { "id_${m.id}" }
             ivPhoto.tag = key
+            if (m.mediaMime.equals("image/gif", ignoreCase = true)) {
+                ivPhoto.setImageDrawable(null)
+                scope.launch {
+                    val drawable = withContext(Dispatchers.Default) {
+                        try {
+                            val bytes = android.util.Base64.decode(m.mediaBase64, android.util.Base64.DEFAULT)
+                            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                                val src = android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+                                android.graphics.ImageDecoder.decodeDrawable(src)
+                            } else {
+                                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                if (bmp != null) android.graphics.drawable.BitmapDrawable(ctx.resources, bmp) else null
+                            }
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                    if (ivPhoto.tag == key && drawable != null) {
+                        ivPhoto.setImageDrawable(drawable)
+                        (drawable as? android.graphics.drawable.AnimatedImageDrawable)?.start()
+                    }
+                }
+                ivPhoto.setOnClickListener { onImageClick(m) }
+                ivPhoto.setOnLongClickListener {
+                    onLongPress(m)
+                    true
+                }
+            } else if (true) {
             val cached = bitmapCache.get(key)
             if (cached != null) {
                 ivPhoto.setImageBitmap(cached)
@@ -314,6 +352,7 @@ class MessagesAdapter(
             ivPhoto.setOnLongClickListener {
                 onLongPress(m)
                 true
+            }
             }
         } else {
             ivPhoto.visibility = View.GONE

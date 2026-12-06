@@ -640,6 +640,82 @@ object SupabaseApi {
         }
     }
 
+    // --- Statuses (stories): E2EE with a per-status key wrapped per friend ---
+
+    suspend fun postStatus(
+        myPhoneHash: String,
+        authTokenHash: String,
+        payloadEnc: String,
+        keySalt: String,
+        expiresHours: Int,
+        keys: List<StatusKeyInput>
+    ): ApiResult<Long> {
+        val arr = JSONArray()
+        for (k in keys) {
+            arr.put(JSONObject().apply {
+                put("viewer_hash", k.viewerHash)
+                put("wrapped_key_enc", k.wrappedKeyEnc)
+            })
+        }
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_payload_enc", payloadEnc)
+            put("p_key_salt", keySalt)
+            put("p_expires_hours", expiresHours)
+            put("p_keys", arr)
+        }
+        return when (val res = callRpc("wesal_post_status", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optLong("id", 0L))
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun listStatuses(myPhoneHash: String, authTokenHash: String): ApiResult<List<StatusPost>> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+        }
+        return when (val res = callRpc("wesal_list_statuses", body)) {
+            is ApiResult.Success -> {
+                val arr = res.data.optJSONArray("statuses") ?: JSONArray()
+                val out = ArrayList<StatusPost>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    out.add(
+                        StatusPost(
+                            id = o.optLong("id", 0L),
+                            ownerHash = o.optString("owner_hash", ""),
+                            ownerName = o.optString("owner_name", ""),
+                            ownerPhoneDisplay = o.optString("owner_phone_display", ""),
+                            ownerPubSpki = o.optString("owner_pub_spki", ""),
+                            payloadEnc = o.optString("payload_enc", ""),
+                            wrappedKeyEnc = o.optString("wrapped_key_enc", ""),
+                            keySalt = o.optString("key_salt", ""),
+                            mine = o.optBoolean("mine", false),
+                            createdAtMs = TimeFormatter.parseIsoMs(o.optString("created_at", "")),
+                            expiresAtMs = TimeFormatter.parseIsoMs(o.optString("expires_at", ""))
+                        )
+                    )
+                }
+                ApiResult.Success(out)
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun deleteStatus(myPhoneHash: String, authTokenHash: String, statusId: Long): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_status_id", statusId)
+        }
+        return when (val res = callRpc("wesal_delete_status", body)) {
+            is ApiResult.Success -> ApiResult.Success(true)
+            is ApiResult.Error -> res
+        }
+    }
+
     private fun parsePhoneUser(u: JSONObject, fallbackRoomHash: String): PhoneUser = PhoneUser(
         phoneHash = u.getString("phone_hash"),
         phoneDisplay = u.optString("phone_display", ""),

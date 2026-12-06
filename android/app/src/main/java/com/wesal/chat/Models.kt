@@ -390,3 +390,59 @@ sealed class ApiResult<out T> {
     data class Success<T>(val data: T) : ApiResult<T>()
     data class Error(val code: String, val message: String) : ApiResult<Nothing>()
 }
+
+/** One encrypted status (story) post as returned by wesal_list_statuses. */
+data class StatusPost(
+    val id: Long,
+    val ownerHash: String,
+    val ownerName: String,
+    val ownerPhoneDisplay: String,
+    val ownerPubSpki: String,
+    val payloadEnc: String,
+    val wrappedKeyEnc: String,
+    val keySalt: String,
+    val mine: Boolean,
+    val createdAtMs: Long,
+    val expiresAtMs: Long
+)
+
+/** Decrypted status content. kind: "text" | "photo" | "video" | "music". */
+data class StatusContent(
+    val kind: String,
+    val text: String = "",
+    val mediaBase64: String = "",
+    val mediaMime: String = "",
+    val musicUrl: String = ""
+) {
+    fun toJson(): String = JSONObject().apply {
+        put("kind", kind)
+        if (text.isNotEmpty()) put("t", text)
+        if (mediaBase64.isNotEmpty()) put("m", mediaBase64)
+        if (mediaMime.isNotEmpty()) put("mm", mediaMime)
+        if (musicUrl.isNotEmpty()) put("music", musicUrl)
+    }.toString()
+
+    companion object {
+        fun fromJson(o: JSONObject): StatusContent = StatusContent(
+            kind = o.optString("kind", "text"),
+            text = o.optString("t", ""),
+            mediaBase64 = o.optString("m", ""),
+            mediaMime = o.optString("mm", ""),
+            musicUrl = o.optString("music", "")
+        )
+    }
+}
+
+/** A decrypted status ready to display. */
+data class StatusBundle(val post: StatusPost, val content: StatusContent)
+
+/** All active statuses of one owner, for the home ring row + viewer. */
+data class OwnerStatuses(
+    val ownerHash: String,
+    val ownerName: String,
+    val mine: Boolean,
+    val items: List<StatusBundle>
+)
+
+/** Per-viewer wrapped status key sent when posting. */
+data class StatusKeyInput(val viewerHash: String, val wrappedKeyEnc: String)

@@ -55,6 +55,69 @@ object MediaHelper {
         }
     }
 
+    const val MAX_GIF_BYTES: Int = 360_000
+    const val MAX_STATUS_VIDEO_BYTES: Int = 2_500_000
+
+    /** Reads raw bytes of a picked URI (blocking — call on IO). Returns bytes + MIME, or null if too large. */
+    fun readUriBytes(context: Context, uri: Uri, maxBytes: Int): Pair<ByteArray, String?>? {
+        return try {
+            val mime = context.contentResolver.getType(uri)
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(32 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > maxBytes) return null
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray() to mime
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Downloads a GIF from a direct HTTPS link (blocking — call on IO). */
+    fun downloadGif(context: Context, rawUrl: String): String? {
+        if (!isHttpsSoundUrl(rawUrl)) return null
+        val url = rawUrl.trim()
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 10_000
+                readTimeout = 20_000
+                setRequestProperty("User-Agent", "Wesal-Android")
+            }
+            if (conn.responseCode !in 200..299) return null
+            if (conn.contentLength > MAX_GIF_BYTES) return null
+            val ct = conn.contentType?.lowercase().orEmpty()
+            if (!ct.startsWith("image/gif") && !url.lowercase().substringBefore('?').endsWith(".gif")) return null
+            val bytes = conn.inputStream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > MAX_GIF_BYTES) return null
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+            if (bytes.isEmpty()) return null
+            android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     /**
      * Downloads a short sound clip from a direct HTTPS link (blocking — call on IO).
      * Returns null on any failure (bad link, too large, not audio).

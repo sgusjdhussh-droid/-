@@ -269,6 +269,53 @@ def test_privacy_controls() -> None:
     print("SUPABASE_PRIVACY_CONTROLS_OK")
 
 
+def test_statuses_flow() -> None:
+    """v1.7.0: E2EE statuses — post with per-friend wrapped keys, list, delete."""
+    import secrets as _secrets
+
+    def phone_hash(e164: str) -> str:
+        return hashlib.sha256(f"wesal:v3:phone:{e164}".encode("utf-8")).hexdigest()
+
+    def token_hash() -> str:
+        return hashlib.sha256(f"wesal:v3:auth:{_secrets.token_hex(32)}".encode("utf-8")).hexdigest()
+
+    users = []
+    for i, prefix in enumerate(("2051", "2052")):
+        digits = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+        phone = f"+{prefix}{digits}"
+        h = phone_hash(phone)
+        tok = token_hash()
+        acc = f"ci_status_{i}_" + uuid.uuid4().hex[:8]
+        r = rpc("wesal_register_phone", {"p_phone_hash": h, "p_phone_display": phone, "p_display_name": f"CI Status {i}", "p_account_id": acc, "p_auth_token_hash": tok, "p_identity_pub_spki": chr(90 + i) * 120, "p_pin_verifier_hash": None, "p_priv_backup_enc": None})
+        assert r.get("ok") is True, r
+        users.append((h, tok, acc))
+
+    (ha, ta, _acca), (hb, tb, _accb) = users
+    posted = rpc("wesal_post_status", {
+        "p_phone_hash": ha, "p_auth_token_hash": ta,
+        "p_payload_enc": "enc_status_payload", "p_key_salt": "wesal:status:ci",
+        "p_expires_hours": 24,
+        "p_keys": [
+            {"viewer_hash": ha, "wrapped_key_enc": "selfwrapped"},
+            {"viewer_hash": hb, "wrapped_key_enc": "wrapped_b"},
+        ],
+    })
+    assert posted.get("ok") is True and posted.get("id"), posted
+    sid = posted["id"]
+
+    listed_b = rpc("wesal_list_statuses", {"p_phone_hash": hb, "p_auth_token_hash": tb})
+    assert listed_b.get("ok") is True and len(listed_b["statuses"]) == 1, listed_b
+    st = listed_b["statuses"][0]
+    assert st["wrapped_key_enc"] == "wrapped_b" and st["mine"] is False and st["payload_enc"] == "enc_status_payload", st
+
+    deleted = rpc("wesal_delete_status", {"p_phone_hash": ha, "p_auth_token_hash": ta, "p_status_id": sid})
+    assert deleted.get("ok") is True, deleted
+
+    listed_b2 = rpc("wesal_list_statuses", {"p_phone_hash": hb, "p_auth_token_hash": tb})
+    assert listed_b2.get("ok") is True and len(listed_b2["statuses"]) == 0, listed_b2
+    print("SUPABASE_STATUSES_FLOW_OK")
+
+
 def test_rls_blocked() -> None:
     for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks", "wesal_groups", "wesal_group_keys"):
         req = urllib.request.Request(
@@ -289,6 +336,7 @@ def main() -> None:
     test_phone_friends_flow()
     test_group_chat_flow()
     test_privacy_controls()
+    test_statuses_flow()
     test_rls_blocked()
 
 

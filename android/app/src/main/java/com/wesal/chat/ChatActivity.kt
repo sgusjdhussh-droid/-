@@ -99,7 +99,11 @@ class ChatActivity : AppCompatActivity() {
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            if (photoPickerMode == "sticker") handleStickerImage(uri) else handleSelectedImage(uri)
+            when (photoPickerMode) {
+                "sticker" -> handleStickerImage(uri)
+                "gif" -> handleGifImage(uri)
+                else -> handleSelectedImage(uri)
+            }
             photoPickerMode = "image"
         }
     }
@@ -108,7 +112,11 @@ class ChatActivity : AppCompatActivity() {
         ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            if (photoPickerMode == "sticker") handleStickerImage(uri) else handleSelectedImage(uri)
+            when (photoPickerMode) {
+                "sticker" -> handleStickerImage(uri)
+                "gif" -> handleGifImage(uri)
+                else -> handleSelectedImage(uri)
+            }
             photoPickerMode = "image"
         }
     }
@@ -395,8 +403,10 @@ class ChatActivity : AppCompatActivity() {
             onImageClick = { msg -> openImageViewer(msg) },
             onVoiceToggle = { msg -> toggleVoicePlayback(msg) },
             onReplyClick = { targetId -> jumpToMessage(targetId) },
-            onRetryClick = { msg -> retryFailedMessage(msg) }
+            onRetryClick = { msg -> retryFailedMessage(msg) },
+            onSwipeReply = { msg -> startReply(msg) }
         )
+        attachSwipeToReply()
         b.rvMessages.layoutManager = layoutManager
         b.rvMessages.adapter = adapter
         b.rvMessages.itemAnimator = null
@@ -573,6 +583,14 @@ class ChatActivity : AppCompatActivity() {
             dialog.dismiss()
             showSoundUrlDialog()
         }
+        sb.btnGifPick.setOnClickListener {
+            dialog.dismiss()
+            launchPhotoPicker("gif")
+        }
+        sb.btnGifUrl.setOnClickListener {
+            dialog.dismiss()
+            showGifUrlDialog()
+        }
 
         val phrases = listOf(
             "يا معلم 😎", "حبيبي ❤️", "صباح الفل 🌸", "أحلى مسا 🌙", "منور ✨", "يا برنس 👑",
@@ -605,6 +623,85 @@ class ChatActivity : AppCompatActivity() {
             sb.egyptGrid.addView(chip)
         }
         dialog.show()
+    }
+
+    private fun handleGifImage(uri: Uri) {
+        Toast.makeText(this, "جاري تجهيز الـ GIF... 🎬", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val picked = withContext(Dispatchers.IO) { MediaHelper.readUriBytes(this@ChatActivity, uri, MediaHelper.MAX_GIF_BYTES) }
+            val mime = picked?.second.orEmpty()
+            if (picked == null || !mime.equals("image/gif", ignoreCase = true)) {
+                Toast.makeText(this@ChatActivity, "اختار ملف GIF صغير (لحد ~350KB) 🎬", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            clearReply()
+            dispatchOptimisticMessage(
+                ChatMessage(
+                    id = 0L, rev = 0L,
+                    clientMsgId = UUID.randomUUID().toString(),
+                    senderDeviceId = deviceId,
+                    msgType = "sticker",
+                    mediaBase64 = android.util.Base64.encodeToString(picked.first, android.util.Base64.NO_WRAP),
+                    mediaMime = "image/gif",
+                    createdAtMs = System.currentTimeMillis(),
+                    sendState = SendState.SENDING
+                )
+            )
+        }
+    }
+
+    /** Asks for a direct HTTPS GIF link, downloads it and sends it as an animated sticker. */
+    private fun showGifUrlDialog() {
+        val input = EditText(this).apply {
+            hint = "https://example.com/funny.gif"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+            addView(TextView(this@ChatActivity).apply {
+                text = "رابط GIF مباشر HTTPS وصغير (~350KB) — هيتبعت كاستيكر متحرك مشفّر 🎬"
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🎬 GIF من الإنترنت")
+            .setView(container)
+            .setPositiveButton("إرسال 🎬") { _, _ ->
+                val url = input.text?.toString()?.trim().orEmpty()
+                if (!MediaHelper.isHttpsSoundUrl(url)) {
+                    Toast.makeText(this, "الرابط لازم يبدأ بـ https ويكون رابط GIF مباشر", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                Toast.makeText(this, "جاري تحميل الـ GIF... ⬇️", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    val b64 = withContext(Dispatchers.IO) { MediaHelper.downloadGif(this@ChatActivity, url) }
+                    if (b64 == null) {
+                        Toast.makeText(this@ChatActivity, "تعذر تحميل الـ GIF — اتأكد إنه رابط مباشر صغير", Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                    clearReply()
+                    dispatchOptimisticMessage(
+                        ChatMessage(
+                            id = 0L, rev = 0L,
+                            clientMsgId = UUID.randomUUID().toString(),
+                            senderDeviceId = deviceId,
+                            msgType = "sticker",
+                            mediaBase64 = b64,
+                            mediaMime = "image/gif",
+                            createdAtMs = System.currentTimeMillis(),
+                            sendState = SendState.SENDING
+                        )
+                    )
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     /** Asks for a direct HTTPS audio link, downloads the clip and sends it as a voice message. */
@@ -1097,6 +1194,66 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /** Swipe any message sideways to reply to it, with a reply badge revealed underneath. */
+    private fun attachSwipeToReply() {
+        val density = resources.displayMetrics.density
+        val callback = object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
+            0,
+            androidx.recyclerview.widget.ItemTouchHelper.LEFT or androidx.recyclerview.widget.ItemTouchHelper.RIGHT
+        ) {
+            override fun onMove(
+                recyclerView: androidx.recyclerview.widget.RecyclerView,
+                viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+                target: androidx.recyclerview.widget.RecyclerView.ViewHolder
+            ): Boolean = false
+
+            override fun getSwipeThreshold(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder): Float = 0.32f
+
+            override fun onSwiped(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder, direction: Int) {
+                val pos = viewHolder.bindingAdapterPosition
+                if (pos >= 0) {
+                    adapter.requestSwipeReply(pos)
+                    adapter.notifyItemChanged(pos)
+                }
+            }
+
+            override fun onChildDraw(
+                c: android.graphics.Canvas,
+                recyclerView: androidx.recyclerview.widget.RecyclerView,
+                viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+                dX: Float,
+                dY: Float,
+                actionState: Int,
+                isCurrentlyActive: Boolean
+            ) {
+                if (adapter.messageAt(viewHolder.bindingAdapterPosition) != null && dX != 0f) {
+                    val itemView = viewHolder.itemView
+                    val icon = ContextCompat.getDrawable(this@ChatActivity, R.drawable.ic_reply)
+                    if (icon != null) {
+                        val size = (26 * density).toInt()
+                        val cy = (itemView.top + itemView.bottom) / 2
+                        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color = ContextCompat.getColor(this@ChatActivity, R.color.brand_primary_soft)
+                            style = android.graphics.Paint.Style.FILL
+                        }
+                        val revealed = kotlin.math.abs(dX) / (itemView.width * 0.32f)
+                        paint.alpha = (revealed.coerceIn(0f, 1f) * 255).toInt()
+                        val cx = if (dX > 0) itemView.left + 34 * density else itemView.right - 34 * density
+                        c.drawCircle(cx, cy.toFloat(), 19 * density, paint)
+                        icon.setBounds(
+                            (cx - size / 2).toInt(), cy - size / 2,
+                            (cx + size / 2).toInt(), cy + size / 2
+                        )
+                        icon.alpha = paint.alpha
+                        icon.draw(c)
+                    }
+                }
+                super.onChildDraw(c, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive)
+            }
+        }
+        androidx.recyclerview.widget.ItemTouchHelper(callback).attachToRecyclerView(b.rvMessages)
+    }
+
     private fun renderMessages(scrollToEnd: Boolean) {
         val nowMs = System.currentTimeMillis()
         val alive = messages.filter {
@@ -1200,12 +1357,7 @@ class ChatActivity : AppCompatActivity() {
 
         sb.actReply.setOnClickListener {
             dlg.dismiss()
-            val senderName = if (msg.senderDeviceId == deviceId) "أنت" else room.effectiveTitle()
-            activeReply = ReplyRef(msg.id, senderName, msg.summaryPreview().take(120))
-            b.replyBar.visibility = View.VISIBLE
-            b.tvReplySender.text = "رد على $senderName"
-            b.tvReplyPreview.text = activeReply?.preview
-            b.etMessage.requestFocus()
+            startReply(msg)
         }
 
         sb.actCopy.visibility = if (msg.text.isNotBlank()) View.VISIBLE else View.GONE
@@ -1237,6 +1389,22 @@ class ChatActivity : AppCompatActivity() {
             confirmDeleteMessage(msg)
         }
         dlg.show()
+    }
+
+    /** Starts replying to [msg] (used by the actions sheet and by swipe-to-reply). */
+    private fun startReply(msg: ChatMessage) {
+        if (msg.isDeleted) return
+        val senderName = if (msg.senderDeviceId == deviceId) "أنت" else room.effectiveTitle()
+        activeReply = ReplyRef(msg.id, senderName, msg.summaryPreview().take(120))
+        b.replyBar.visibility = View.VISIBLE
+        b.tvReplySender.text = "رد على $senderName"
+        b.tvReplyPreview.text = activeReply?.preview
+        b.etMessage.requestFocus()
+        try {
+            val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.showSoftInput(b.etMessage, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun clearReply() {

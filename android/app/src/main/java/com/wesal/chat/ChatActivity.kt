@@ -1535,6 +1535,25 @@ class ChatActivity : AppCompatActivity() {
     /** Swipe any message sideways to reply to it, with a reply badge revealed underneath. */
     private fun attachSwipeToReply() {
         val density = resources.displayMetrics.density
+        val triggerPx = 62 * density
+        var armedReply: ChatMessage? = null
+        var settlingView: View? = null
+
+        fun settleBack(view: View, message: ChatMessage?) {
+            settlingView = view
+            view.animate().cancel()
+            view.animate()
+                .translationX(0f)
+                .setDuration(280L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .withEndAction {
+                    view.translationX = 0f
+                    if (settlingView == view) settlingView = null
+                }
+                .start()
+            if (message != null) startReply(message)
+        }
+
         // One side only (towards the leading edge), short travel — reply must feel instant.
         val callback = object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
             0,
@@ -1546,29 +1565,42 @@ class ChatActivity : AppCompatActivity() {
                 target: androidx.recyclerview.widget.RecyclerView.ViewHolder
             ): Boolean = false
 
-            override fun getSwipeThreshold(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder): Float = 0.12f
+            // Never classify this as a dismiss-swipe. Returning an unreachable
+            // threshold lets ItemTouchHelper run its own recover animation:
+            // when the finger lifts, the row glides back to exactly where it
+            // started instead of being teleported there.
+            override fun getSwipeThreshold(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder): Float = 2f
 
-            // A quick flick is enough — no need to drag far
-            override fun getSwipeVelocityThreshold(defaultValue: Float): Float = defaultValue * 0.55f
+            override fun getSwipeVelocityThreshold(defaultValue: Float): Float = Float.MAX_VALUE
 
-            // The bubble must always settle back home; never leave it hanging offset
+            override fun getSwipeEscapeVelocity(defaultValue: Float): Float = Float.MAX_VALUE
+
             override fun clearView(
                 recyclerView: androidx.recyclerview.widget.RecyclerView,
                 viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder
             ) {
-                viewHolder.itemView.translationX = 0f
+                // A fallback settle animation owns this view right now; the
+                // default clear would zero its position and kill the motion.
+                if (viewHolder.itemView == settlingView) return
+
+                val message = armedReply
+                armedReply = null
                 viewHolder.itemView.alpha = 1f
+                // ItemTouchHelper calls this after its recover animation has
+                // already brought the row home, so this final reset is invisible.
                 super.clearView(recyclerView, viewHolder)
+                if (message != null) {
+                    recyclerView.post { startReply(message) }
+                }
             }
 
             override fun onSwiped(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder, direction: Int) {
-                val pos = viewHolder.bindingAdapterPosition
-                viewHolder.itemView.translationX = 0f
-                if (pos >= 0) {
-                    adapter.requestSwipeReply(pos)
-                    // rebind on the next frame so the row snaps back instantly
-                    b.rvMessages.post { adapter.notifyItemChanged(pos) }
-                }
+                // Defensive fallback only: the thresholds above should make
+                // dismissal unreachable. If a device still reports a swipe,
+                // animate home instead of snapping.
+                val message = adapter.messageAt(viewHolder.bindingAdapterPosition) ?: armedReply
+                armedReply = null
+                settleBack(viewHolder.itemView, message)
             }
 
             override fun onChildDraw(
@@ -1580,23 +1612,40 @@ class ChatActivity : AppCompatActivity() {
                 actionState: Int,
                 isCurrentlyActive: Boolean
             ) {
-                // Cap the visual travel at ~76dp so bubbles never fly across the screen
+                // The first 76dp follows the finger 1:1. Beyond that the row
+                // resists gently, so releasing it starts moving home at once
+                // rather than waiting for the hidden overshoot to unwind.
                 val capPx = 76 * density
-                val cappedX = dX.coerceIn(0f, capPx)
-                if (adapter.messageAt(viewHolder.bindingAdapterPosition) != null && dX != 0f) {
+                val rawX = dX.coerceAtLeast(0f)
+                val visualX = if (rawX <= capPx) rawX else capPx + (rawX - capPx) * 0.18f
+                val message = adapter.messageAt(viewHolder.bindingAdapterPosition)
+
+                if (isCurrentlyActive && message != null) {
+                    when {
+                        visualX >= triggerPx && armedReply != message -> {
+                            armedReply = message
+                            viewHolder.itemView.performHapticFeedback(
+                                android.view.HapticFeedbackConstants.LONG_PRESS
+                            )
+                        }
+                        visualX < triggerPx * 0.65f -> armedReply = null
+                    }
+                }
+
+                if (message != null && visualX != 0f) {
                     val itemView = viewHolder.itemView
                     val icon = ContextCompat.getDrawable(this@ChatActivity, R.drawable.ic_reply)
                     if (icon != null) {
-                        val size = (26 * density).toInt()
+                        val progress = (visualX / triggerPx).coerceIn(0f, 1f)
+                        val size = ((22 + 5 * progress) * density).toInt()
                         val cy = (itemView.top + itemView.bottom) / 2
                         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                             color = ContextCompat.getColor(this@ChatActivity, R.color.brand_primary_soft)
                             style = android.graphics.Paint.Style.FILL
+                            alpha = (90 + progress * 165).toInt()
                         }
-                        val revealed = cappedX / capPx
-                        paint.alpha = (revealed.coerceIn(0f, 1f) * 255).toInt()
-                        val cx = if (dX > 0) itemView.left + 34 * density else itemView.right - 34 * density
-                        c.drawCircle(cx, cy.toFloat(), 19 * density, paint)
+                        val cx = itemView.left + 34 * density
+                        c.drawCircle(cx, cy.toFloat(), (17 + 4 * progress) * density, paint)
                         icon.setBounds(
                             (cx - size / 2).toInt(), cy - size / 2,
                             (cx + size / 2).toInt(), cy + size / 2
@@ -1605,7 +1654,7 @@ class ChatActivity : AppCompatActivity() {
                         icon.draw(c)
                     }
                 }
-                super.onChildDraw(c, recyclerView, viewHolder, cappedX, dY, actionState, isCurrentlyActive)
+                super.onChildDraw(c, recyclerView, viewHolder, visualX, dY, actionState, isCurrentlyActive)
             }
         }
         androidx.recyclerview.widget.ItemTouchHelper(callback).attachToRecyclerView(b.rvMessages)

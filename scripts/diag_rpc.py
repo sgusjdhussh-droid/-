@@ -89,3 +89,5 @@ results.append(f"ai_chat_edge: HTTP {st} :: {txt[:180]}")
 print("\n".join(results))
 with open("/tmp/diag_summary.md", "w") as f:
     f.write("### RPC diagnostic (HTTP status per call)\n```text\n" + "\n".join(results) + "\n```\n")
+
+# rerun after allow_file_message_type migration

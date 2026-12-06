@@ -62,10 +62,10 @@ object AiHelper {
                     else -> askPollinations(userPrompt)
                 }
                 val clean = text.trim()
-                if (clean.isBlank()) ApiResult.Error("وصل رد فاضي من خدمة الذكاء — جرب تاني")
+                if (clean.isBlank()) ApiResult.Error("ai_empty", "وصل رد فاضي من خدمة الذكاء — جرب تاني")
                 else ApiResult.Success(clean)
             } catch (e: Throwable) {
-                ApiResult.Error(mapAiError(e, provider))
+                ApiResult.Error("ai_error", mapAiError(e, provider))
             }
         }
 

@@ -369,7 +369,8 @@ object SupabaseApi {
                                 TimeFormatter.parseIsoToMillis(it.optString("created_at"))
                             } ?: 0L,
                             partnerNameEnc = partner?.optString("display_name_enc", "")?.ifEmpty { null },
-                            partnerOnline = partner?.optBoolean("is_online", false) ?: false
+                            partnerOnline = partner?.optBoolean("is_online", false) ?: false,
+                            partnerLastReadId = partner?.optLong("last_read_msg_id", 0L) ?: 0L
                         )
                     )
                 }

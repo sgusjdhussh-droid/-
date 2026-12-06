@@ -51,7 +51,22 @@ class RoomsAdapter(
                 room.partnerName.isNotBlank() -> "تم الربط — ابدأ المحادثة 👋"
                 else -> "في انتظار انضمام الطرف الآخر • ${room.displayCode}"
             }
-            b.tvPreview.text = preview
+            if (room.lastMsgMine && !room.isGroup && preview.isNotBlank()) {
+                val ticks = "✓✓ "
+                val span = android.text.SpannableString(ticks + preview)
+                val tickColor = if (room.lastMsgRead) {
+                    android.graphics.Color.rgb(0x35, 0xB6, 0xE8)
+                } else {
+                    ContextCompat.getColor(b.root.context, R.color.text_secondary)
+                }
+                span.setSpan(
+                    android.text.style.ForegroundColorSpan(tickColor),
+                    0, ticks.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                b.tvPreview.text = span
+            } else {
+                b.tvPreview.text = preview
+            }
 
             val timeMs = if (room.lastMessageAt > 0L) room.lastMessageAt else room.createdAt
             b.tvTime.text = TimeFormatter.formatRoomListTime(timeMs)

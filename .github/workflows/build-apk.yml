@@ -92,9 +92,9 @@ jobs:
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_PATH"
           "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | head -n 15
-          cp "$APK_PATH" ../Wesal-v1.43.0.apk
+          cp "$APK_PATH" ../Wesal-v1.44.0.apk
           cd ..
-          sha256sum Wesal-v1.43.0.apk | tee Wesal-v1.43.0.apk.sha256
+          sha256sum Wesal-v1.44.0.apk | tee Wesal-v1.44.0.apk.sha256
 
       - name: Live Supabase REST RPC smoke test
         run: |
@@ -103,36 +103,35 @@ jobs:
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Wesal-v1.43.0-apk
+          name: Wesal-v1.44.0-apk
           path: |
-            Wesal-v1.43.0.apk
-            Wesal-v1.43.0.apk.sha256
+            Wesal-v1.44.0.apk
+            Wesal-v1.44.0.apk.sha256
           retention-days: 90
 
       - name: Publish public GitHub Release for direct Android download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="wesal-v1.43.0"
-          SIZE=$(du -h Wesal-v1.43.0.apk | cut -f1)
-          SHA=$(cut -d' ' -f1 Wesal-v1.43.0.apk.sha256)
+          TAG="wesal-v1.44.0"
+          SIZE=$(du -h Wesal-v1.44.0.apk | cut -f1)
+          SHA=$(cut -d' ' -f1 Wesal-v1.44.0.apk.sha256)
           cat > release-notes.md <<EOF
-          تطبيق **وصال (Wesal) v1.43.0** — حسابك برقم هاتفك الشخصي! 📱🔒
+          تطبيق **وصال (Wesal) v1.44.0** — حسابك برقم هاتفك الشخصي! 📱🔒
 
-          **الجديد في v1.43.0 (سلامة البيانات المحلية):**
-          - 🛟 لو كاش محادثة اتلف أو ضاع لأي سبب، التطبيق بيكتشف ده وبيعيد جلب تاريخ المحادثة من السيرفر تلقائيًا — بدل ما التاريخ القديم يختفي للأبد ويجيلك الجديد بس.
-          - ✅ متحقق: كاش الرسائل بيتكتب ذرّيًا، وقائمة المحادثات بتتسترجع من السيرفر لوحدها لو حصل أي تلف محلي.
+          **الجديد في v1.44.0 (واجهة):**
+          - 💙 قائمة المحادثات بقت تعرض علامات القراءة على آخر رسالة منك: ✓✓ رمادي = وصلت، ✓✓ زرقا = اتقرت — زي واتساب بالظبط (بتتحدث من السيرفر في الخلفية).
           - الحجم: ${SIZE} | SHA-256: \`${SHA}\`
 
-          **ملاحظة التحديث:** ثبّت \`Wesal-v1.43.0.apk\` فوق النسخة الحالية على الجهازين، وسجّل كل واحد برقم هاتفه الشخصي، وابدأوا المراسلة فوراً.
+          **ملاحظة التحديث:** ثبّت \`Wesal-v1.44.0.apk\` فوق النسخة الحالية على الجهازين، وسجّل كل واحد برقم هاتفه الشخصي، وابدأوا المراسلة فوراً.
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Wesal-v1.43.0.apk Wesal-v1.43.0.apk.sha256 --clobber
-            gh release edit "$TAG" --title "وصال (Wesal) v1.43.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
+            gh release upload "$TAG" Wesal-v1.44.0.apk Wesal-v1.44.0.apk.sha256 --clobber
+            gh release edit "$TAG" --title "وصال (Wesal) v1.44.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
           else
-            gh release create "$TAG" Wesal-v1.43.0.apk Wesal-v1.43.0.apk.sha256 \
+            gh release create "$TAG" Wesal-v1.44.0.apk Wesal-v1.44.0.apk.sha256 \
               --target "${{ github.sha }}" \
-              --title "وصال (Wesal) v1.43.0 — حساب برقم الهاتف APK" \
+              --title "وصال (Wesal) v1.44.0 — حساب برقم الهاتف APK" \
               --notes-file release-notes.md \
               --latest
           fi

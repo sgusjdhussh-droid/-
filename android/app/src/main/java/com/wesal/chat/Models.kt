@@ -26,6 +26,8 @@ data class SavedRoom(
     val lastNotifiedId: Long = 0L,
     val unreadCount: Int = 0,
     val partnerOnline: Boolean = false,
+    val lastMsgMine: Boolean = false,
+    val lastMsgRead: Boolean = false,
     val disappearingHours: Int = 0,
     val pinnedMsgId: Long = 0L,
     val pinnedPreview: String = "",
@@ -73,6 +75,8 @@ data class SavedRoom(
         put("lastNotifiedId", lastNotifiedId)
         put("unreadCount", unreadCount)
         put("partnerOnline", partnerOnline)
+        put("lastMsgMine", lastMsgMine)
+        put("lastMsgRead", lastMsgRead)
         put("disappearingHours", disappearingHours)
         put("pinnedMsgId", pinnedMsgId)
         put("partnerAvatarVer", partnerAvatarVer)
@@ -105,6 +109,8 @@ data class SavedRoom(
             lastNotifiedId = o.optLong("lastNotifiedId", 0L),
             unreadCount = o.optInt("unreadCount", 0),
             partnerOnline = o.optBoolean("partnerOnline", false),
+            lastMsgMine = o.optBoolean("lastMsgMine", false),
+            lastMsgRead = o.optBoolean("lastMsgRead", false),
             disappearingHours = o.optInt("disappearingHours", 0),
             pinnedMsgId = o.optLong("pinnedMsgId", 0L),
             partnerAvatarVer = o.optLong("partnerAvatarVer", 0L),
@@ -320,7 +326,8 @@ data class UnreadRoomResult(
     val latestDeleted: Boolean,
     val latestCreatedAtMs: Long,
     val partnerNameEnc: String?,
-    val partnerOnline: Boolean
+    val partnerOnline: Boolean,
+    val partnerLastReadId: Long = 0L
 )
 
 data class NearbyHost(

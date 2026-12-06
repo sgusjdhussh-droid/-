@@ -3358,7 +3358,11 @@ class ChatActivity : AppCompatActivity() {
         val last = messages.lastOrNull() ?: return
         val maxId = messages.maxOfOrNull { it.id } ?: 0L
         val preview = last.summaryPreview().take(120)
+        val mineLast = last.senderDeviceId == deviceId
+        val readLast = mineLast && last.id > 0L && last.id <= (partnerStatus?.lastReadMsgId ?: 0L)
         room = room.copy(
+            lastMsgMine = mineLast,
+            lastMsgRead = readLast,
             lastPreview = preview,
             lastMessageAt = last.createdAtMs,
             lastMessageId = maxOf(room.lastMessageId, maxId),
@@ -3370,6 +3374,8 @@ class ChatActivity : AppCompatActivity() {
             r.copy(
                 partnerName = room.partnerName.ifBlank { r.partnerName },
                 partnerOnline = partnerStatus?.isOnline ?: r.partnerOnline,
+                lastMsgMine = mineLast,
+                lastMsgRead = readLast,
                 lastPreview = preview,
                 lastMessageAt = last.createdAtMs,
                 lastMessageId = maxOf(r.lastMessageId, maxId),

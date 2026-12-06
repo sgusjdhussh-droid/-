@@ -429,6 +429,12 @@ object NotificationHelper {
                     partnerOnline = info.partnerOnline,
                     unreadCount = if (WesalApp.activeRoomHash == r.roomHash) 0 else info.unreadCount,
                     lastPreview = preview,
+                    lastMsgMine = if (info.latestMsgId > 0L) info.latestSenderId == deviceId else r.lastMsgMine,
+                    lastMsgRead = if (info.latestMsgId > 0L && info.latestSenderId == deviceId) {
+                        info.latestMsgId in 1..info.partnerLastReadId
+                    } else {
+                        r.lastMsgRead
+                    },
                     lastMessageId = maxOf(r.lastMessageId, info.latestMsgId),
                     lastMessageAt = maxOf(r.lastMessageAt, info.latestCreatedAtMs),
                     lastNotifiedId = if (shouldAlert) maxOf(r.lastNotifiedId, info.latestMsgId) else r.lastNotifiedId

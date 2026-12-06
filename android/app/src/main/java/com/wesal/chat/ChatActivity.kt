@@ -173,7 +173,9 @@ class ChatActivity : AppCompatActivity() {
         if (room.isGroup) loadGroupMembers()
 
         // Load draft & cached messages instantly for zero-flicker open
-        val draft = store.getDraft(room.roomHash)
+        // A status reply (from the status viewer) wins over the saved draft.
+        val incomingDraft = intent.getStringExtra(EXTRA_DRAFT_TEXT)?.takeIf { it.isNotBlank() }
+        val draft = incomingDraft ?: store.getDraft(room.roomHash)
         if (draft.isNotEmpty()) {
             b.etMessage.setText(draft)
             b.etMessage.setSelection(draft.length)
@@ -263,7 +265,6 @@ class ChatActivity : AppCompatActivity() {
                 else -> "⏳ رسائل ذاتية الاختفاء: إيقاف"
             }
             menu.menu.add(0, 6, 5, disappearText)
-            menu.menu.add(0, 7, 6, "📊 استطلاع رأي")
             menu.menu.add(0, 8, 7, "🤖 لخّص ما فاتني (AI)")
             if (isPhoneDm) {
                 val blockText = if (room.iBlocked) "🔓 إلغاء الحظر" else "🔒 حظر الاتصال"
@@ -277,7 +278,6 @@ class ChatActivity : AppCompatActivity() {
                     4 -> confirmLeaveRoom()
                     5 -> toggleBlockPhoneUser()
                     6 -> showDisappearingDialog()
-                    7 -> showPollDialog()
                     8 -> confirmCatchMeUp()
                 }
                 true
@@ -574,29 +574,6 @@ class ChatActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetStickersBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
-        val emojis = listOf(
-            "😂", "❤️", "😍", "🥰", "😎", "🤣", "😭", "🙏", "👍", "👏", "🔥", "🎉",
-            "🥳", "😴", "🤔", "😡", "🥺", "😜", "🤩", "😇", "🫶", "💪", "👀", "🌹",
-            "🎂", "🍕", "☕", "⚽", "🚗", "✈️", "🌙", "⭐", "💯", "✅", "❌", "⏰",
-            "💸", "📱", "🎁", "🏆", "🐱", "🐶", "🦁", "🍉", "🍓", "🥭", "😺", "🙈"
-        )
-        val size = (54 * resources.displayMetrics.density).toInt()
-        for (emoji in emojis) {
-            val tv = TextView(this).apply {
-                text = emoji
-                textSize = 30f
-                gravity = android.view.Gravity.CENTER
-                layoutParams = android.widget.GridLayout.LayoutParams().apply {
-                    width = size
-                    height = size
-                }
-                setOnClickListener {
-                    dialog.dismiss()
-                    sendStickerEmoji(emoji)
-                }
-            }
-            sb.stickersGrid.addView(tv)
-        }
         sb.btnMakeSticker.setOnClickListener {
             dialog.dismiss()
             launchPhotoPicker("sticker")
@@ -605,6 +582,44 @@ class ChatActivity : AppCompatActivity() {
             dialog.dismiss()
             showSoundUrlDialog()
         }
+        // My saved GIF stickers (recently sent) — tap to resend instantly
+        val myGifs = store.getMyGifStickers()
+        if (myGifs.isNotEmpty()) {
+            val title = TextView(this).apply {
+                text = "🎬 استيكراتي"
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.brand_primary))
+            }
+            val grid = android.widget.GridLayout(this).apply {
+                columnCount = 4
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            val cell = (68 * resources.displayMetrics.density).toInt()
+            for (gifB64 in myGifs) {
+                val iv = android.widget.ImageView(this).apply {
+                    layoutParams = android.widget.GridLayout.LayoutParams().apply {
+                        width = cell; height = cell; setMargins(4, 4, 4, 4)
+                    }
+                    scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                    setBackgroundResource(R.drawable.bg_sticker_chip)
+                    val bmp = runCatching {
+                        val bytes = android.util.Base64.decode(gifB64, android.util.Base64.DEFAULT)
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }.getOrNull()
+                    if (bmp != null) setImageBitmap(bmp) else setImageResource(R.drawable.ic_image)
+                    setOnClickListener {
+                        dialog.dismiss()
+                        sendGifSticker(gifB64)
+                    }
+                }
+                grid.addView(iv)
+            }
+            sb.myGifsBox.addView(title)
+            sb.myGifsBox.addView(grid)
+            sb.myGifsBox.visibility = View.VISIBLE
+        }
+
         sb.btnGifPick.setOnClickListener {
             dialog.dismiss()
             launchPhotoPicker("gif")
@@ -614,36 +629,6 @@ class ChatActivity : AppCompatActivity() {
             showGifUrlDialog()
         }
 
-        val phrases = listOf(
-            "يا معلم 😎", "حبيبي ❤️", "صباح الفل 🌸", "أحلى مسا 🌙", "منور ✨", "يا برنس 👑",
-            "تسلم 🙏", "جدع 💪", "على رأسي 🎩", "معلش 🤷", "إيه ده؟! 😳", "يا خسارة 😞",
-            "وحشتني 🥺", "علطول 🚀", "كده كده 😏", "يا هلا 👋", "تمام التمام ✅", "على الله 🤲",
-            "لا مؤاخذة 🙈", "عيب عليك 😤", "سلام يا صاحبي 🤝", "نورتنا 🎉", "يا سلام! 😍", "برافو عليك 👏",
-            "ربنا يخليك 🌹", "حاضر يا فندم 🫡", "من عيوني 👀", "قلبي ❤️‍🔥", "يا نهار أبيض! 🤍", "خليك فريش 😎",
-            "أهو كده الكلام 👍", "معاك حق 💯", "ربنا يستر 😅", "يا فرحة ما تمت 😂", "في السليم 👌", "حبيبي يا صاحبي 🫶"
-        )
-        val chipWidth = ((resources.displayMetrics.widthPixels - (56 * resources.displayMetrics.density).toInt()) / 2)
-            .coerceAtLeast((120 * resources.displayMetrics.density).toInt())
-        for (phrase in phrases) {
-            val chip = TextView(this).apply {
-                text = phrase
-                textSize = 15f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                gravity = android.view.Gravity.CENTER
-                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_primary))
-                setBackgroundResource(R.drawable.bg_sticker_chip)
-                layoutParams = android.widget.GridLayout.LayoutParams().apply {
-                    width = chipWidth
-                    height = (52 * resources.displayMetrics.density).toInt()
-                    setMargins(4, 4, 4, 4)
-                }
-                setOnClickListener {
-                    dialog.dismiss()
-                    sendStickerEmoji(phrase)
-                }
-            }
-            sb.egyptGrid.addView(chip)
-        }
         dialog.show()
     }
 
@@ -656,20 +641,26 @@ class ChatActivity : AppCompatActivity() {
                 Toast.makeText(this@ChatActivity, "اختار ملف GIF صغير (لحد ~350KB) 🎬", Toast.LENGTH_LONG).show()
                 return@launch
             }
-            clearReply()
-            dispatchOptimisticMessage(
-                ChatMessage(
-                    id = 0L, rev = 0L,
-                    clientMsgId = UUID.randomUUID().toString(),
-                    senderDeviceId = deviceId,
-                    msgType = "sticker",
-                    mediaBase64 = android.util.Base64.encodeToString(picked.first, android.util.Base64.NO_WRAP),
-                    mediaMime = "image/gif",
-                    createdAtMs = System.currentTimeMillis(),
-                    sendState = SendState.SENDING
-                )
-            )
+            sendGifSticker(android.util.Base64.encodeToString(picked.first, android.util.Base64.NO_WRAP))
         }
+    }
+
+    /** Sends an animated GIF sticker now and remembers it in "استيكراتي". */
+    private fun sendGifSticker(base64: String) {
+        store.addMyGifSticker(base64)
+        clearReply()
+        dispatchOptimisticMessage(
+            ChatMessage(
+                id = 0L, rev = 0L,
+                clientMsgId = UUID.randomUUID().toString(),
+                senderDeviceId = deviceId,
+                msgType = "sticker",
+                mediaBase64 = base64,
+                mediaMime = "image/gif",
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+        )
     }
 
     /** Asks for a direct HTTPS GIF link, downloads it and sends it as an animated sticker. */
@@ -707,19 +698,7 @@ class ChatActivity : AppCompatActivity() {
                         Toast.makeText(this@ChatActivity, "تعذر تحميل الـ GIF — اتأكد إنه رابط مباشر صغير", Toast.LENGTH_LONG).show()
                         return@launch
                     }
-                    clearReply()
-                    dispatchOptimisticMessage(
-                        ChatMessage(
-                            id = 0L, rev = 0L,
-                            clientMsgId = UUID.randomUUID().toString(),
-                            senderDeviceId = deviceId,
-                            msgType = "sticker",
-                            mediaBase64 = b64,
-                            mediaMime = "image/gif",
-                            createdAtMs = System.currentTimeMillis(),
-                            sendState = SendState.SENDING
-                        )
-                    )
+                    sendGifSticker(b64)
                 }
             }
             .setNegativeButton("إلغاء", null)
@@ -1220,9 +1199,10 @@ class ChatActivity : AppCompatActivity() {
     /** Swipe any message sideways to reply to it, with a reply badge revealed underneath. */
     private fun attachSwipeToReply() {
         val density = resources.displayMetrics.density
+        // One side only (towards the leading edge), short travel — reply must feel instant.
         val callback = object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
             0,
-            androidx.recyclerview.widget.ItemTouchHelper.LEFT or androidx.recyclerview.widget.ItemTouchHelper.RIGHT
+            androidx.recyclerview.widget.ItemTouchHelper.RIGHT
         ) {
             override fun onMove(
                 recyclerView: androidx.recyclerview.widget.RecyclerView,
@@ -1230,7 +1210,7 @@ class ChatActivity : AppCompatActivity() {
                 target: androidx.recyclerview.widget.RecyclerView.ViewHolder
             ): Boolean = false
 
-            override fun getSwipeThreshold(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder): Float = 0.32f
+            override fun getSwipeThreshold(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder): Float = 0.16f
 
             override fun onSwiped(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder, direction: Int) {
                 val pos = viewHolder.bindingAdapterPosition
@@ -1249,6 +1229,9 @@ class ChatActivity : AppCompatActivity() {
                 actionState: Int,
                 isCurrentlyActive: Boolean
             ) {
+                // Cap the visual travel at ~76dp so bubbles never fly across the screen
+                val capPx = 76 * density
+                val cappedX = dX.coerceIn(0f, capPx)
                 if (adapter.messageAt(viewHolder.bindingAdapterPosition) != null && dX != 0f) {
                     val itemView = viewHolder.itemView
                     val icon = ContextCompat.getDrawable(this@ChatActivity, R.drawable.ic_reply)
@@ -1259,7 +1242,7 @@ class ChatActivity : AppCompatActivity() {
                             color = ContextCompat.getColor(this@ChatActivity, R.color.brand_primary_soft)
                             style = android.graphics.Paint.Style.FILL
                         }
-                        val revealed = kotlin.math.abs(dX) / (itemView.width * 0.32f)
+                        val revealed = cappedX / capPx
                         paint.alpha = (revealed.coerceIn(0f, 1f) * 255).toInt()
                         val cx = if (dX > 0) itemView.left + 34 * density else itemView.right - 34 * density
                         c.drawCircle(cx, cy.toFloat(), 19 * density, paint)
@@ -1271,7 +1254,7 @@ class ChatActivity : AppCompatActivity() {
                         icon.draw(c)
                     }
                 }
-                super.onChildDraw(c, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive)
+                super.onChildDraw(c, recyclerView, viewHolder, cappedX, dY, actionState, isCurrentlyActive)
             }
         }
         androidx.recyclerview.widget.ItemTouchHelper(callback).attachToRecyclerView(b.rvMessages)
@@ -2230,5 +2213,6 @@ class ChatActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ROOM_HASH = "extra_room_hash"
+        const val EXTRA_DRAFT_TEXT = "extra_draft_text"
     }
 }

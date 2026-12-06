@@ -284,6 +284,26 @@ class LocalStore(context: Context) {
         prefs.edit().remove(KEY_APP_LOCK_PIN_HASH).apply()
     }
 
+    // --- My GIF stickers (base64, local only, most recent first, max 12) ---
+    fun getMyGifStickers(): List<String> {
+        val raw = prefs.getString(KEY_MY_GIFS, null) ?: return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun addMyGifSticker(base64: String) {
+        if (base64.isBlank()) return
+        val current = getMyGifStickers().filter { it != base64 }
+        val next = (listOf(base64) + current).take(12)
+        val arr = org.json.JSONArray()
+        for (item in next) arr.put(item)
+        prefs.edit().putString(KEY_MY_GIFS, arr.toString()).apply()
+    }
+
     // --- Wesal AI (free by default; optional own API key) ---
     fun getAiProvider(): String = prefs.getString(KEY_AI_PROVIDER, AiHelper.PROVIDER_POLLINATIONS).orEmpty()
         .ifBlank { AiHelper.PROVIDER_POLLINATIONS }
@@ -533,6 +553,7 @@ class LocalStore(context: Context) {
         private const val KEY_AI_API_KEY = "ai_api_key"
         private const val KEY_AI_HISTORY = "ai_chat_history"
         private const val KEY_PROFILE_PHOTO_VER = "profile_photo_ver"
+        private const val KEY_MY_GIFS = "my_gif_stickers_v1"
         private const val KEY_AUTO_OPEN = "auto_open_chat"
         private const val KEY_PENDING_PRIV = "pending_ecdh_priv"
         private const val KEY_PENDING_PUB = "pending_ecdh_pub"

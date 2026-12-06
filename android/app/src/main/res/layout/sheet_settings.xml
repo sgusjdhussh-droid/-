@@ -391,7 +391,7 @@
                 android:layout_width="0dp"
                 android:layout_height="40dp"
                 android:layout_weight="1"
-                android:text="🚪 تغيير الرقم"
+                android:text="📱 تغيير رقم الهاتف"
                 android:textColor="@color/status_danger"
                 android:textSize="12.5sp"
                 android:visibility="gone" />

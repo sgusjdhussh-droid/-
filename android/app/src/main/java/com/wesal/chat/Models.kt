@@ -338,6 +338,53 @@ data class PhoneUser(
     val blockedMe: Boolean = false
 )
 
+/** One person in the public Wesal directory (Discover). Names/about are the public profile fields. */
+data class DirectoryUser(
+    val phoneHash: String,
+    val displayName: String,
+    val about: String = "",
+    val identityPubSpki: String,
+    val isOnline: Boolean = false,
+    val lastSeenAtMs: Long = 0L,
+    val relation: String = "none" // none | pending_out | pending_in | friends
+) {
+    fun toPhoneUser(): PhoneUser = PhoneUser(
+        phoneHash = phoneHash, phoneDisplay = "", displayName = displayName,
+        about = about, identityPubSpki = identityPubSpki,
+        isOnline = isOnline, lastSeenAtMs = lastSeenAtMs
+    )
+}
+
+/** One incoming friend request. */
+data class FriendRequestUser(
+    val phoneHash: String,
+    val displayName: String,
+    val about: String = "",
+    val identityPubSpki: String,
+    val createdAtMs: Long = 0L
+) {
+    fun toPhoneUser(): PhoneUser = PhoneUser(
+        phoneHash = phoneHash, phoneDisplay = "", displayName = displayName,
+        about = about, identityPubSpki = identityPubSpki
+    )
+}
+
+/** View/like stats for one status (social layer, ids only — content stays E2EE). */
+data class StatusSocial(
+    val statusId: Long,
+    val mine: Boolean,
+    val views: Int,
+    val likes: Int,
+    val likedByMe: Boolean,
+    val viewers: List<StatusViewerInfo> = emptyList()
+)
+
+data class StatusViewerInfo(
+    val phoneHash: String,
+    val displayName: String,
+    val atMs: Long
+)
+
 data class PhoneRegisterResult(
     val mode: String, // "registered" | "updated" | "recovered"
     val accountId: String,

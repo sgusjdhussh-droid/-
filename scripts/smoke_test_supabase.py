@@ -357,8 +357,62 @@ def test_edit_message_flow() -> None:
     print("SUPABASE_EDIT_MESSAGE_OK")
 
 
+def test_social_discover_flow() -> None:
+    """v1.12.0: directory, friend requests, status views/likes."""
+    import secrets as _secrets
+
+    def phone_hash(e164: str) -> str:
+        return hashlib.sha256(f"wesal:v3:phone:{e164}".encode("utf-8")).hexdigest()
+
+    def token_hash() -> str:
+        return hashlib.sha256(f"wesal:v3:auth:{_secrets.token_hex(32)}".encode("utf-8")).hexdigest()
+
+    users = []
+    for i, prefix in enumerate(("2071", "2072")):
+        digits = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+        phone = f"+{prefix}{digits}"
+        h = phone_hash(phone)
+        tok = token_hash()
+        acc = f"ci_social_{i}_" + uuid.uuid4().hex[:8]
+        r = rpc("wesal_register_phone", {"p_phone_hash": h, "p_phone_display": phone, "p_display_name": f"CI Social {i}", "p_account_id": acc, "p_auth_token_hash": tok, "p_identity_pub_spki": chr(80 + i) * 120, "p_pin_verifier_hash": None, "p_priv_backup_enc": None})
+        assert r.get("ok") is True, r
+        users.append((h, tok))
+
+    (ha, ta), (hb, tb) = users
+    directory = rpc("wesal_list_directory", {"p_phone_hash": ha, "p_auth_token_hash": ta, "p_limit": 100})
+    assert directory.get("ok") is True, directory
+    assert any(u["phone_hash"] == hb for u in directory["users"]), directory
+
+    sent = rpc("wesal_send_friend_request", {"p_phone_hash": hb, "p_auth_token_hash": tb, "p_target_hash": ha})
+    assert sent.get("ok") is True, sent
+
+    inbox = rpc("wesal_list_friend_requests", {"p_phone_hash": ha, "p_auth_token_hash": ta})
+    assert inbox.get("ok") is True and len(inbox["requests"]) == 1, inbox
+    assert inbox["requests"][0]["phone_hash"] == hb, inbox
+
+    accepted = rpc("wesal_respond_friend_request", {"p_phone_hash": ha, "p_auth_token_hash": ta, "p_from_hash": hb, "p_accept": True})
+    assert accepted.get("ok") is True, accepted
+
+    posted = rpc("wesal_post_status", {"p_phone_hash": ha, "p_auth_token_hash": ta, "p_payload_enc": "enc_social", "p_key_salt": "salt_social", "p_expires_hours": 24, "p_keys": [{"viewer_hash": hb, "wrapped_key_enc": "wk"}]})
+    assert posted.get("ok") is True and posted.get("id"), posted
+    sid = posted["id"]
+
+    viewed = rpc("wesal_status_event", {"p_phone_hash": hb, "p_auth_token_hash": tb, "p_status_id": sid, "p_kind": "view"})
+    assert viewed.get("ok") is True and viewed["views"] == 1, viewed
+    liked = rpc("wesal_status_event", {"p_phone_hash": hb, "p_auth_token_hash": tb, "p_status_id": sid, "p_kind": "like"})
+    assert liked.get("ok") is True and liked["liked"] is True and liked["likes"] == 1, liked
+
+    social = rpc("wesal_status_social", {"p_phone_hash": ha, "p_auth_token_hash": ta, "p_status_ids": [sid]})
+    assert social.get("ok") is True and len(social["items"]) == 1, social
+    item = social["items"][0]
+    assert item["views"] == 1 and item["likes"] == 1 and len(item["viewers"]) == 1, item
+    assert item["viewers"][0]["phone_hash"] == hb, item
+
+    print("SUPABASE_SOCIAL_DISCOVER_OK")
+
+
 def test_rls_blocked() -> None:
-    for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks", "wesal_groups", "wesal_group_keys"):
+    for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks", "wesal_groups", "wesal_group_keys", "wesal_friend_requests", "wesal_status_events"):
         req = urllib.request.Request(
             f"{BASE_URL}/rest/v1/{table}?select=*",
             headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
@@ -379,6 +433,7 @@ def main() -> None:
     test_privacy_controls()
     test_statuses_flow()
     test_edit_message_flow()
+    test_social_discover_flow()
     test_rls_blocked()
 
 

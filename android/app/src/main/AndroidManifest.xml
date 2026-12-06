@@ -37,6 +37,18 @@
             android:theme="@style/Theme.Wesal" />
 
         <activity
+            android:name=".FriendsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".DiscoverActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".GroupsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".AiChatActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

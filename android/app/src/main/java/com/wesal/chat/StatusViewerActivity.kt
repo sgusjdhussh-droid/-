@@ -17,7 +17,10 @@ import com.wesal.chat.databinding.ActivityStatusViewerBinding
 import kotlinx.coroutines.launch
 import java.io.File
 
-/** Full-screen status (story) viewer with progress segments and auto-advance. */
+/**
+ * Full-screen status viewer: progress segments, auto-advance, side ⋮ menu
+ * (no close button), likes, view counts/viewers, and DM replies.
+ */
 class StatusViewerActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityStatusViewerBinding
@@ -29,6 +32,8 @@ class StatusViewerActivity : AppCompatActivity() {
     private var segmentFills: List<View> = emptyList()
 
     private val advanceRunnable = Runnable { next() }
+    private val socialById = HashMap<Long, StatusSocial>()
+    private val viewedIds = HashSet<Long>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,13 +53,14 @@ class StatusViewerActivity : AppCompatActivity() {
         b.tvViewerName.text = if (current.mine) "حالتك" else current.ownerName
         UiKit.avatarGradient(b.tvViewerAvatar, current.ownerHash)
         b.tvViewerAvatar.text = current.ownerName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
-        b.btnDeleteStatus.visibility = if (current.mine) View.VISIBLE else View.GONE
-
-        b.btnCloseStatus.setOnClickListener { finish() }
         b.zoneNext.setOnClickListener { next() }
         b.zonePrev.setOnClickListener { prev() }
-        b.btnDeleteStatus.setOnClickListener { deleteCurrent() }
+        b.btnStatusMenu.setOnClickListener { showStatusMenu() }
+        b.btnStatusLike.setOnClickListener { toggleLike() }
+        b.btnStatusReply.setOnClickListener { replyToStatus() }
+        b.tvStatusViews.setOnClickListener { if (current.mine) showViewers() }
 
+        loadSocial(current)
         showAt(0)
     }
 
@@ -108,6 +114,10 @@ class StatusViewerActivity : AppCompatActivity() {
         b.tvStatusText.visibility = View.GONE
         b.bgStatusGradient.visibility = View.GONE
         b.btnMusic.visibility = View.GONE
+        b.tvStatusCaption.visibility = View.GONE
+
+        applySocial(bundle)
+        recordView(bundle)
 
         b.tvViewerTime.text = "⏳ بتنتهي ${TimeFormatter.formatRoomListTime(bundle.post.expiresAtMs)} • ${TimeFormatter.formatRoomListTime(bundle.post.createdAtMs)}"
         b.btnMusic.setOnClickListener {
@@ -120,6 +130,10 @@ class StatusViewerActivity : AppCompatActivity() {
 
         when (content.kind) {
             "photo" -> {
+                if (content.text.isNotBlank()) {
+                    b.tvStatusCaption.text = content.text
+                    b.tvStatusCaption.visibility = View.VISIBLE
+                }
                 val bmp = MediaHelper.decodeBase64Bitmap(content.mediaBase64, 1400)
                 if (bmp != null) {
                     b.ivStatusMedia.setImageBitmap(bmp)
@@ -128,6 +142,10 @@ class StatusViewerActivity : AppCompatActivity() {
                 startProgress(5_000L)
             }
             "video" -> {
+                if (content.text.isNotBlank()) {
+                    b.tvStatusCaption.text = content.text
+                    b.tvStatusCaption.visibility = View.VISIBLE
+                }
                 try {
                     val bytes = Base64.decode(content.mediaBase64, Base64.DEFAULT)
                     val tmp = File.createTempFile("wesal_status", ".mp4", cacheDir)
@@ -193,6 +211,145 @@ class StatusViewerActivity : AppCompatActivity() {
 
     private fun prev() {
         if (index > 0) showAt(index - 1)
+    }
+
+    private fun loadSocial(current: OwnerStatuses) {
+        if (!store.isPhoneRegistered()) return
+        val ids = current.items.map { it.post.id }.filter { it > 0L }
+        if (ids.isEmpty()) return
+        lifecycleScope.launch {
+            val res = SupabaseApi.statusSocial(store.getMyPhoneHash(), store.getAuthTokenHash(), ids)
+            if (res is ApiResult.Success) {
+                for (item in res.data) socialById[item.statusId] = item
+                owner?.items?.getOrNull(index)?.let { applySocial(it) }
+            }
+        }
+    }
+
+    private fun applySocial(bundle: StatusBundle) {
+        val current = owner ?: return
+        val social = socialById[bundle.post.id]
+        val liked = social?.likedByMe == true
+        val likes = social?.likes ?: 0
+        b.btnStatusLike.text = if (liked) "❤️ $likes" else "🤍 لايك" + if (likes > 0) " $likes" else ""
+        if (current.mine) {
+            b.tvStatusViews.visibility = View.VISIBLE
+            b.tvStatusViews.text = "👁 ${social?.views ?: 0}"
+        } else {
+            b.tvStatusViews.visibility = View.GONE
+        }
+        b.btnStatusReply.text = if (current.mine) "💬 الردود" else "💬 رد"
+    }
+
+    private fun recordView(bundle: StatusBundle) {
+        val current = owner ?: return
+        if (current.mine || !store.isPhoneRegistered()) return
+        if (!viewedIds.add(bundle.post.id)) return
+        lifecycleScope.launch {
+            val res = SupabaseApi.statusEvent(store.getMyPhoneHash(), store.getAuthTokenHash(), bundle.post.id, "view")
+            if (res is ApiResult.Success) {
+                val prev = socialById[bundle.post.id]
+                socialById[bundle.post.id] = (prev ?: res.data).copy(views = res.data.views, likes = res.data.likes)
+            }
+        }
+    }
+
+    private fun toggleLike() {
+        val current = owner ?: return
+        val bundle = current.items.getOrNull(index) ?: return
+        if (!store.isPhoneRegistered()) {
+            Toast.makeText(this, "سجّل برقم هاتفك الأول", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // optimistic heart pop
+        UiKit.pop(b.btnStatusLike)
+        lifecycleScope.launch {
+            val res = SupabaseApi.statusEvent(store.getMyPhoneHash(), store.getAuthTokenHash(), bundle.post.id, "like")
+            if (res is ApiResult.Success) {
+                val prev = socialById[bundle.post.id]
+                socialById[bundle.post.id] = (prev ?: res.data).copy(
+                    likedByMe = res.data.likedByMe, likes = res.data.likes, views = res.data.views
+                )
+                applySocial(bundle)
+            }
+        }
+    }
+
+    /** Reply: opens the DM with the owner, prefilled as a status reply (or explains for my own). */
+    private fun replyToStatus() {
+        val current = owner ?: return
+        if (current.mine) {
+            showViewers()
+            return
+        }
+        val bundle = current.items.getOrNull(index)
+        val snippet = bundle?.content?.text?.take(60).orEmpty()
+        val draft = if (snippet.isNotBlank()) "↩️ ردًا على حالتك: «$snippet»\n" else "↩️ ردًا على حالتك: "
+        val target = PhoneUser(
+            phoneHash = current.ownerHash,
+            phoneDisplay = "",
+            displayName = current.ownerName,
+            identityPubSpki = bundle?.post?.ownerPubSpki.orEmpty()
+        )
+        lifecycleScope.launch {
+            val roomHash = DmLauncher.ensureDmRoom(store, target, current.ownerName)
+            if (roomHash != null) {
+                DmLauncher.openChat(this@StatusViewerActivity, roomHash, draft)
+                finish()
+            } else {
+                Toast.makeText(this@StatusViewerActivity, "تعذر فتح المحادثة — اتأكد من الإنترنت", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun showViewers() {
+        val current = owner ?: return
+        val bundle = current.items.getOrNull(index) ?: return
+        val social = socialById[bundle.post.id]
+        val viewers = social?.viewers.orEmpty()
+        val message = buildString {
+            append("❤️ اللايكات: ").append(social?.likes ?: 0).append("\n")
+            append("👁 المشاهدات: ").append(social?.views ?: 0).append("\n\n")
+            if (viewers.isEmpty()) {
+                append("لسه محدش شاف الحالة دي")
+            } else {
+                append("مين شافها:\n")
+                for (v in viewers) {
+                    append("• ").append(v.displayName.ifBlank { "صديق" })
+                    if (v.atMs > 0) append(" — ").append(TimeFormatter.formatRoomListTime(v.atMs))
+                    append("\n")
+                }
+            }
+        }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("إحصائيات الحالة")
+            .setMessage(message.trim())
+            .setPositiveButton("تمام", null)
+            .show()
+        // refresh in background for next open
+        loadSocial(current)
+    }
+
+    private fun showStatusMenu() {
+        val current = owner ?: return
+        val popup = android.widget.PopupMenu(this, b.btnStatusMenu)
+        if (current.mine) {
+            popup.menu.add(0, 1, 0, "👁 مين شاف حالتي واللايكات")
+            popup.menu.add(0, 2, 1, "🗑 حذف الحالة")
+        } else {
+            popup.menu.add(0, 3, 0, "❤️ لايك")
+            popup.menu.add(0, 4, 1, "💬 رد على الحالة")
+        }
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> showViewers()
+                2 -> deleteCurrent()
+                3 -> toggleLike()
+                4 -> replyToStatus()
+            }
+            true
+        }
+        popup.show()
     }
 
     private fun deleteCurrent() {

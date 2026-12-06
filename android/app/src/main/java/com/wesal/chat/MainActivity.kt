@@ -72,7 +72,7 @@ class MainActivity : AppCompatActivity() {
                 if (img == null) {
                     Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show()
                 } else {
-                    askStatusDuration(StatusContent(kind = "photo", mediaBase64 = img.base64, mediaMime = img.mime))
+                    askStatusCaption(StatusContent(kind = "photo", mediaBase64 = img.base64, mediaMime = img.mime))
                 }
             }
         }
@@ -166,7 +166,7 @@ class MainActivity : AppCompatActivity() {
                 if (picked == null || !mime.startsWith("video/")) {
                     Toast.makeText(this@MainActivity, "اختار فيديو قصير وخفيف (لحد ~2.5MB)", Toast.LENGTH_LONG).show()
                 } else {
-                    askStatusDuration(
+                    askStatusCaption(
                         StatusContent(
                             kind = "video",
                             mediaBase64 = android.util.Base64.encodeToString(picked.first, android.util.Base64.NO_WRAP),
@@ -249,6 +249,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         updateActiveView()
+        if (intent.getBooleanExtra(EXTRA_OPEN_CREATE_GROUP, false)) {
+            intent.removeExtra(EXTRA_OPEN_CREATE_GROUP)
+            b.root.post { if (store.isPhoneRegistered()) showCreateGroupSheet() }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_OPEN_CREATE_GROUP, false)) {
+            intent.removeExtra(EXTRA_OPEN_CREATE_GROUP)
+            if (::b.isInitialized && store.isPhoneRegistered()) showCreateGroupSheet()
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -630,8 +643,18 @@ class MainActivity : AppCompatActivity() {
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
         // Bottom nav (reference design) — same actions as the legacy quick buttons
-        b.navFriends.setOnClickListener { showContactsSheet() }
-        b.navGroups.setOnClickListener { showCreateGroupSheet() }
+        b.navFriends.setOnClickListener {
+            startActivity(Intent(this, FriendsActivity::class.java))
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
+        b.navDiscover.setOnClickListener {
+            startActivity(Intent(this, DiscoverActivity::class.java))
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
+        b.navGroups.setOnClickListener {
+            startActivity(Intent(this, GroupsActivity::class.java))
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
         b.navNewChat.setOnClickListener { showAddFriendSheet() }
         b.btnNavNewChat.setOnClickListener { showAddFriendSheet() }
         b.etRoomSearch.addTextChangedListener(object : TextWatcher {
@@ -1744,6 +1767,29 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Optional caption written on top of a photo/video status. */
+    private fun askStatusCaption(content: StatusContent) {
+        val input = EditText(this).apply {
+            hint = "اكتب كلام على الحالة (اختياري) ✍️"
+            setSingleLine(false)
+            maxLines = 3
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("✍️ كلام على الحالة؟")
+            .setView(container)
+            .setPositiveButton("متابعة") { _, _ ->
+                val caption = input.text?.toString()?.trim().orEmpty()
+                askStatusDuration(if (caption.isBlank()) content else content.copy(text = caption))
+            }
+            .setNegativeButton("من غير كلام") { _, _ -> askStatusDuration(content) }
+            .show()
+    }
+
     private fun askStatusDuration(content: StatusContent) {
         val labels = arrayOf("12 ساعة ⏳", "24 ساعة ⏳", "48 ساعة ⏳")
         val hours = intArrayOf(12, 24, 48)
@@ -2627,6 +2673,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_STAY_HOME = "extra_stay_home"
+        const val EXTRA_OPEN_CREATE_GROUP = "extra_open_create_group"
         private const val STATE_DID_AUTO_OPEN = "state_did_auto_open"
         private const val STATE_IN_PAIR_MODE = "state_in_pair_mode"
         private const val STATE_HOST_PIN = "state_host_pin"

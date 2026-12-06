@@ -735,6 +735,156 @@ object SupabaseApi {
         }
     }
 
+    // --- Discover people + friend requests + status views/likes ---
+
+    suspend fun listDirectory(myPhoneHash: String, authTokenHash: String, limit: Int = 100): ApiResult<List<DirectoryUser>> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_limit", limit)
+        }
+        return when (val res = callRpc("wesal_list_directory", body)) {
+            is ApiResult.Success -> {
+                val arr = res.data.optJSONArray("users") ?: JSONArray()
+                val out = ArrayList<DirectoryUser>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val u = arr.optJSONObject(i) ?: continue
+                    out.add(
+                        DirectoryUser(
+                            phoneHash = u.optString("phone_hash", ""),
+                            displayName = u.optString("display_name", ""),
+                            about = u.optString("about", ""),
+                            identityPubSpki = u.optString("identity_pub_spki", ""),
+                            isOnline = u.optBoolean("is_online", false),
+                            lastSeenAtMs = TimeFormatter.parseIsoMs(u.optString("last_seen_at", "")),
+                            relation = u.optString("relation", "none")
+                        )
+                    )
+                }
+                ApiResult.Success(out.filter { it.phoneHash.isNotBlank() })
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun sendFriendRequest(myPhoneHash: String, authTokenHash: String, targetHash: String): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_target_hash", targetHash)
+        }
+        return when (val res = callRpc("wesal_send_friend_request", body)) {
+            is ApiResult.Success -> ApiResult.Success(true)
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun listFriendRequests(myPhoneHash: String, authTokenHash: String): ApiResult<List<FriendRequestUser>> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+        }
+        return when (val res = callRpc("wesal_list_friend_requests", body)) {
+            is ApiResult.Success -> {
+                val arr = res.data.optJSONArray("requests") ?: JSONArray()
+                val out = ArrayList<FriendRequestUser>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val u = arr.optJSONObject(i) ?: continue
+                    out.add(
+                        FriendRequestUser(
+                            phoneHash = u.optString("phone_hash", ""),
+                            displayName = u.optString("display_name", ""),
+                            about = u.optString("about", ""),
+                            identityPubSpki = u.optString("identity_pub_spki", ""),
+                            createdAtMs = TimeFormatter.parseIsoMs(u.optString("created_at", ""))
+                        )
+                    )
+                }
+                ApiResult.Success(out.filter { it.phoneHash.isNotBlank() })
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun respondFriendRequest(myPhoneHash: String, authTokenHash: String, fromHash: String, accept: Boolean): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_from_hash", fromHash)
+            put("p_accept", accept)
+        }
+        return when (val res = callRpc("wesal_respond_friend_request", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("ok", false))
+            is ApiResult.Error -> res
+        }
+    }
+
+    /** Records a status view, or toggles a like. Returns fresh counts. */
+    suspend fun statusEvent(myPhoneHash: String, authTokenHash: String, statusId: Long, kind: String): ApiResult<StatusSocial> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_status_id", statusId)
+            put("p_kind", kind)
+        }
+        return when (val res = callRpc("wesal_status_event", body)) {
+            is ApiResult.Success -> ApiResult.Success(
+                StatusSocial(
+                    statusId = statusId,
+                    mine = res.data.optBoolean("mine", false),
+                    views = res.data.optInt("views", 0),
+                    likes = res.data.optInt("likes", 0),
+                    likedByMe = res.data.optBoolean("liked", false)
+                )
+            )
+            is ApiResult.Error -> res
+        }
+    }
+
+    /** Views/likes (and viewer names for my own statuses) for a batch of status ids. */
+    suspend fun statusSocial(myPhoneHash: String, authTokenHash: String, statusIds: List<Long>): ApiResult<List<StatusSocial>> {
+        val arr = JSONArray()
+        for (id in statusIds.take(60)) arr.put(id)
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_status_ids", arr)
+        }
+        return when (val res = callRpc("wesal_status_social", body)) {
+            is ApiResult.Success -> {
+                val items = res.data.optJSONArray("items") ?: JSONArray()
+                val out = ArrayList<StatusSocial>(items.length())
+                for (i in 0 until items.length()) {
+                    val o = items.optJSONObject(i) ?: continue
+                    val viewersArr = o.optJSONArray("viewers") ?: JSONArray()
+                    val viewers = ArrayList<StatusViewerInfo>(viewersArr.length())
+                    for (j in 0 until viewersArr.length()) {
+                        val v = viewersArr.optJSONObject(j) ?: continue
+                        viewers.add(
+                            StatusViewerInfo(
+                                phoneHash = v.optString("phone_hash", ""),
+                                displayName = v.optString("display_name", ""),
+                                atMs = TimeFormatter.parseIsoMs(v.optString("at", ""))
+                            )
+                        )
+                    }
+                    out.add(
+                        StatusSocial(
+                            statusId = o.optLong("status_id", 0L),
+                            mine = o.optBoolean("mine", false),
+                            views = o.optInt("views", 0),
+                            likes = o.optInt("likes", 0),
+                            likedByMe = o.optBoolean("liked_by_me", false),
+                            viewers = viewers
+                        )
+                    )
+                }
+                ApiResult.Success(out)
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
     private fun parsePhoneUser(u: JSONObject, fallbackRoomHash: String): PhoneUser = PhoneUser(
         phoneHash = u.getString("phone_hash"),
         phoneDisplay = u.optString("phone_display", ""),

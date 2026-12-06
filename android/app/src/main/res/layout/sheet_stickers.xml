@@ -10,7 +10,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="الاستيكرات ✨"
+        android:text="استيكرات GIF والأصوات 🎬"
         android:textColor="@color/text_primary"
         android:textSize="19sp"
         android:textStyle="bold" />
@@ -19,55 +19,17 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="3dp"
-        android:text="اضغط أي استيكر وهيتبعت فوراً بحجم كبير — أو اصنع استيكر من صورتك، أو ابعت صوت من الإنترنت!"
+        android:text="ابعت GIF متحرك أو صوت — من معرضك، برابط، أو من استيكراتك المحفوظة"
         android:textColor="@color/text_secondary"
         android:textSize="12.5sp" />
 
-    <ScrollView
+    <LinearLayout
+        android:id="@+id/myGifsBox"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
-        android:maxHeight="360dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="🇪🇬 ملصقات مصرية"
-                android:textColor="@color/brand_primary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <GridLayout
-                android:id="@+id/egyptGrid"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:columnCount="2"
-                android:layoutDirection="ltr" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="✨ إيموجي كبيرة"
-                android:textColor="@color/brand_primary"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <GridLayout
-                android:id="@+id/stickersGrid"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:columnCount="6"
-                android:layoutDirection="ltr" />
-        </LinearLayout>
-    </ScrollView>
+        android:orientation="vertical"
+        android:visibility="gone" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnMakeSticker"

@@ -22,6 +22,7 @@ import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -142,6 +143,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        WesalApp.guardWithLock(this)
         WesalApp.activeRoomHash = null
         updateActiveView()
         WesalApp.syncBackgroundServiceState(this)
@@ -1834,6 +1836,92 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** App-lock management: enable (set PIN), change PIN, or disable (current PIN required). */
+    private fun showAppLockDialog(onChanged: () -> Unit) {
+        if (!store.isAppLockEnabled()) {
+            promptNewAppLockPin("تفعيل قفل التطبيق 🔒", onChanged)
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("قفل التطبيق 🔒")
+            .setItems(arrayOf("تغيير رمز القفل", "إيقاف قفل التطبيق")) { _, which ->
+                promptCurrentAppLockPin {
+                    if (which == 0) {
+                        promptNewAppLockPin("رمز قفل جديد", onChanged)
+                    } else {
+                        store.clearAppLock()
+                        WesalApp.appLocked = false
+                        onChanged()
+                        Toast.makeText(this, "تم إيقاف قفل التطبيق", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun promptCurrentAppLockPin(onOk: () -> Unit) {
+        val input = EditText(this).apply {
+            hint = "رمز القفل الحالي"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            maxLines = 1
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("أكّد رمز القفل الحالي")
+            .setView(container)
+            .setPositiveButton("تأكيد") { _, _ ->
+                if (store.verifyAppLockPin(input.text?.toString()?.trim().orEmpty())) onOk()
+                else Toast.makeText(this, "رمز غير صحيح", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun promptNewAppLockPin(title: String, onChanged: () -> Unit) {
+        val pinInput = EditText(this).apply {
+            hint = "رمز جديد (4-8 أرقام)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            maxLines = 1
+        }
+        val confirmInput = EditText(this).apply {
+            hint = "أعد كتابة الرمز"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            maxLines = 1
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(pinInput)
+            addView(confirmInput)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(title)
+            .setView(container)
+            .setPositiveButton("حفظ") { _, _ ->
+                val pin = pinInput.text?.toString()?.trim().orEmpty()
+                val confirm = confirmInput.text?.toString()?.trim().orEmpty()
+                when {
+                    pin.length !in 4..8 || !pin.all { it.isDigit() } ->
+                        Toast.makeText(this, "الرمز لازم يكون 4-8 أرقام", Toast.LENGTH_SHORT).show()
+                    pin != confirm ->
+                        Toast.makeText(this, "الرمزين مش متطابقين", Toast.LENGTH_SHORT).show()
+                    else -> {
+                        store.setAppLockPin(pin)
+                        WesalApp.appLocked = false
+                        onChanged()
+                        Toast.makeText(this, "تم تفعيل قفل التطبيق 🔒 هيتقفل بعد 45 ثانية بره التطبيق", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     private fun showSettingsSheet() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetSettingsBinding.inflate(layoutInflater)
@@ -1874,6 +1962,40 @@ class MainActivity : AppCompatActivity() {
         sb.etDisplayName.setText(store.getDisplayName())
         sb.swLiveBg.isChecked = store.isLiveBgEnabled()
         sb.swDarkMode.isChecked = store.isDarkMode()
+
+        // Privacy controls apply immediately (not only on Save)
+        sb.swHideLastSeen.isChecked = store.isHideLastSeen()
+        sb.swHideTyping.isChecked = store.isHideTyping()
+        sb.swHideTyping.setOnCheckedChangeListener { _, checked ->
+            store.setHideTyping(checked)
+            Toast.makeText(this, if (checked) "تم إخفاء «بيكتب الآن» 👻" else "تم إظهار «بيكتب الآن»", Toast.LENGTH_SHORT).show()
+        }
+        sb.swHideLastSeen.setOnCheckedChangeListener { _, checked ->
+            store.setHideLastSeen(checked)
+            if (store.isPhoneRegistered()) {
+                lifecycleScope.launch {
+                    val res = SupabaseApi.setPrivacy(store.getMyPhoneHash(), store.getAuthTokenHash(), checked)
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            when {
+                                res is ApiResult.Success && checked -> "تم إخفاء آخر ظهورك ومتصل الآن 👻"
+                                res is ApiResult.Success -> "تم إظهار آخر ظهورك"
+                                else -> "اتحفظ على الجهاز وهيتطبق مع أول اتصال"
+                            },
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            } else {
+                Toast.makeText(this, if (checked) "تم إخفاء آخر ظهورك 👻" else "تم إظهار آخر ظهورك", Toast.LENGTH_SHORT).show()
+            }
+        }
+        fun refreshAppLockButton() {
+            sb.btnAppLock.text = if (store.isAppLockEnabled()) "🔒 قفل التطبيق: مفعّل — اضغط للإدارة" else "🔓 قفل التطبيق: غير مفعّل — اضغط للتفعيل"
+        }
+        refreshAppLockButton()
+        sb.btnAppLock.setOnClickListener { showAppLockDialog { refreshAppLockButton() } }
         val devShort = store.getOrCreateDeviceId().takeLast(8)
         sb.tvDeviceInfo.text =
             "وصال الإصدار ${BuildConfig.VERSION_NAME}\nربط تلقائي ECDH P-256 + تشفير AES-256-GCM\nمعرّف الجهاز: ...$devShort"

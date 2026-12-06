@@ -623,6 +623,23 @@ object SupabaseApi {
         }
     }
 
+    /** Privacy: hide/show my last-seen & online state for everyone (enforced server-side). */
+    suspend fun setPrivacy(
+        myPhoneHash: String,
+        authTokenHash: String,
+        hideLastSeen: Boolean
+    ): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_hide_last_seen", hideLastSeen)
+        }
+        return when (val res = callRpc("wesal_set_privacy", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("hide_last_seen", hideLastSeen))
+            is ApiResult.Error -> res
+        }
+    }
+
     private fun parsePhoneUser(u: JSONObject, fallbackRoomHash: String): PhoneUser = PhoneUser(
         phoneHash = u.getString("phone_hash"),
         phoneDisplay = u.optString("phone_display", ""),
@@ -848,6 +865,7 @@ object SupabaseApi {
                 mediaBase64 = p.optString("m", ""),
                 mediaMime = p.optString("mm", ""),
                 durationSec = p.optInt("d", 0),
+                disappearSec = p.optInt("x", 0),
                 reply = ReplyRef.fromJson(p.optJSONObject("r")),
                 reactions = raw.reactions,
                 isDeleted = false,

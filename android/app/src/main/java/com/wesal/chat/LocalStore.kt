@@ -237,6 +237,37 @@ class LocalStore(context: Context) {
         prefs.edit().putBoolean(KEY_DARK_MODE, enabled).apply()
     }
 
+    // --- Privacy controls ---
+    fun isHideLastSeen(): Boolean = prefs.getBoolean(KEY_HIDE_LAST_SEEN, false)
+
+    fun setHideLastSeen(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_LAST_SEEN, enabled).apply()
+    }
+
+    fun isHideTyping(): Boolean = prefs.getBoolean(KEY_HIDE_TYPING, false)
+
+    fun setHideTyping(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_TYPING, enabled).apply()
+    }
+
+    // --- App lock (local PIN, hashed; never leaves the device) ---
+    fun isAppLockEnabled(): Boolean = prefs.getString(KEY_APP_LOCK_PIN_HASH, null).orEmpty().isNotBlank()
+
+    fun setAppLockPin(pin: String) {
+        val hash = CryptoManager.sha256Hex("wesal:applock:v1:$pin")
+        prefs.edit().putString(KEY_APP_LOCK_PIN_HASH, hash).apply()
+    }
+
+    fun verifyAppLockPin(pin: String): Boolean {
+        val stored = prefs.getString(KEY_APP_LOCK_PIN_HASH, null).orEmpty()
+        if (stored.isBlank()) return false
+        return stored == CryptoManager.sha256Hex("wesal:applock:v1:$pin")
+    }
+
+    fun clearAppLock() {
+        prefs.edit().remove(KEY_APP_LOCK_PIN_HASH).apply()
+    }
+
     fun isLiveBgEnabled(): Boolean = prefs.getBoolean(KEY_LIVE_BG, true)
 
     fun setLiveBgEnabled(enabled: Boolean) {
@@ -393,6 +424,9 @@ class LocalStore(context: Context) {
         private const val KEY_CONTACT_NAMES = "contact_names_cache"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_LIVE_BG = "live_bg"
+        private const val KEY_HIDE_LAST_SEEN = "privacy_hide_last_seen"
+        private const val KEY_HIDE_TYPING = "privacy_hide_typing"
+        private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
         private const val KEY_AUTO_OPEN = "auto_open_chat"
         private const val KEY_PENDING_PRIV = "pending_ecdh_priv"
         private const val KEY_PENDING_PUB = "pending_ecdh_pub"

@@ -233,6 +233,42 @@ def test_group_chat_flow() -> None:
     print("SUPABASE_GROUP_CHAT_RPC_OK")
 
 
+def test_privacy_controls() -> None:
+    """v1.6.0: hide last-seen enforced server-side via wesal_set_privacy."""
+    import secrets as _secrets
+
+    def phone_hash(e164: str) -> str:
+        return hashlib.sha256(f"wesal:v3:phone:{e164}".encode("utf-8")).hexdigest()
+
+    def token_hash() -> str:
+        return hashlib.sha256(f"wesal:v3:auth:{_secrets.token_hex(32)}".encode("utf-8")).hexdigest()
+
+    users = []
+    for i, prefix in enumerate(("2041", "2042")):
+        digits = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+        phone = f"+{prefix}{digits}"
+        h = phone_hash(phone)
+        tok = token_hash()
+        acc = f"ci_priv_{i}_" + uuid.uuid4().hex[:8]
+        r = rpc("wesal_register_phone", {"p_phone_hash": h, "p_phone_display": phone, "p_display_name": f"CI Priv {i}", "p_account_id": acc, "p_auth_token_hash": tok, "p_identity_pub_spki": chr(80 + i) * 120, "p_pin_verifier_hash": None, "p_priv_backup_enc": None})
+        assert r.get("ok") is True, r
+        users.append((h, tok, acc))
+
+    (ha, ta, acca), (hb, tb, accb) = users
+    opened = rpc("wesal_open_dm_by_phone", {"p_phone_hash": ha, "p_auth_token_hash": ta, "p_target_phone_hash": hb, "p_my_name_enc": "encA", "p_target_name_enc": "encB"})
+    assert opened.get("ok") is True, opened
+    room_hash = opened["room_hash"]
+
+    sp = rpc("wesal_set_privacy", {"p_phone_hash": ha, "p_auth_token_hash": ta, "p_hide_last_seen": True})
+    assert sp.get("ok") is True and sp.get("hide_last_seen") is True, sp
+
+    synced = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": accb, "p_after_rev": 0, "p_mark_read_id": None, "p_is_typing": False})
+    assert synced.get("ok") is True, synced
+    partner = synced["partner"]
+    assert partner["is_online"] is False and partner["last_seen_at"] is None, partner
+    print("SUPABASE_PRIVACY_CONTROLS_OK")
+
+
 def test_rls_blocked() -> None:
     for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks", "wesal_groups", "wesal_group_keys"):
         req = urllib.request.Request(
@@ -252,6 +288,7 @@ def main() -> None:
     test_auto_pairing_flow()
     test_phone_friends_flow()
     test_group_chat_flow()
+    test_privacy_controls()
     test_rls_blocked()
 
 

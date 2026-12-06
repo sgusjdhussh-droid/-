@@ -1,9 +1,11 @@
 package com.wesal.chat
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.work.Constraints
@@ -18,17 +20,60 @@ class WesalApp : Application() {
     lateinit var store: LocalStore
         private set
 
+    private var startedActivities = 0
+    private var lastBackgroundMs: Long = 0L
+    private var firstForeground = true
+
     override fun onCreate() {
         super.onCreate()
         store = LocalStore(this)
         applySavedTheme(store.isDarkMode())
         NotificationHelper.ensureChannels(this)
         schedulePeriodicFallback(this)
+        if (store.isAppLockEnabled()) appLocked = true
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) {
+                if (startedActivities == 0) {
+                    // App came to foreground: re-lock after 45s away (or on cold start)
+                    val awayMs = if (firstForeground) Long.MAX_VALUE else System.currentTimeMillis() - lastBackgroundMs
+                    if (store.isAppLockEnabled() && awayMs > 45_000L) appLocked = true
+                    firstForeground = false
+                }
+                startedActivities++
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                startedActivities--
+                if (startedActivities <= 0) {
+                    startedActivities = 0
+                    lastBackgroundMs = System.currentTimeMillis()
+                }
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
     }
 
     companion object {
         @Volatile
         var activeRoomHash: String? = null
+
+        /** True while the app-lock PIN must be entered before showing any content. */
+        @Volatile
+        var appLocked: Boolean = false
+
+        /** Launches the lock screen if the app is currently locked. Call from Activity.onResume. */
+        fun guardWithLock(activity: Activity) {
+            if (activity is LockActivity) return
+            val store = LocalStore(activity)
+            if (appLocked && store.isAppLockEnabled()) {
+                activity.startActivity(Intent(activity, LockActivity::class.java))
+            }
+        }
 
         fun applySavedTheme(dark: Boolean) {
             AppCompatDelegate.setDefaultNightMode(

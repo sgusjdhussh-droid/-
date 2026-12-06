@@ -232,7 +232,7 @@ class MessagesAdapter(
             else Color.TRANSPARENT
         )
 
-        tvTime.text = TimeFormatter.formatTime(m.createdAtMs)
+        tvTime.text = TimeFormatter.formatTime(m.createdAtMs) + if (m.disappearSec > 0) " ⏳" else ""
 
         if (m.isDeleted) {
             replyBox.visibility = View.GONE

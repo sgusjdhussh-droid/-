@@ -26,6 +26,7 @@ data class SavedRoom(
     val lastNotifiedId: Long = 0L,
     val unreadCount: Int = 0,
     val partnerOnline: Boolean = false,
+    val disappearingHours: Int = 0,
     val createdAt: Long = System.currentTimeMillis()
 ) {
     fun isAutoPaired(): Boolean = normalizedSecret.startsWith(CryptoManager.ECDH_PREFIX)
@@ -69,6 +70,7 @@ data class SavedRoom(
         put("lastNotifiedId", lastNotifiedId)
         put("unreadCount", unreadCount)
         put("partnerOnline", partnerOnline)
+        put("disappearingHours", disappearingHours)
         put("createdAt", createdAt)
     }
 
@@ -97,6 +99,7 @@ data class SavedRoom(
             lastNotifiedId = o.optLong("lastNotifiedId", 0L),
             unreadCount = o.optInt("unreadCount", 0),
             partnerOnline = o.optBoolean("partnerOnline", false),
+            disappearingHours = o.optInt("disappearingHours", 0),
             createdAt = o.optLong("createdAt", System.currentTimeMillis())
         )
     }
@@ -139,6 +142,7 @@ data class ChatMessage(
     val mediaBase64: String = "",
     val mediaMime: String = "",
     val durationSec: Int = 0,
+    val disappearSec: Int = 0,
     val reply: ReplyRef? = null,
     val reactions: Map<String, String> = emptyMap(),
     val isDeleted: Boolean = false,
@@ -161,6 +165,7 @@ data class ChatMessage(
         if (mediaBase64.isNotEmpty()) put("m", mediaBase64)
         if (mediaMime.isNotEmpty()) put("mm", mediaMime)
         if (durationSec > 0) put("d", durationSec)
+        if (disappearSec > 0) put("x", disappearSec)
         if (reply != null) put("r", reply.toJson())
     }.toString()
 
@@ -174,6 +179,7 @@ data class ChatMessage(
         put("mediaBase64", mediaBase64)
         put("mediaMime", mediaMime)
         put("durationSec", durationSec)
+        put("disappearSec", disappearSec)
         if (reply != null) put("reply", reply.toJson())
         val rxObj = JSONObject()
         reactions.forEach { (k, v) -> rxObj.put(k, v) }
@@ -209,6 +215,7 @@ data class ChatMessage(
                 mediaBase64 = o.optString("mediaBase64", ""),
                 mediaMime = o.optString("mediaMime", ""),
                 durationSec = o.optInt("durationSec", 0),
+                disappearSec = o.optInt("disappearSec", 0),
                 reply = ReplyRef.fromJson(o.optJSONObject("reply")),
                 reactions = rxMap,
                 isDeleted = o.optBoolean("isDeleted", false),

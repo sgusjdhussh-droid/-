@@ -188,6 +188,7 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        WesalApp.guardWithLock(this)
         WesalApp.activeRoomHash = room.roomHash
         NotificationHelper.cancelRoomNotification(this, room.roomHash)
         nameSyncPending = true
@@ -246,6 +247,12 @@ class ChatActivity : AppCompatActivity() {
             menu.menu.add(0, 2, 1, "🔍 بحث في الرسائل")
             menu.menu.add(0, 3, 2, "🧹 مسح المحادثة للطرفين")
             menu.menu.add(0, 4, 3, "🚪 مغادرة وحذف المحادثة")
+            val disappearText = when (room.disappearingHours) {
+                24 -> "⏳ رسائل ذاتية الاختفاء: ٢٤ ساعة ✓"
+                24 * 7 -> "⏳ رسائل ذاتية الاختفاء: ٧ أيام ✓"
+                else -> "⏳ رسائل ذاتية الاختفاء: إيقاف"
+            }
+            menu.menu.add(0, 6, 5, disappearText)
             if (isPhoneDm) {
                 val blockText = if (room.iBlocked) "🔓 إلغاء الحظر" else "🔒 حظر الاتصال"
                 menu.menu.add(0, 5, 4, blockText)
@@ -257,6 +264,7 @@ class ChatActivity : AppCompatActivity() {
                     3 -> confirmClearChat()
                     4 -> confirmLeaveRoom()
                     5 -> toggleBlockPhoneUser()
+                    6 -> showDisappearingDialog()
                 }
                 true
             }
@@ -859,7 +867,10 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    private fun dispatchOptimisticMessage(msg: ChatMessage) {
+    private fun dispatchOptimisticMessage(rawMsg: ChatMessage) {
+        val msg = if (rawMsg.disappearSec <= 0 && room.disappearingHours > 0) {
+            rawMsg.copy(disappearSec = room.disappearingHours * 3600)
+        } else rawMsg
         lastActivityMs = System.currentTimeMillis()
         messages.add(msg)
         renderMessages(scrollToEnd = true)
@@ -940,7 +951,8 @@ class ChatActivity : AppCompatActivity() {
 
     private suspend fun performSyncOnce() {
         val highestServerId = messages.maxOfOrNull { it.id }?.takeIf { it > 0L }
-        val typingToSend = pendingTypingSignal ?: if (isCurrentlyTyping) true else null
+        val typingToSend = if (store.isHideTyping()) false
+            else pendingTypingSignal ?: if (isCurrentlyTyping) true else null
         pendingTypingSignal = null
 
         val nameEnc = if (nameSyncPending) {
@@ -1086,12 +1098,15 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun renderMessages(scrollToEnd: Boolean) {
-        val visible = if (searchQuery.isNotBlank()) {
-            messages.filter { !it.isDeleted && it.text.contains(searchQuery, ignoreCase = true) }
-        } else {
-            messages
+        val nowMs = System.currentTimeMillis()
+        val alive = messages.filter {
+            !(it.disappearSec > 0 && it.id > 0L && nowMs - it.createdAtMs > it.disappearSec * 1000L)
         }
-
+        val visible = if (searchQuery.isNotBlank()) {
+            alive.filter { !it.isDeleted && it.text.contains(searchQuery, ignoreCase = true) }
+        } else {
+            alive
+        }
         b.emptyChatHint.visibility = if (visible.isEmpty() && searchQuery.isBlank()) View.VISIBLE else View.GONE
 
         val rows = ArrayList<ChatRow>(visible.size + 8)
@@ -1318,6 +1333,28 @@ class ChatActivity : AppCompatActivity() {
                     WesalApp.syncBackgroundServiceState(this@ChatActivity)
                     finish()
                 }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Per-chat disappearing messages: new messages vanish from both devices after the chosen period. */
+    private fun showDisappearingDialog() {
+        val options = arrayOf("إيقاف", "بعد ٢٤ ساعة ⏳", "بعد ٧ أيام ⏳")
+        val values = intArrayOf(0, 24, 24 * 7)
+        val checked = values.indexOf(room.disappearingHours).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("⏳ رسائل ذاتية الاختفاء")
+            .setSingleChoiceItems(options, checked) { dlg, which ->
+                val hours = values[which]
+                room = room.copy(disappearingHours = hours)
+                store.updateRoom(room.roomHash) { it.copy(disappearingHours = hours) }
+                dlg.dismiss()
+                Toast.makeText(
+                    this,
+                    if (hours <= 0) "تم إيقاف الاختفاء الذاتي" else "الرسائل الجديدة هتختفي بعد ${if (hours == 24) "٢٤ ساعة" else "٧ أيام"} ⏳",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
             .setNegativeButton("إلغاء", null)
             .show()

@@ -268,6 +268,50 @@ class LocalStore(context: Context) {
         prefs.edit().remove(KEY_APP_LOCK_PIN_HASH).apply()
     }
 
+    // --- Scheduled messages (local, sent when due) ---
+    fun getScheduledMessages(): List<ScheduledMessage> {
+        val raw = prefs.getString(KEY_SCHEDULED, null) ?: return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            val out = ArrayList<ScheduledMessage>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out.add(
+                    ScheduledMessage(
+                        roomHash = o.optString("roomHash", ""),
+                        clientMsgId = o.optString("clientMsgId", ""),
+                        text = o.optString("text", ""),
+                        sendAtMs = o.optLong("sendAtMs", 0L)
+                    )
+                )
+            }
+            out.filter { it.roomHash.isNotBlank() && it.text.isNotBlank() }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun saveScheduledMessages(list: List<ScheduledMessage>) {
+        val arr = org.json.JSONArray()
+        for (s in list) {
+            arr.put(org.json.JSONObject().apply {
+                put("roomHash", s.roomHash)
+                put("clientMsgId", s.clientMsgId)
+                put("text", s.text)
+                put("sendAtMs", s.sendAtMs)
+            })
+        }
+        prefs.edit().putString(KEY_SCHEDULED, arr.toString()).apply()
+    }
+
+    fun addScheduledMessage(item: ScheduledMessage) {
+        saveScheduledMessages(getScheduledMessages() + item)
+    }
+
+    fun removeScheduledMessage(clientMsgId: String) {
+        saveScheduledMessages(getScheduledMessages().filter { it.clientMsgId != clientMsgId })
+    }
+
     fun isLiveBgEnabled(): Boolean = prefs.getBoolean(KEY_LIVE_BG, true)
 
     fun setLiveBgEnabled(enabled: Boolean) {
@@ -427,6 +471,7 @@ class LocalStore(context: Context) {
         private const val KEY_HIDE_LAST_SEEN = "privacy_hide_last_seen"
         private const val KEY_HIDE_TYPING = "privacy_hide_typing"
         private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
+        private const val KEY_SCHEDULED = "scheduled_messages_v1"
         private const val KEY_AUTO_OPEN = "auto_open_chat"
         private const val KEY_PENDING_PRIV = "pending_ecdh_priv"
         private const val KEY_PENDING_PUB = "pending_ecdh_pub"

@@ -210,6 +210,25 @@ object SupabaseApi {
         }
     }
 
+    /** Edits my own message payload (sender-only, enforced server-side). Returns the new rev. */
+    suspend fun editMessage(
+        roomHash: String,
+        deviceId: String,
+        messageId: Long,
+        payloadEnc: String
+    ): ApiResult<Long> {
+        val body = JSONObject().apply {
+            put("p_room_hash", roomHash)
+            put("p_device_id", deviceId)
+            put("p_message_id", messageId)
+            put("p_payload_enc", payloadEnc)
+        }
+        return when (val res = callRpc("wesal_edit_message", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optLong("rev", 0L))
+            is ApiResult.Error -> res
+        }
+    }
+
     suspend fun deleteMessage(
         roomHash: String,
         deviceId: String,
@@ -942,6 +961,12 @@ object SupabaseApi {
                 mediaMime = p.optString("mm", ""),
                 durationSec = p.optInt("d", 0),
                 disappearSec = p.optInt("x", 0),
+                edited = p.optInt("e", 0) == 1,
+                pollQuestion = p.optJSONObject("poll")?.optString("q", "").orEmpty(),
+                pollOptions = buildList {
+                    val arr = p.optJSONObject("poll")?.optJSONArray("o")
+                    if (arr != null) for (i in 0 until arr.length()) add(arr.optString(i, ""))
+                },
                 reply = ReplyRef.fromJson(p.optJSONObject("r")),
                 reactions = raw.reactions,
                 isDeleted = false,

@@ -14,7 +14,6 @@ import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
@@ -50,7 +49,9 @@ class MessagesAdapter(
     private val onVoiceToggle: (ChatMessage) -> Unit,
     private val onReplyClick: (Long) -> Unit,
     private val onRetryClick: (ChatMessage) -> Unit,
-    private val onSwipeReply: (ChatMessage) -> Unit = {}
+    private val onSwipeReply: (ChatMessage) -> Unit = {},
+    private val onPollVote: (ChatMessage, String) -> Unit = { _, _ -> },
+    private val onDoubleTapReact: (ChatMessage) -> Unit = {}
 ) : ListAdapter<ChatRow, RecyclerView.ViewHolder>(RowDiff) {
 
     /** Message at an adapter position (for swipe gestures), or null for headers. */
@@ -63,6 +64,9 @@ class MessagesAdapter(
 
     /** accountId -> display name, used to label senders inside group chats. */
     var groupSenderNames: Map<String, String> = emptyMap()
+
+    /** My own device/account id, used to highlight my poll vote. */
+    var myDeviceId: String = ""
 
     /** Set to true by the host after the first render: only messages arriving afterwards animate in. */
     var animateNewMessages: Boolean = false
@@ -95,6 +99,19 @@ class MessagesAdapter(
             is ChatRow.Msg -> {
                 if (holder is OutVH) holder.bind(row)
                 else if (holder is InVH) holder.bind(row)
+                val detector = android.view.GestureDetector(
+                    holder.itemView.context,
+                    object : android.view.GestureDetector.SimpleOnGestureListener() {
+                        override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                            onDoubleTapReact(row.message)
+                            return true
+                        }
+                    }
+                )
+                holder.itemView.setOnTouchListener { _, ev ->
+                    detector.onTouchEvent(ev)
+                    false
+                }
                 val key = row.message.clientMsgId.ifBlank { "id:${row.message.id}" }
                 val isNew = seenMsgKeys.add(key)
                 if (isNew && animateNewMessages) {
@@ -110,6 +127,10 @@ class MessagesAdapter(
     }
 
     private class SimpleVH(view: View) : RecyclerView.ViewHolder(view)
+
+    companion object {
+        val POLL_EMOJIS: List<String> = listOf("1️⃣", "2️⃣", "3️⃣", "4️⃣")
+    }
     private class DateVH(val b: ItemDateHeaderBinding) : RecyclerView.ViewHolder(b.root)
 
     inner class OutVH(val b: ItemMessageOutBinding) : RecyclerView.ViewHolder(b.root) {
@@ -131,6 +152,7 @@ class MessagesAdapter(
                 tvBody = b.tvBody,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
+                pollBox = b.pollBox,
                 tvSenderName = null,
                 bubbleBgRes = R.drawable.bg_bubble_out,
                 senderName = "",
@@ -192,6 +214,7 @@ class MessagesAdapter(
                 tvBody = b.tvBody,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
+                pollBox = b.pollBox,
                 tvSenderName = b.tvSenderName,
                 bubbleBgRes = R.drawable.bg_bubble_in,
                 senderName = groupSenderNames[m.senderDeviceId].orEmpty(),
@@ -211,11 +234,12 @@ class MessagesAdapter(
         ivPhoto: ImageView,
         voiceBox: LinearLayout,
         btnPlayVoice: ImageButton,
-        pbVoice: ProgressBar,
+        pbVoice: WaveformView,
         tvVoiceDuration: TextView,
         tvBody: TextView,
         tvTime: TextView,
         tvReactions: TextView,
+        pollBox: LinearLayout,
         tvSenderName: TextView?,
         bubbleBgRes: Int,
         senderName: String,
@@ -242,7 +266,8 @@ class MessagesAdapter(
             else Color.TRANSPARENT
         )
 
-        tvTime.text = TimeFormatter.formatTime(m.createdAtMs) + if (m.disappearSec > 0) " ⏳" else ""
+        tvTime.text = TimeFormatter.formatTime(m.createdAtMs) +
+            (if (m.edited) " • معدّلة" else "") + if (m.disappearSec > 0) " ⏳" else ""
 
         if (m.isDeleted) {
             replyBox.visibility = View.GONE
@@ -364,7 +389,8 @@ class MessagesAdapter(
         if (m.msgType == "voice" && m.mediaBase64.isNotEmpty()) {
             voiceBox.visibility = View.VISIBLE
             btnPlayVoice.setImageResource(if (row.isVoicePlaying) R.drawable.ic_pause else R.drawable.ic_play)
-            pbVoice.progress = if (row.isVoicePlaying) row.voiceProgress else 0
+            pbVoice.seed = m.clientMsgId.ifBlank { "id:${m.id}" }
+            pbVoice.progressPercent = if (row.isVoicePlaying) row.voiceProgress else 0
             val durText = if (row.isVoicePlaying) {
                 "🎤 ${TimeFormatter.formatDuration(row.voicePositionSec)} / ${TimeFormatter.formatDuration(m.durationSec)}"
             } else {
@@ -378,7 +404,7 @@ class MessagesAdapter(
         }
 
         // Text body
-        if (m.text.isNotEmpty()) {
+        if (m.text.isNotEmpty() && m.pollQuestion.isBlank()) {
             tvBody.visibility = View.VISIBLE
             tvBody.setTypeface(null, Typeface.NORMAL)
             tvBody.setTextColor(normalTextColor)
@@ -412,8 +438,53 @@ class MessagesAdapter(
             tvBody.visibility = View.GONE
         }
 
+        // Poll card (votes ride on the reactions map: one option-emoji per voter)
+        if (m.pollQuestion.isNotBlank() && m.pollOptions.isNotEmpty()) {
+            pollBox.visibility = View.VISIBLE
+            pollBox.removeAllViews()
+            val totalVotes = m.reactions.values.count { it in POLL_EMOJIS }
+            val questionView = TextView(ctx).apply {
+                text = "📊 ${m.pollQuestion}"
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(normalTextColor)
+            }
+            pollBox.addView(questionView)
+            for ((idx, option) in m.pollOptions.withIndex()) {
+                val emoji = POLL_EMOJIS.getOrElse(idx) { "" }
+                val votes = m.reactions.values.count { it == emoji }
+                val pct = if (totalVotes > 0) (votes * 100 / totalVotes) else 0
+                val mine = m.reactions[myDeviceId] == emoji
+                val rowView = TextView(ctx).apply {
+                    text = "${if (mine) "✅" else "▫️"} $option   •   $votes صوت ($pct٪)"
+                    textSize = 13.5f
+                    setTextColor(normalTextColor)
+                    setBackgroundResource(R.drawable.bg_reply_quote)
+                    setPadding(
+                        (10 * density).toInt(), (8 * density).toInt(),
+                        (10 * density).toInt(), (8 * density).toInt()
+                    )
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = (6 * density).toInt() }
+                    setOnClickListener { onPollVote(m, emoji) }
+                }
+                pollBox.addView(rowView)
+            }
+            val footer = TextView(ctx).apply {
+                text = if (totalVotes == 0) "كن أول واحد يصوّت 👆" else "إجمالي الأصوات: $totalVotes"
+                textSize = 11f
+                setTextColor(metaTextColor)
+            }
+            pollBox.addView(footer)
+        } else {
+            pollBox.visibility = View.GONE
+            pollBox.removeAllViews()
+        }
+
         // Reactions pill
-        if (m.reactions.isNotEmpty()) {
+        if (m.reactions.isNotEmpty() && m.pollQuestion.isBlank()) {
             val counts = linkedMapOf<String, Int>()
             m.reactions.values.filter { it.isNotBlank() }.forEach { emoji ->
                 counts[emoji] = (counts[emoji] ?: 0) + 1
@@ -422,6 +493,10 @@ class MessagesAdapter(
                 tvReactions.visibility = View.VISIBLE
                 val label = counts.entries.joinToString(" ") { (e, c) ->
                     if (c > 1) "$e $c" else e
+                }
+                if (tvReactions.tag != label) {
+                    tvReactions.tag = label
+                    UiKit.pop(tvReactions)
                 }
                 tvReactions.text = label
                 tvReactions.setOnClickListener { onLongPress(m) }

@@ -186,6 +186,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         WesalApp.guardWithLock(this)
+        flushDueScheduledGlobal()
         refreshStatuses()
         WesalApp.activeRoomHash = null
         updateActiveView()
@@ -2447,6 +2448,41 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } catch (_: Throwable) {
+        }
+    }
+
+    /** Sends due scheduled messages for rooms that are not currently open. */
+    private fun flushDueScheduledGlobal() {
+        val now = System.currentTimeMillis()
+        val due = store.getScheduledMessages().filter { it.sendAtMs <= now }
+        if (due.isEmpty()) return
+        val deviceId = store.getOrCreateDeviceId()
+        lifecycleScope.launch {
+            for (s in due) {
+                val room = store.getRoom(s.roomHash)
+                if (room == null) {
+                    store.removeScheduledMessage(s.clientMsgId)
+                    continue
+                }
+                try {
+                    val msg = ChatMessage(
+                        id = 0L, rev = 0L,
+                        clientMsgId = s.clientMsgId,
+                        senderDeviceId = deviceId,
+                        msgType = "text",
+                        text = s.text,
+                        createdAtMs = System.currentTimeMillis(),
+                        sendState = SendState.SENDING
+                    )
+                    val enc = withContext(Dispatchers.Default) {
+                        val key = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
+                        CryptoManager.encryptString(msg.toPayloadJson(), key)
+                    }
+                    val res = SupabaseApi.sendMessage(room.roomHash, deviceId, s.clientMsgId, "text", enc)
+                    if (res is ApiResult.Success) store.removeScheduledMessage(s.clientMsgId)
+                } catch (_: Throwable) {
+                }
+            }
         }
     }
 

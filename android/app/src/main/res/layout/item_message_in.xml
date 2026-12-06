@@ -120,14 +120,10 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <ProgressBar
+                <com.wesal.chat.WaveformView
                     android:id="@+id/pbVoice"
-                    style="?android:attr/progressBarStyleHorizontal"
                     android:layout_width="match_parent"
-                    android:layout_height="6dp"
-                    android:max="100"
-                    android:progress="0"
-                    android:progressTint="@color/brand_primary" />
+                    android:layout_height="26dp" />
 
                 <TextView
                     android:id="@+id/tvVoiceDuration"
@@ -141,6 +137,14 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Poll card -->
+        <LinearLayout
+            android:id="@+id/pollBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp"
+            android:orientation="vertical"
+            android:visibility="gone" />
         <!-- Text body -->
         <TextView
             android:id="@+id/tvBody"

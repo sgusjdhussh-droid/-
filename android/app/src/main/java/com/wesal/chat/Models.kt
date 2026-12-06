@@ -27,6 +27,8 @@ data class SavedRoom(
     val unreadCount: Int = 0,
     val partnerOnline: Boolean = false,
     val disappearingHours: Int = 0,
+    val pinnedMsgId: Long = 0L,
+    val pinnedPreview: String = "",
     val createdAt: Long = System.currentTimeMillis()
 ) {
     fun isAutoPaired(): Boolean = normalizedSecret.startsWith(CryptoManager.ECDH_PREFIX)
@@ -71,6 +73,8 @@ data class SavedRoom(
         put("unreadCount", unreadCount)
         put("partnerOnline", partnerOnline)
         put("disappearingHours", disappearingHours)
+        put("pinnedMsgId", pinnedMsgId)
+        put("pinnedPreview", pinnedPreview)
         put("createdAt", createdAt)
     }
 
@@ -100,6 +104,8 @@ data class SavedRoom(
             unreadCount = o.optInt("unreadCount", 0),
             partnerOnline = o.optBoolean("partnerOnline", false),
             disappearingHours = o.optInt("disappearingHours", 0),
+            pinnedMsgId = o.optLong("pinnedMsgId", 0L),
+            pinnedPreview = o.optString("pinnedPreview", ""),
             createdAt = o.optLong("createdAt", System.currentTimeMillis())
         )
     }
@@ -143,6 +149,9 @@ data class ChatMessage(
     val mediaMime: String = "",
     val durationSec: Int = 0,
     val disappearSec: Int = 0,
+    val edited: Boolean = false,
+    val pollQuestion: String = "",
+    val pollOptions: List<String> = emptyList(),
     val reply: ReplyRef? = null,
     val reactions: Map<String, String> = emptyMap(),
     val isDeleted: Boolean = false,
@@ -166,6 +175,15 @@ data class ChatMessage(
         if (mediaMime.isNotEmpty()) put("mm", mediaMime)
         if (durationSec > 0) put("d", durationSec)
         if (disappearSec > 0) put("x", disappearSec)
+        if (edited) put("e", 1)
+        if (pollQuestion.isNotBlank()) {
+            put("poll", JSONObject().apply {
+                put("q", pollQuestion)
+                val arr = org.json.JSONArray()
+                for (opt in pollOptions) arr.put(opt)
+                put("o", arr)
+            })
+        }
         if (reply != null) put("r", reply.toJson())
     }.toString()
 
@@ -180,6 +198,11 @@ data class ChatMessage(
         put("mediaMime", mediaMime)
         put("durationSec", durationSec)
         put("disappearSec", disappearSec)
+        put("edited", edited)
+        put("pollQuestion", pollQuestion)
+        val pollArr = org.json.JSONArray()
+        for (opt in pollOptions) pollArr.put(opt)
+        put("pollOptions", pollArr)
         if (reply != null) put("reply", reply.toJson())
         val rxObj = JSONObject()
         reactions.forEach { (k, v) -> rxObj.put(k, v) }
@@ -216,6 +239,12 @@ data class ChatMessage(
                 mediaMime = o.optString("mediaMime", ""),
                 durationSec = o.optInt("durationSec", 0),
                 disappearSec = o.optInt("disappearSec", 0),
+                edited = o.optBoolean("edited", false),
+                pollQuestion = o.optString("pollQuestion", ""),
+                pollOptions = buildList {
+                    val arr = o.optJSONArray("pollOptions")
+                    if (arr != null) for (i in 0 until arr.length()) add(arr.optString(i, ""))
+                },
                 reply = ReplyRef.fromJson(o.optJSONObject("reply")),
                 reactions = rxMap,
                 isDeleted = o.optBoolean("isDeleted", false),
@@ -446,3 +475,11 @@ data class OwnerStatuses(
 
 /** Per-viewer wrapped status key sent when posting. */
 data class StatusKeyInput(val viewerHash: String, val wrappedKeyEnc: String)
+
+/** A locally scheduled outgoing text message (sent automatically when due). */
+data class ScheduledMessage(
+    val roomHash: String,
+    val clientMsgId: String,
+    val text: String,
+    val sendAtMs: Long
+)

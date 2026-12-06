@@ -261,6 +261,7 @@ class ChatActivity : AppCompatActivity() {
                 else -> "⏳ رسائل ذاتية الاختفاء: إيقاف"
             }
             menu.menu.add(0, 6, 5, disappearText)
+            menu.menu.add(0, 7, 6, "📊 استطلاع رأي")
             if (isPhoneDm) {
                 val blockText = if (room.iBlocked) "🔓 إلغاء الحظر" else "🔒 حظر الاتصال"
                 menu.menu.add(0, 5, 4, blockText)
@@ -273,6 +274,7 @@ class ChatActivity : AppCompatActivity() {
                     4 -> confirmLeaveRoom()
                     5 -> toggleBlockPhoneUser()
                     6 -> showDisappearingDialog()
+                    7 -> showPollDialog()
                 }
                 true
             }
@@ -404,8 +406,11 @@ class ChatActivity : AppCompatActivity() {
             onVoiceToggle = { msg -> toggleVoicePlayback(msg) },
             onReplyClick = { targetId -> jumpToMessage(targetId) },
             onRetryClick = { msg -> retryFailedMessage(msg) },
-            onSwipeReply = { msg -> startReply(msg) }
+            onSwipeReply = { msg -> startReply(msg) },
+            onPollVote = { msg, emoji -> sendReaction(msg, emoji) },
+            onDoubleTapReact = { msg -> if (!msg.isDeleted && msg.id > 0L) sendReaction(msg, "❤️") }
         )
+        adapter.myDeviceId = deviceId
         attachSwipeToReply()
         b.rvMessages.layoutManager = layoutManager
         b.rvMessages.adapter = adapter
@@ -485,6 +490,17 @@ class ChatActivity : AppCompatActivity() {
 
         b.btnCancelRec.setOnClickListener { cancelVoiceRecording() }
         b.btnSendRec.setOnClickListener { finishAndSendVoiceRecording() }
+        b.btnSendOrMic.setOnLongClickListener {
+            showScheduleDialog()
+            true
+        }
+        b.pinnedBar.setOnClickListener {
+            if (room.pinnedMsgId > 0L) jumpToMessage(room.pinnedMsgId)
+        }
+        b.btnUnpin.setOnClickListener { pinMessage(null) }
+        b.scheduledBar.setOnClickListener { confirmCancelScheduled() }
+        updatePinnedBar()
+        updateScheduledBar()
     }
 
     private fun updateSendOrMicIcon() {
@@ -1047,6 +1063,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private suspend fun performSyncOnce() {
+        flushDueScheduled()
         val highestServerId = messages.maxOfOrNull { it.id }?.takeIf { it > 0L }
         val typingToSend = if (store.isHideTyping()) false
             else pendingTypingSignal ?: if (isCurrentlyTyping) true else null
@@ -1382,6 +1399,21 @@ class ChatActivity : AppCompatActivity() {
             }
         }
 
+        sb.actPin.setOnClickListener {
+            dlg.dismiss()
+            pinMessage(msg)
+        }
+        sb.actEdit.visibility = if (isMine && msg.msgType == "text" && msg.pollQuestion.isBlank() && msg.id > 0L && msg.text.isNotBlank()) View.VISIBLE else View.GONE
+        sb.actEdit.setOnClickListener {
+            dlg.dismiss()
+            showEditMessageDialog(msg)
+        }
+        sb.actJourney.visibility = if (isMine && msg.id > 0L) View.VISIBLE else View.GONE
+        sb.actJourney.setOnClickListener {
+            dlg.dismiss()
+            showMessageJourney(msg)
+        }
+
         val isMine = msg.senderDeviceId == deviceId
         sb.actDelete.visibility = if (isMine) View.VISIBLE else View.GONE
         sb.actDelete.setOnClickListener {
@@ -1504,6 +1536,225 @@ class ChatActivity : AppCompatActivity() {
             }
             .setNegativeButton("إلغاء", null)
             .show()
+    }
+
+    // ---------- v1.8: pin / edit / journey / polls / scheduling ----------
+
+    private fun pinMessage(msg: ChatMessage?) {
+        val id = msg?.id ?: 0L
+        val preview = msg?.summaryPreview()?.take(90).orEmpty()
+        room = room.copy(pinnedMsgId = id, pinnedPreview = preview)
+        store.updateRoom(room.roomHash) { it.copy(pinnedMsgId = id, pinnedPreview = preview) }
+        updatePinnedBar()
+        Toast.makeText(
+            this,
+            if (msg == null) "تم إلغاء التثبيت" else "تم تثبيت الرسالة 📌",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun updatePinnedBar() {
+        if (room.pinnedMsgId > 0L) {
+            b.pinnedBar.visibility = View.VISIBLE
+            b.tvPinnedText.text = room.pinnedPreview.ifBlank { "رسالة مثبّتة" }
+        } else {
+            b.pinnedBar.visibility = View.GONE
+        }
+    }
+
+    private fun showEditMessageDialog(msg: ChatMessage) {
+        val input = EditText(this).apply {
+            setText(msg.text)
+            setSelection(msg.text.length)
+            minLines = 1
+            maxLines = 5
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("✏️ تعديل الرسالة")
+            .setView(container)
+            .setPositiveButton("حفظ") { _, _ ->
+                val newText = input.text?.toString()?.trim().orEmpty()
+                if (newText.isBlank() || newText == msg.text) return@setPositiveButton
+                val updated = msg.copy(text = newText, edited = true)
+                lifecycleScope.launch {
+                    val enc = withContext(Dispatchers.Default) {
+                        CryptoManager.encryptString(updated.toPayloadJson(), getOrDeriveKey())
+                    }
+                    when (SupabaseApi.editMessage(room.roomHash, deviceId, msg.id, enc)) {
+                        is ApiResult.Success -> {
+                            val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
+                            if (idx >= 0) messages[idx] = updated
+                            persistCache()
+                            renderMessages(scrollToEnd = false)
+                            Toast.makeText(this@ChatActivity, "تم تعديل الرسالة ✏️", Toast.LENGTH_SHORT).show()
+                        }
+                        is ApiResult.Error ->
+                            Toast.makeText(this@ChatActivity, "تعذر تعديل الرسالة", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Message Journey: a visual timeline of this message's life. */
+    private fun showMessageJourney(msg: ChatMessage) {
+        val repliesCount = messages.count { it.reply?.msgId == msg.id && msg.id > 0L }
+        val read = partnerStatus?.lastReadMsgId?.let { msg.id in 1..it } == true
+        val text = buildString {
+            append("📤 أُرسلت: ").append(TimeFormatter.formatTime(msg.createdAtMs)).append("\n\n")
+            append(if (msg.id > 0L) "📥 وصلت واستُلمت على السيرفر ✓" else "⏳ لسه بتتبعت...").append("\n\n")
+            append(
+                when {
+                    room.isGroup -> "👥 دي مجموعة — القراءة بتتقاس بأعضاء المجموعة"
+                    read -> "👀 اتقرت من الطرف التاني ✓✓"
+                    msg.id > 0L -> "👀 لسه ما اتقرتش"
+                    else -> "👀 في الانتظار"
+                }
+            ).append("\n\n")
+            append(
+                if (repliesCount > 0) "↩️ اترد عليها $repliesCount مرة" else "↩️ مفيش ردود عليها لسه"
+            )
+            if (msg.edited) append("\n\n✏️ الرسالة دي معدّلة")
+            if (msg.disappearSec > 0) append("\n\n⏳ هتختفي ذاتياً بعد ").append(msg.disappearSec / 3600).append(" ساعة من إرسالها")
+            if (msg.reactions.isNotEmpty()) {
+                append("\n\n🎭 التفاعلات: ")
+                append(msg.reactions.values.groupingBy { it }.eachCount().entries.joinToString("  ") { (e, c) -> "$e $c" })
+            }
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🧭 رحلة الرسالة")
+            .setMessage(text)
+            .setPositiveButton("تمام", null)
+            .show()
+    }
+
+    private fun showPollDialog() {
+        val question = EditText(this).apply { hint = "سؤال الاستطلاع 📊" }
+        val opts = (1..4).map { i ->
+            EditText(this).apply { hint = "اختيار $i${if (i <= 2) "" else " (اختياري)"}" }
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(question)
+            for (o in opts) addView(o)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("📊 استطلاع رأي")
+            .setView(container)
+            .setPositiveButton("نشر الاستطلاع") { _, _ ->
+                val q = question.text?.toString()?.trim().orEmpty()
+                val options = opts.map { it.text?.toString()?.trim().orEmpty() }.filter { it.isNotBlank() }
+                if (q.isBlank() || options.size < 2) {
+                    Toast.makeText(this, "اكتب السؤال واختيارين على الأقل", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                clearReply()
+                dispatchOptimisticMessage(
+                    ChatMessage(
+                        id = 0L, rev = 0L,
+                        clientMsgId = UUID.randomUUID().toString(),
+                        senderDeviceId = deviceId,
+                        msgType = "text",
+                        text = q,
+                        pollQuestion = q,
+                        pollOptions = options.take(4),
+                        createdAtMs = System.currentTimeMillis(),
+                        sendState = SendState.SENDING
+                    )
+                )
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Long-press send: schedule the composed text instead of sending now. */
+    private fun showScheduleDialog() {
+        val text = b.etMessage.text?.toString()?.trim().orEmpty()
+        if (text.isBlank()) {
+            Toast.makeText(this, "اكتب رسالة الأول وبعدين اضغط مطولاً على زر الإرسال لجدولتها ⏰", Toast.LENGTH_LONG).show()
+            return
+        }
+        val now = System.currentTimeMillis()
+        val labels = arrayOf("بعد ساعة ⏰", "بعد ٣ ساعات ⏰", "بكرة ٩ الصبح ☀️", "بكرة نفس الوقت 📅")
+        val targets = longArrayOf(
+            now + 3_600_000L,
+            now + 3 * 3_600_000L,
+            nextMorning9(now),
+            now + 24 * 3_600_000L
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("⏰ جدولة الرسالة")
+            .setItems(labels) { _, which ->
+                store.addScheduledMessage(
+                    ScheduledMessage(room.roomHash, UUID.randomUUID().toString(), text, targets[which])
+                )
+                b.etMessage.text?.clear()
+                updateScheduledBar()
+                Toast.makeText(this, "اتجدولت ✓ هتتبعت ${labels[which]}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun nextMorning9(now: Long): Long {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 9)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        return cal.timeInMillis
+    }
+
+    private fun updateScheduledBar() {
+        val pending = store.getScheduledMessages().filter { it.roomHash == room.roomHash }
+        if (pending.isEmpty()) {
+            b.scheduledBar.visibility = View.GONE
+        } else {
+            val first = pending.minByOrNull { it.sendAtMs }!!
+            b.scheduledBar.visibility = View.VISIBLE
+            b.scheduledBar.text = "⏰ ${pending.size} رسالة مجدولة — أولها ${TimeFormatter.formatTime(first.sendAtMs)} (اضغط للإلغاء)"
+        }
+    }
+
+    private fun confirmCancelScheduled() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("إلغاء الرسائل المجدولة؟")
+            .setMessage("هيتم إلغاء كل الرسائل المجدولة في المحادثة دي.")
+            .setPositiveButton("إلغاء الجدولة") { _, _ ->
+                val mine = store.getScheduledMessages().filter { it.roomHash == room.roomHash }
+                for (s in mine) store.removeScheduledMessage(s.clientMsgId)
+                updateScheduledBar()
+            }
+            .setNegativeButton("رجوع", null)
+            .show()
+    }
+
+    /** Sends any due scheduled messages for this room. Called on every sync tick. */
+    private fun flushDueScheduled() {
+        val now = System.currentTimeMillis()
+        val due = store.getScheduledMessages().filter { it.roomHash == room.roomHash && it.sendAtMs <= now }
+        for (s in due) {
+            store.removeScheduledMessage(s.clientMsgId)
+            dispatchOptimisticMessage(
+                ChatMessage(
+                    id = 0L, rev = 0L,
+                    clientMsgId = s.clientMsgId,
+                    senderDeviceId = deviceId,
+                    msgType = "text",
+                    text = s.text,
+                    createdAtMs = System.currentTimeMillis(),
+                    sendState = SendState.SENDING
+                )
+            )
+        }
+        if (due.isNotEmpty()) updateScheduledBar()
     }
 
     /** Per-chat disappearing messages: new messages vanish from both devices after the chosen period. */

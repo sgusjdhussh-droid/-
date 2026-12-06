@@ -316,6 +316,47 @@ def test_statuses_flow() -> None:
     print("SUPABASE_STATUSES_FLOW_OK")
 
 
+def test_edit_message_flow() -> None:
+    """v1.8.0: wesal_edit_message is sender-only and bumps rev for delta sync."""
+    import secrets as _secrets
+
+    def phone_hash(e164: str) -> str:
+        return hashlib.sha256(f"wesal:v3:phone:{e164}".encode("utf-8")).hexdigest()
+
+    def token_hash() -> str:
+        return hashlib.sha256(f"wesal:v3:auth:{_secrets.token_hex(32)}".encode("utf-8")).hexdigest()
+
+    users = []
+    for i, prefix in enumerate(("2061", "2062")):
+        digits = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+        phone = f"+{prefix}{digits}"
+        h = phone_hash(phone)
+        tok = token_hash()
+        acc = f"ci_edit_{i}_" + uuid.uuid4().hex[:8]
+        r = rpc("wesal_register_phone", {"p_phone_hash": h, "p_phone_display": phone, "p_display_name": f"CI Edit {i}", "p_account_id": acc, "p_auth_token_hash": tok, "p_identity_pub_spki": chr(70 + i) * 120, "p_pin_verifier_hash": None, "p_priv_backup_enc": None})
+        assert r.get("ok") is True, r
+        users.append((h, tok, acc))
+
+    (ha, ta, acca), (hb, tb, accb) = users
+    opened = rpc("wesal_open_dm_by_phone", {"p_phone_hash": ha, "p_auth_token_hash": ta, "p_target_phone_hash": hb, "p_my_name_enc": "encA", "p_target_name_enc": "encB"})
+    assert opened.get("ok") is True, opened
+    room_hash = opened["room_hash"]
+
+    sent = rpc("wesal_send_message", {"p_room_hash": room_hash, "p_device_id": acca, "p_client_msg_id": "ci_edit_1", "p_msg_type": "text", "p_payload_enc": "iv:old"})
+    assert sent.get("ok") is True, sent
+    mid = sent["message"]["id"]
+
+    forbidden = rpc("wesal_edit_message", {"p_room_hash": room_hash, "p_device_id": accb, "p_message_id": mid, "p_payload_enc": "iv:hacked"})
+    assert forbidden.get("ok") is False, forbidden
+
+    edited = rpc("wesal_edit_message", {"p_room_hash": room_hash, "p_device_id": acca, "p_message_id": mid, "p_payload_enc": "iv:new"})
+    assert edited.get("ok") is True and edited.get("rev", 0) > sent["message"]["rev"], edited
+
+    synced = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": accb, "p_after_rev": 0, "p_is_typing": False})
+    assert synced.get("ok") is True and synced["messages"][0]["payload_enc"] == "iv:new", synced
+    print("SUPABASE_EDIT_MESSAGE_OK")
+
+
 def test_rls_blocked() -> None:
     for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks", "wesal_groups", "wesal_group_keys"):
         req = urllib.request.Request(
@@ -337,6 +378,7 @@ def main() -> None:
     test_group_chat_flow()
     test_privacy_controls()
     test_statuses_flow()
+    test_edit_message_flow()
     test_rls_blocked()
 
 

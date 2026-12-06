@@ -180,7 +180,7 @@ object GifPicker {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val size = (parent.resources.displayMetrics.widthPixels - 64) / 3
             val img = ImageView(activity).apply {
-                layoutParams = RecyclerParams(size)
+                layoutParams = recyclerParams(size)
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 setPadding(3, 3, 3, 3)
             }

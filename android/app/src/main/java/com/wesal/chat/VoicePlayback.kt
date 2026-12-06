@@ -21,6 +21,31 @@ object VoicePlayback {
     @Volatile
     var listener: Listener? = null
 
+    /** Set once from WesalApp so playback can guard itself with a foreground service. */
+    @Volatile
+    var appContext: android.content.Context? = null
+
+    private fun startGuardService() {
+        val ctx = appContext ?: return
+        try {
+            val intent = android.content.Intent(ctx, VoicePlaybackService::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                ctx.startForegroundService(intent)
+            } else {
+                ctx.startService(intent)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun stopGuardService() {
+        val ctx = appContext ?: return
+        try {
+            ctx.stopService(android.content.Intent(ctx, VoicePlaybackService::class.java))
+        } catch (_: Throwable) {
+        }
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private val bg = Executors.newSingleThreadExecutor()
     private var player: MediaPlayer? = null
@@ -57,6 +82,7 @@ object VoicePlayback {
         resolver = fileResolver
         stopPlayerOnly()
         currentKey = null
+        startGuardService()
         playKey(startKey, gen)
     }
 
@@ -110,6 +136,7 @@ object VoicePlayback {
             playKey(queue[idx + 1], gen)
         } else {
             queue = emptyList()
+            stopGuardService()
             listener?.onPlaybackChanged()
         }
     }
@@ -129,6 +156,7 @@ object VoicePlayback {
         queue = emptyList()
         stopPlayerOnly()
         currentKey = null
+        stopGuardService()
         listener?.onPlaybackChanged()
     }
 

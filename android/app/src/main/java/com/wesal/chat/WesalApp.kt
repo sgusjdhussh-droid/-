@@ -27,6 +27,7 @@ class WesalApp : Application() {
     override fun onCreate() {
         super.onCreate()
         store = LocalStore(this)
+        VoicePlayback.appContext = applicationContext
         applySavedTheme(store.isDarkMode())
         NotificationHelper.ensureChannels(this)
         schedulePeriodicFallback(this)

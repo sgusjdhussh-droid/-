@@ -1694,6 +1694,10 @@ class MainActivity : AppCompatActivity() {
         ) {
             if (myItems != null) openStatusViewer(myItems.ownerHash) else showPostStatusSheet()
         }
+        myCircle.setOnLongClickListener {
+            showStatusArchive()
+            true
+        }
         b.statusList.addView(myCircle)
 
         for (owner in statusOwners) {
@@ -1914,7 +1918,7 @@ class MainActivity : AppCompatActivity() {
                 if (url.isBlank() || !url.startsWith("http")) {
                     Toast.makeText(this, "حط رابط أغنية صحيح", Toast.LENGTH_SHORT).show()
                 } else {
-                    askStatusDuration(
+                    askStatusAudience(
                         StatusContent(
                             kind = "music",
                             text = captionInput.text?.toString()?.trim().orEmpty(),
@@ -1944,9 +1948,9 @@ class MainActivity : AppCompatActivity() {
             .setView(container)
             .setPositiveButton("متابعة") { _, _ ->
                 val caption = input.text?.toString()?.trim().orEmpty()
-                askStatusDuration(if (caption.isBlank()) content else content.copy(text = caption))
+                askStatusAudience(if (caption.isBlank()) content else content.copy(text = caption))
             }
-            .setNegativeButton("من غير كلام") { _, _ -> askStatusDuration(content) }
+            .setNegativeButton("من غير كلام") { _, _ -> askStatusAudience(content) }
             .show()
     }
 
@@ -2037,6 +2041,13 @@ class MainActivity : AppCompatActivity() {
                         friends[m.user.phoneHash] = m.user.identityPubSpki
                     }
                 }
+                // status privacy: keys are wrapped ONLY for the chosen audience
+                val (audMode, audSet) = store.getStatusAudience()
+                if (audMode == "only") {
+                    friends.keys.retainAll(audSet)
+                } else if (audMode == "except") {
+                    friends.keys.removeAll(audSet)
+                }
 
                 val keys = ArrayList<StatusKeyInput>()
                 suspend fun wrapFor(viewerHash: String, pubSpki: String): StatusKeyInput? =
@@ -2058,6 +2069,7 @@ class MainActivity : AppCompatActivity() {
                 val res = SupabaseApi.postStatus(myHash, store.getAuthTokenHash(), payloadEnc, keySalt, hours, keys)
                 withContext(Dispatchers.Main) {
                     if (res is ApiResult.Success) {
+                        store.addStatusArchive(content.kind, content.text, System.currentTimeMillis())
                         Toast.makeText(this@MainActivity, "تم نشر حالتك ✓ هتختفي بعد $hours ساعة", Toast.LENGTH_SHORT).show()
                         refreshStatuses(force = true)
                     } else {
@@ -2070,6 +2082,49 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** My past statuses (kept locally after they expire from the server). */
+    private fun showStatusArchive() {
+        val entries = store.getStatusArchive()
+        if (entries.isEmpty()) {
+            Toast.makeText(this, "أرشيف حالاتك فاضي — أي حالة تنشرها هتتحفظ هنا بعد ما تخلص 🗂", Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = entries.map { (kind, text, at) ->
+            val icon = when (kind) {
+                "photo" -> "📷"
+                "video" -> "🎬"
+                "music" -> "🎵"
+                else -> "✍️"
+            }
+            val body = text.replace("\n", " ").take(50).ifBlank { "حالة" }
+            val whenText = if (at > 0) TimeFormatter.formatRoomListTime(at) else ""
+            "$icon $body  ·  $whenText"
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🗂 أرشيف حالاتي (${entries.size})")
+            .setItems(labels) { _, which ->
+                val (kind, text, _) = entries[which]
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("حالة سابقة")
+                    .setMessage(
+                        when (kind) {
+                            "photo" -> "📷 صورة" + if (text.isNotBlank()) "\n\n$text" else ""
+                            "video" -> "🎬 فيديو" + if (text.isNotBlank()) "\n\n$text" else ""
+                            "music" -> "🎵 أغنية\n$text"
+                            else -> text.ifBlank { "✍️ حالة نصية" }
+                        }
+                    )
+                    .setPositiveButton("تمام", null)
+                    .show()
+            }
+            .setNeutralButton("🗑 مسح الأرشيف") { _, _ ->
+                store.clearStatusArchive()
+                Toast.makeText(this, "اتمسح الأرشيف", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
     }
 
     private fun showCreateGroupSheet() {

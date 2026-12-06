@@ -36,6 +36,7 @@ class CameraActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setTheme(WesalTheme.themeRes(this))
         b = ActivityCameraBinding.inflate(layoutInflater)
         setContentView(b.root)
         cameraExecutor = Executors.newSingleThreadExecutor()

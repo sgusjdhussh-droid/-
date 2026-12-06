@@ -43,6 +43,7 @@ class DiscoverActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setTheme(WesalTheme.themeRes(this))
         b = ActivityDiscoverBinding.inflate(layoutInflater)
         setContentView(b.root)
         store = LocalStore(this)

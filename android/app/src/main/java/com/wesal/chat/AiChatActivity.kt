@@ -105,6 +105,7 @@ class AiChatActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setTheme(WesalTheme.themeRes(this))
         b = ActivityAiChatBinding.inflate(layoutInflater)
         setContentView(b.root)
         store = LocalStore(this)
@@ -398,7 +399,7 @@ class AiChatActivity : AppCompatActivity() {
     private fun prepareAiImage(uri: android.net.Uri): Pair<android.graphics.Bitmap, String>? = try {
         val original = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
             ?: return null
-        val maxSide = 1024
+        val maxSide = 800
         val scale = minOf(1f, maxSide.toFloat() / maxOf(original.width, original.height).coerceAtLeast(1))
         val bmp = if (scale < 1f) {
             android.graphics.Bitmap.createScaledBitmap(original, (original.width * scale).toInt().coerceAtLeast(1), (original.height * scale).toInt().coerceAtLeast(1), true)

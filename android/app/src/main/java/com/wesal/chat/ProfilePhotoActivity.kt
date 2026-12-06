@@ -34,6 +34,7 @@ class ProfilePhotoActivity : AppCompatActivity() {
         // Block capture BEFORE any content is laid out.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
+        setTheme(WesalTheme.themeRes(this))
         b = ActivityProfilePhotoBinding.inflate(layoutInflater)
         setContentView(b.root)
 

@@ -19,6 +19,32 @@
         <item name="materialAlertDialogTheme">@style/Theme.Wesal.Dialog</item>
     </style>
 
+    <!-- User accent variants (Settings -> app colour). Violet = base theme. -->
+    <style name="Theme.Wesal.Teal" parent="Theme.Wesal">
+        <item name="colorPrimary">#0FA37F</item>
+        <item name="colorSecondary">#0FA37F</item>
+    </style>
+
+    <style name="Theme.Wesal.Blue" parent="Theme.Wesal">
+        <item name="colorPrimary">#2563EB</item>
+        <item name="colorSecondary">#2563EB</item>
+    </style>
+
+    <style name="Theme.Wesal.Pink" parent="Theme.Wesal">
+        <item name="colorPrimary">#DB2777</item>
+        <item name="colorSecondary">#DB2777</item>
+    </style>
+
+    <style name="Theme.Wesal.Orange" parent="Theme.Wesal">
+        <item name="colorPrimary">#EA580C</item>
+        <item name="colorSecondary">#EA580C</item>
+    </style>
+
+    <style name="Theme.Wesal.Green" parent="Theme.Wesal">
+        <item name="colorPrimary">#16A34A</item>
+        <item name="colorSecondary">#16A34A</item>
+    </style>
+
     <style name="Theme.Wesal.Fullscreen" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">#000000</item>
         <item name="android:statusBarColor">#000000</item>

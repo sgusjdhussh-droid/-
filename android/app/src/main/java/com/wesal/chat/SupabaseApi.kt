@@ -618,7 +618,8 @@ object SupabaseApi {
                             phoneDisplay = o.optString("phone_display", ""),
                             displayName = o.optString("display_name", ""),
                             isCreator = o.optBoolean("is_creator", false),
-                            role = o.optString("role", if (o.optBoolean("is_creator", false)) "owner" else "member")
+                            role = o.optString("role", if (o.optBoolean("is_creator", false)) "owner" else "member"),
+                            muted = o.optBoolean("muted", false)
                         )
                     )
                 }
@@ -638,6 +639,20 @@ object SupabaseApi {
             put("p_action", action)
         }
         return when (val res = callRpc("wesal_group_admin_action", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("ok", false))
+            is ApiResult.Error -> res
+        }
+    }
+
+    /** Group admin power: delete anyone's message for everyone (server-checked). */
+    suspend fun adminDeleteMessage(myPhoneHash: String, authTokenHash: String, roomHash: String, messageId: Long): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_room_hash", roomHash)
+            put("p_message_id", messageId)
+        }
+        return when (val res = callRpc("wesal_admin_delete_message", body)) {
             is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("ok", false))
             is ApiResult.Error -> res
         }

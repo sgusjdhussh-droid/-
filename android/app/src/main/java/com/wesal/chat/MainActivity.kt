@@ -253,6 +253,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setTheme(WesalTheme.themeRes(this))
         store = LocalStore(this)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
@@ -2894,6 +2895,34 @@ class MainActivity : AppCompatActivity() {
                 else "🌍 حسابك بقى عام — أي حد يقدر يراسلك",
                 Toast.LENGTH_LONG
             ).show()
+        }
+        // Accent picker: colourful dots, original violet first
+        run {
+            val density = resources.displayMetrics.density
+            fun dp(v: Int) = (v * density).toInt()
+            sb.accentRow.removeAllViews()
+            for (acc in WesalTheme.ACCENTS) {
+                val selected = store.getAccentKey() == acc.key
+                val dot = View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(10) }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(acc.primaryInt)
+                    }
+                    if (selected) {
+                        scaleX = 1.22f
+                        scaleY = 1.22f
+                        elevation = dp(3).toFloat()
+                    }
+                    setOnClickListener {
+                        store.setAccentKey(acc.key)
+                        Toast.makeText(this@MainActivity, "بقى لونك ${acc.label} ${acc.emoji}", Toast.LENGTH_SHORT).show()
+                        dialog.dismiss()
+                        recreate()
+                    }
+                }
+                sb.accentRow.addView(dot)
+            }
         }
         sb.swSendSound.isChecked = store.isSendSoundEnabled()
         sb.swSendSound.setOnCheckedChangeListener { _, checked ->

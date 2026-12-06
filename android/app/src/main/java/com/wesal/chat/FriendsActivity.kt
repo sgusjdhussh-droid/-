@@ -34,6 +34,7 @@ class FriendsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setTheme(WesalTheme.themeRes(this))
         b = ActivityFriendsBinding.inflate(layoutInflater)
         setContentView(b.root)
         store = LocalStore(this)

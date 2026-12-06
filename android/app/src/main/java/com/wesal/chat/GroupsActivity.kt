@@ -22,6 +22,7 @@ class GroupsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setTheme(WesalTheme.themeRes(this))
         b = ActivityGroupsBinding.inflate(layoutInflater)
         setContentView(b.root)
         store = LocalStore(this)

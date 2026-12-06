@@ -134,6 +134,7 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setTheme(WesalTheme.themeRes(this))
         store = LocalStore(this)
         deviceId = store.getOrCreateDeviceId()
 
@@ -1133,7 +1134,11 @@ class ChatActivity : AppCompatActivity() {
                     }
                     renderMessages(scrollToEnd = false)
                     persistCache()
-                    Toast.makeText(this@ChatActivity, res.message, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        this@ChatActivity,
+                        if (res.code == "muted") "🔇 أنت مكتوم في الجروب ده — المشرف وقّف كتابتك مؤقتًا" else res.message,
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
@@ -1502,6 +1507,24 @@ class ChatActivity : AppCompatActivity() {
         sb.actForward.setOnClickListener {
             dlg.dismiss()
             showForwardSheet(msg)
+        }
+        val canAdminDelete = room.isGroup && !msg.isDeleted &&
+            (myGroupRole == "admin" || myGroupRole == "owner") && msg.senderDeviceId != deviceId
+        sb.actAdminDelete.visibility = if (canAdminDelete) View.VISIBLE else View.GONE
+        sb.actAdminDelete.setOnClickListener {
+            dlg.dismiss()
+            lifecycleScope.launch {
+                when (SupabaseApi.adminDeleteMessage(store.getMyPhoneHash(), store.getAuthTokenHash(), room.roomHash, msg.id)) {
+                    is ApiResult.Success -> {
+                        val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
+                        if (idx >= 0) messages[idx] = messages[idx].copy(isDeleted = true, mediaBase64 = "", text = "")
+                        renderMessages(scrollToEnd = false)
+                        persistCache()
+                        Toast.makeText(this@ChatActivity, "اتحذفت عند الكل 🗑️", Toast.LENGTH_SHORT).show()
+                    }
+                    is ApiResult.Error -> Toast.makeText(this@ChatActivity, "تعذر الحذف — صلاحية المشرف مطلوبة", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
         sb.actStar.text = if (store.isStarred(room.roomHash, msg.clientMsgId)) "⭐   إلغاء التفضيل" else "⭐   تفضيل الرسالة"
         sb.actStar.setOnClickListener {
@@ -2244,7 +2267,7 @@ class ChatActivity : AppCompatActivity() {
                 "owner" -> "👑 المالك"
                 "admin" -> "⭐ مشرف"
                 else -> "عضو"
-            }
+            } + if (m.muted) " • 🔇 مكتوم" else "" 
             "${m.displayName.ifBlank { "عضو" }} — $badge"
         }.toTypedArray()
         val builder = MaterialAlertDialogBuilder(this)
@@ -2254,12 +2277,17 @@ class ChatActivity : AppCompatActivity() {
                 if (!iAmAdmin || target.role == "owner" || target.accountId == deviceId) return@setItems
                 val actions = arrayOf(
                     if (target.role == "admin") "⬇️ إلغاء الإشراف" else "⭐ ترقية لمشرف",
+                    if (target.muted) "🔊 إلغاء الكتم" else "🔇 كتم 24 ساعة",
                     "🚪 طرد من الجروب"
                 )
                 MaterialAlertDialogBuilder(this)
                     .setTitle(target.displayName)
                     .setItems(actions) { _, a ->
-                        val action = if (a == 0) (if (target.role == "admin") "demote" else "promote") else "kick"
+                        val action = when (a) {
+                            0 -> if (target.role == "admin") "demote" else "promote"
+                            1 -> if (target.muted) "unmute" else "mute"
+                            else -> "kick"
+                        }
                         lifecycleScope.launch {
                             val res = SupabaseApi.groupAdminAction(
                                 store.getMyPhoneHash(), store.getAuthTokenHash(), room.roomHash, target.accountId, action
@@ -2363,6 +2391,7 @@ class ChatActivity : AppCompatActivity() {
     private fun applyChatTheme() {
         val (bg, bubble) = store.getChatTheme(room.roomHash)
         adapter.outBubbleColors = bubblePresets.firstOrNull { it.first == bubble }?.second
+            ?: WesalTheme.current(store).let { it.bubbleStart to it.bubbleEnd }
         when {
             bg == "photo" && store.chatBgFile(room.roomHash).exists() -> {
                 val bmp = runCatching { android.graphics.BitmapFactory.decodeFile(store.chatBgFile(room.roomHash).absolutePath) }.getOrNull()
@@ -2788,9 +2817,19 @@ class ChatActivity : AppCompatActivity() {
                 showGroupMembersManager()
             }
             val pick = View.OnClickListener {
-                groupPhotoTargetRoom = room.roomHash
-                groupPhotoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
-                dlg.dismiss()
+                if (myGroupRole == "member") {
+                    // Changing the group photo is an admin power now
+                    if (profileBmp != null) {
+                        dlg.dismiss()
+                        openSecureProfilePhoto(profileBmp, room.effectiveTitle(), "👥 صورة الجروب")
+                    } else {
+                        Toast.makeText(this@ChatActivity, "تغيير صورة الجروب للمشرفين فقط 👑", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    groupPhotoTargetRoom = room.roomHash
+                    groupPhotoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    dlg.dismiss()
+                }
             }
             pb.imgProfileAvatar.setOnClickListener(pick)
             pb.tvProfileAvatar.setOnClickListener(pick)

@@ -478,7 +478,8 @@ data class GroupMember(
     val phoneDisplay: String,
     val displayName: String,
     val isCreator: Boolean,
-    val role: String = "member" // owner | admin | member
+    val role: String = "member", // owner | admin | member
+    val muted: Boolean = false
 ) {
     val isAdminLike: Boolean get() = role == "owner" || role == "admin"
 }

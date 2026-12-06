@@ -69,7 +69,7 @@ object AiHelper {
     ): ApiResult<String> = withContext(Dispatchers.IO) {
         val caption = newUserText.ifBlank { "صف الصورة دي وقولي شايف إيه فيها" }
         val messages = buildMessages(store, history, caption)
-        val answer = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+        val answer = kotlinx.coroutines.withTimeoutOrNull(50_000L) {
             runCatching { askServerAi(messages, imageB64) }.getOrNull()?.takeIf { it.isNotBlank() }
         }
         if (!answer.isNullOrBlank()) return@withContext ApiResult.Success(answer.trim())

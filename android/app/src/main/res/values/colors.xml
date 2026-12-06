@@ -1,45 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Wesal teal identity — light (primary #0FA37F, turquoise accent) -->
-    <color name="brand_primary">#0FA37F</color>
-    <color name="brand_primary_dark">#0B7A5F</color>
-    <color name="brand_accent">#14B8A6</color>
-    <color name="brand_gradient_start">#0FA37F</color>
-    <color name="brand_gradient_end">#14B8A6</color>
-    <color name="brand_primary_soft">#E0F2EC</color>
+    <!-- Premium violet identity — light -->
+    <color name="brand_primary">#6D28D9</color>
+    <color name="brand_primary_dark">#4C1D95</color>
+    <color name="brand_accent">#A855F7</color>
+    <color name="brand_gradient_start">#7C3AED</color>
+    <color name="brand_gradient_end">#C026D3</color>
+    <color name="brand_primary_soft">#EDE9FE</color>
     <color name="brand_on_primary">#FFFFFF</color>
     <color name="accent_pink">#EC4899</color>
     <color name="accent_pink_end">#D946EF</color>
 
-    <color name="bg_app">#F4F7F5</color>
-    <color name="bg_chat">#EDF2EF</color>
-    <color name="bg_chat_start">#F6FAF8</color>
-    <color name="bg_chat_end">#E9F0EC</color>
+    <color name="bg_app">#F6F4FB</color>
+    <color name="bg_chat">#F2EFF9</color>
+    <color name="bg_chat_start">#F7F4FC</color>
+    <color name="bg_chat_end">#EEE9F8</color>
     <color name="bg_surface">#FFFFFF</color>
-    <color name="bg_surface_elevated">#EAF1ED</color>
+    <color name="bg_surface_elevated">#F1EDF9</color>
     <color name="bg_input">#FFFFFF</color>
-    <color name="bg_pill">#E2EDE8</color>
-    <color name="bg_banner">#E4F1EB</color>
+    <color name="bg_pill">#EAE4F6</color>
+    <color name="bg_banner">#F0EAFB</color>
 
-    <color name="divider">#DEE7E1</color>
+    <color name="divider">#E4DEF2</color>
 
-    <color name="bubble_out_start">#0FA37F</color>
-    <color name="bubble_out_end">#0E9471</color>
-    <color name="bubble_out">#0FA37F</color>
+    <color name="bubble_out_start">#7C3AED</color>
+    <color name="bubble_out_end">#9333EA</color>
+    <color name="bubble_out">#7C3AED</color>
     <color name="bubble_in">#FFFFFF</color>
     <color name="bubble_reply_bg">#1A000000</color>
     <color name="bubble_reaction_bg">#FFFFFF</color>
-    <color name="bubble_highlight">#400FA37F</color>
+    <color name="bubble_highlight">#407C3AED</color>
 
-    <color name="text_primary">#122019</color>
-    <color name="text_secondary">#5F7268</color>
+    <color name="text_primary">#1D1830</color>
+    <color name="text_secondary">#6F6884</color>
     <color name="text_on_bubble_out">#FFFFFF</color>
-    <color name="text_on_bubble_out_meta">#D7F0E6</color>
-    <color name="text_on_bubble_in">#122019</color>
-    <color name="text_on_bubble_in_meta">#5F7268</color>
+    <color name="text_on_bubble_out_meta">#E4DBFB</color>
+    <color name="text_on_bubble_in">#1D1830</color>
+    <color name="text_on_bubble_in_meta">#6F6884</color>
 
     <color name="status_online">#22B573</color>
-    <color name="status_typing">#0FA37F</color>
+    <color name="status_typing">#7C3AED</color>
     <color name="status_read">#53BDEB</color>
     <color name="status_warn">#D97706</color>
     <color name="bg_warn">#FEF3C7</color>

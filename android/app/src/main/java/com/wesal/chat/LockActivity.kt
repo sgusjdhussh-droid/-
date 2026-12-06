@@ -23,6 +23,7 @@ class LockActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setTheme(WesalTheme.themeRes(this))
         store = LocalStore(this)
         if (!store.isAppLockEnabled()) {
             finish()

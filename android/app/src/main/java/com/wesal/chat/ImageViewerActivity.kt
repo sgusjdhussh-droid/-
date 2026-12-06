@@ -21,6 +21,7 @@ class ImageViewerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setTheme(WesalTheme.themeRes(this))
         b = ActivityImageViewerBinding.inflate(layoutInflater)
         setContentView(b.root)
 

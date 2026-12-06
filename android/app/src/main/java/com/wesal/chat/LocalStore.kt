@@ -97,6 +97,13 @@ class LocalStore(context: Context) {
         prefs.edit().putInt(KEY_VOICE_SPEED, index.coerceIn(0, 2)).apply()
     }
 
+    /** User-picked app accent key (violet is the original Wesal identity). */
+    fun getAccentKey(): String = prefs.getString(KEY_ACCENT, "violet") ?: "violet"
+
+    fun setAccentKey(key: String) {
+        prefs.edit().putString(KEY_ACCENT, key).apply()
+    }
+
     /** Private account: strangers must be accepted friends before DMing me. */
     fun isAccountPrivate(): Boolean = prefs.getBoolean(KEY_ACCOUNT_PRIVATE, false)
 
@@ -788,6 +795,7 @@ class LocalStore(context: Context) {
         private const val KEY_PROFILE_PHOTO_VER = "profile_photo_ver"
         private const val KEY_VOICE_SPEED = "voice_speed_idx"
         private const val KEY_ACCOUNT_PRIVATE = "account_private"
+        private const val KEY_ACCENT = "accent_key"
         private const val KEY_SEND_SOUND = "send_sound_enabled"
         private const val KEY_SEEN_STATUS_OWNERS = "seen_status_owners"
         private const val KEY_MY_GIFS = "my_gif_stickers_v1"

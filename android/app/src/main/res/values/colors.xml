@@ -33,6 +33,7 @@
     <color name="status_typing">#008069</color>
     <color name="status_read">#34B7F1</color>
     <color name="status_warn">#D97706</color>
+    <color name="bg_warn">#FEF3C7</color>
     <color name="status_danger">#DC2626</color>
     <color name="status_recording">#EF4444</color>
 

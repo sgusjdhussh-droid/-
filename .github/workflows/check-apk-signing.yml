@@ -1,6 +1,11 @@
 name: Check APK signing continuity
 
 on:
+  push:
+    branches:
+      - 'arena/73910536-repo'
+    paths:
+      - '.github/workflows/check-apk-signing.yml'
   workflow_dispatch:
     inputs:
       older_tag:
@@ -23,10 +28,12 @@ jobs:
       - name: Download both release APKs
         env:
           GH_TOKEN: ${{ github.token }}
+          OLDER_TAG: ${{ inputs.older_tag || 'wesal-v1.46.0' }}
+          NEWER_TAG: ${{ inputs.newer_tag || 'wesal-v1.47.0' }}
         run: |
           mkdir -p /tmp/older /tmp/newer
-          gh release download "${{ inputs.older_tag }}" --repo "${{ github.repository }}" --pattern '*.apk' --dir /tmp/older
-          gh release download "${{ inputs.newer_tag }}" --repo "${{ github.repository }}" --pattern '*.apk' --dir /tmp/newer
+          gh release download "$OLDER_TAG" --repo "${{ github.repository }}" --pattern '*.apk' --dir /tmp/older
+          gh release download "$NEWER_TAG" --repo "${{ github.repository }}" --pattern '*.apk' --dir /tmp/newer
           ls -lh /tmp/older /tmp/newer
 
       - name: Compare signer certificates and versions

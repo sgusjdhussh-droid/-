@@ -364,7 +364,14 @@ object MediaHelper {
             val dir = File(context.cacheDir, "voice_cache").apply { mkdirs() }
             val f = File(dir, "v_${cacheKey.replace(Regex("[^a-zA-Z0-9_]"), "")}.$ext")
             if (!f.exists() || f.length() == 0L) {
-                f.writeBytes(CryptoManager.decodeBase64(base64))
+                // Write-then-rename so a process kill mid-write can never
+                // leave a truncated file that would fail playback forever.
+                val tmp = File(dir, f.name + ".part")
+                tmp.writeBytes(CryptoManager.decodeBase64(base64))
+                if (!tmp.renameTo(f)) {
+                    tmp.copyTo(f, overwrite = true)
+                    tmp.delete()
+                }
             }
             f
         } catch (_: Throwable) {

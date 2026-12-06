@@ -150,15 +150,106 @@ object NotificationHelper {
         NotificationManagerCompat.from(context).cancel(notifId)
     }
 
-    /** Shared unread poll + notification dispatcher used by LiveSyncService and SyncWorker. */
+    /** Shared DM discovery + unread poll + notification dispatcher used by Home, LiveSyncService, and SyncWorker. */
     suspend fun pollUnreadAndNotify(context: Context, store: LocalStore) = withContext(Dispatchers.IO) {
-        val rooms = store.getRooms()
-        if (rooms.isEmpty()) return@withContext
         val deviceId = store.getOrCreateDeviceId()
-        val result = SupabaseApi.checkUnread(rooms, deviceId)
+
+        // 1. Discover & sync all phone-number DMs (including brand-new incoming friends!)
+        if (store.isPhoneRegistered()) {
+            val myHash = store.getMyPhoneHash()
+            val authHash = store.getAuthTokenHash()
+            val dmRes = SupabaseApi.listMyDms(myHash, authHash)
+            if (dmRes is ApiResult.Success) {
+                val myIdentity = store.getOrCreateIdentityEcdhPair()
+                val contactNames = store.getContactNamesMap()
+                for (dm in dmRes.data) {
+                    val existing = store.getRoom(dm.roomHash)
+                    val secret = existing?.normalizedSecret
+                        ?.takeIf { it.startsWith(CryptoManager.ECDH_PREFIX) }
+                        ?: try {
+                            if (dm.partnerPubSpki.isBlank()) continue
+                            CryptoManager.deriveEcdhRoomSecret(
+                                myIdentity.privatePkcs8B64,
+                                dm.partnerPubSpki,
+                                dm.roomHash
+                            )
+                        } catch (_: Throwable) {
+                            continue
+                        }
+
+                    val key = CryptoManager.deriveAesKey(secret, dm.roomHash)
+                    val preview = when {
+                        dm.iBlocked -> "🚫 قمت بحظر هذا الرقم"
+                        dm.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
+                        dm.latestDeleted -> "🚫 رسالة محذوفة"
+                        dm.latestMsgType == "image" -> "📷 صورة"
+                        dm.latestMsgType == "voice" -> "🎤 رسالة صوتية"
+                        dm.latestPayloadEnc.isNotEmpty() -> {
+                            val plain = CryptoManager.decryptString(dm.latestPayloadEnc, key)
+                            if (plain != null) {
+                                try {
+                                    JSONObject(plain).optString("t", plain).ifBlank { "رسالة جديدة" }
+                                } catch (_: Throwable) {
+                                    plain
+                                }
+                            } else {
+                                "رسالة مشفّرة جديدة"
+                            }
+                        }
+                        else -> existing?.lastPreview.orEmpty()
+                    }
+
+                    val prevNotified = existing?.lastNotifiedId ?: 0L
+                    val prevRead = maxOf(existing?.lastReadId ?: 0L, dm.myLastReadId)
+                    val isFromPartner = dm.latestSenderId.isNotEmpty() && dm.latestSenderId != deviceId
+                    val shouldAlert = !dm.iBlocked &&
+                        isFromPartner &&
+                        dm.unreadCount > 0 &&
+                        !dm.latestDeleted &&
+                        dm.latestMsgId > prevNotified &&
+                        dm.latestMsgId > prevRead &&
+                        WesalApp.activeRoomHash != dm.roomHash
+
+                    val label = existing?.customLabel?.ifBlank { null }
+                        ?: contactNames[dm.partnerPhoneHash].orEmpty()
+
+                    val updatedRoom = SavedRoom(
+                        roomHash = dm.roomHash,
+                        displayCode = CryptoManager.formatPhonePretty(dm.partnerPhoneDisplay),
+                        pin = "",
+                        normalizedSecret = secret,
+                        customLabel = label,
+                        partnerName = dm.partnerName.ifBlank { existing?.partnerName.orEmpty() },
+                        partnerPhoneHash = dm.partnerPhoneHash,
+                        partnerPhoneDisplay = dm.partnerPhoneDisplay,
+                        partnerAbout = dm.partnerAbout,
+                        iBlocked = dm.iBlocked,
+                        blockedMe = dm.blockedMe,
+                        lastPreview = preview,
+                        lastMessageAt = maxOf(existing?.lastMessageAt ?: 0L, dm.latestCreatedAtMs),
+                        lastMessageId = maxOf(existing?.lastMessageId ?: 0L, dm.latestMsgId),
+                        lastReadId = prevRead,
+                        lastNotifiedId = if (shouldAlert) maxOf(prevNotified, dm.latestMsgId) else prevNotified,
+                        unreadCount = if (WesalApp.activeRoomHash == dm.roomHash) 0 else dm.unreadCount,
+                        partnerOnline = dm.partnerOnline,
+                        createdAt = existing?.createdAt ?: dm.latestCreatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    )
+                    store.upsertRoom(updatedRoom)
+
+                    if (shouldAlert) {
+                        notifyNewMessage(context, updatedRoom, updatedRoom.effectiveTitle(), preview, dm.unreadCount)
+                    }
+                }
+            }
+        }
+
+        // 2. Also poll any non-phone legacy/auto-paired rooms
+        val otherRooms = store.getRooms().filterNot { it.isPhoneDm() }
+        if (otherRooms.isEmpty()) return@withContext
+        val result = SupabaseApi.checkUnread(otherRooms, deviceId)
         if (result !is ApiResult.Success) return@withContext
 
-        val roomMap = rooms.associateBy { it.roomHash }
+        val roomMap = otherRooms.associateBy { it.roomHash }
         for (info in result.data) {
             val saved = roomMap[info.roomHash] ?: continue
             if (!info.isMember) continue

@@ -398,6 +398,18 @@
             android:src="@drawable/ic_close" />
     </LinearLayout>
 
+    <!-- Blocked Hint -->
+    <TextView
+        android:id="@+id/tvComposerBlockedHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/bg_warn"
+        android:gravity="center"
+        android:padding="12dp"
+        android:textColor="@color/status_danger"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
     <!-- Composer Container (Normal + Voice Recording Bar) -->
     <FrameLayout
         android:id="@+id/composerWrapper"

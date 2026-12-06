@@ -32,6 +32,8 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wesal.chat.databinding.ActivityMainBinding
 import com.wesal.chat.databinding.DialogShareCodeBinding
+import com.wesal.chat.databinding.SheetAddFriendBinding
+import com.wesal.chat.databinding.SheetContactsBinding
 import com.wesal.chat.databinding.SheetJoinRoomBinding
 import com.wesal.chat.databinding.SheetSettingsBinding
 import com.wesal.chat.databinding.SheetShortPinBinding
@@ -101,7 +103,7 @@ class MainActivity : AppCompatActivity() {
         // Fresh launch shortcut: if already paired with a partner, open straight into the chat!
         val stayHome = intent.getBooleanExtra(EXTRA_STAY_HOME, false)
         val rooms = store.getRooms()
-        if (!didAutoOpenChat && !stayHome && store.isAutoOpenEnabled() && store.getDisplayName().isNotBlank() && rooms.size == 1) {
+        if (!didAutoOpenChat && !stayHome && store.isAutoOpenEnabled() && store.getDisplayName().isNotBlank() && rooms.size == 1 && !rooms.first().isPhoneDm()) {
             didAutoOpenChat = true
             openChat(rooms.first().roomHash)
             return
@@ -148,30 +150,205 @@ class MainActivity : AppCompatActivity() {
             recreate()
         }
         b.btnSettings.setOnClickListener { showSettingsSheet() }
+        b.btnAddFriend.setOnClickListener { showAddFriendSheet() }
+        b.btnContacts.setOnClickListener { showContactsSheet() }
     }
 
     private fun setupOnboarding() {
-        b.btnOnboardStart.setOnClickListener { submitOnboardingName() }
+        b.btnOnboardStart.setOnClickListener { submitOnboardingPhone() }
         b.etOnboardName.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
-                submitOnboardingName()
+                submitOnboardingPhone()
                 true
             } else false
         }
+        b.etOnboardPhone.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_NEXT) {
+                b.etOnboardName.requestFocus()
+                true
+            } else false
+        }
+        b.btnOnboardCountry.setOnClickListener { showCountryPicker() }
     }
 
-    private fun submitOnboardingName() {
+    private fun submitOnboardingPhone() {
+        val phoneRaw = b.etOnboardPhone.text?.toString()?.trim().orEmpty()
         val name = b.etOnboardName.text?.toString()?.trim().orEmpty()
+        val pinRaw = b.etOnboardPin.text?.toString()?.trim().orEmpty()
+        val countryDial = store.getDefaultCountryDial()
+
+        if (phoneRaw.isBlank()) {
+            b.etOnboardPhone.error = "ادخل رقم الهاتف"
+            return
+        }
+
+        val e164 = CryptoManager.normalizePhoneE164(phoneRaw, countryDial)
+        if (e164 == null) {
+            b.etOnboardPhone.error = "رقم هاتف غير صحيح"
+            return
+        }
+
         if (name.length < 2) {
             b.etOnboardName.error = "اكتب اسم من حرفين على الأقل"
             return
         }
-        store.setDisplayName(name)
-        requestNotifPermissionIfNeeded()
-        isInPairMode = store.getRooms().isEmpty()
-        autoKnockEnabled = true
-        activeHostPin = null
-        updateActiveView()
+
+        if (pinRaw.isNotBlank() && (pinRaw.length != 4 || !pinRaw.all { it.isDigit() })) {
+            b.etOnboardPin.error = "يجب أن يكون 4 أرقام"
+            return
+        }
+
+        b.pbOnboard.visibility = View.VISIBLE
+        b.btnOnboardStart.isEnabled = false
+        b.tvOnboardError.visibility = View.GONE
+
+        lifecycleScope.launch {
+            val phoneHash = CryptoManager.derivePhoneHash(e164)
+            val accountId = store.getOrCreateDeviceId()
+            val authToken = store.getOrCreateAuthToken()
+            val authTokenHash = CryptoManager.deriveAuthTokenHash(authToken)
+            val ecdhPair = store.getOrCreateIdentityEcdhPair()
+
+            val pinVerifierHash = if (pinRaw.isNotBlank()) {
+                CryptoManager.derivePinVerifierHash(phoneHash, pinRaw)
+            } else null
+
+            val privBackupEnc = if (pinRaw.isNotBlank()) {
+                CryptoManager.encryptPrivBackup(ecdhPair.privatePkcs8B64, pinRaw, phoneHash)
+            } else null
+
+            val res = SupabaseApi.registerPhoneRaw(
+                phoneHash = phoneHash,
+                phoneDisplay = CryptoManager.formatPhonePretty(e164),
+                displayName = name,
+                accountId = accountId,
+                authTokenHash = authTokenHash,
+                identityPubSpki = ecdhPair.publicSpkiB64,
+                pinVerifierHash = pinVerifierHash,
+                privBackupEnc = privBackupEnc
+            )
+
+            withContext(Dispatchers.Main) {
+                b.pbOnboard.visibility = View.GONE
+                b.btnOnboardStart.isEnabled = true
+            }
+
+            when {
+                res.first != null -> {
+                    val result = res.first!!
+                    // Account recovery on a new device: if the server kept the
+                    // original identity key, restore its private half from the
+                    // PIN-encrypted backup so old DMs stay decryptable.
+                    val restoredPair = if (
+                        result.privBackupEnc.isNotBlank() && pinRaw.isNotBlank() &&
+                        result.identityPubSpki.isNotBlank() &&
+                        result.identityPubSpki != ecdhPair.publicSpkiB64
+                    ) {
+                        CryptoManager.decryptPrivateKeyBackup(result.privBackupEnc, phoneHash, pinRaw)
+                            ?.let { CryptoManager.EncodedEcdhPair(it, result.identityPubSpki) }
+                    } else null
+                    store.savePhoneAccount(
+                        phoneE164 = e164,
+                        phoneHash = phoneHash,
+                        accountId = result.accountId,
+                        displayName = result.displayName,
+                        about = result.about,
+                        hasPin = result.hasPin,
+                        countryDial = countryDial
+                    )
+                    store.setIdentityEcdhPair(restoredPair ?: ecdhPair)
+
+                    withContext(Dispatchers.Main) {
+                        if (result.hasPin) {
+                            b.tvRecoveryBanner.visibility = View.VISIBLE
+                            b.tvRecoveryBanner.text = "✓ تم حفظ رقمك السري لاسترجاع الحساب"
+                        }
+                        requestNotifPermissionIfNeeded()
+                        isInPairMode = false
+                        updateActiveView()
+                        lifecycleScope.launch {
+                            pollPhoneDmsOnce()
+                        }
+                    }
+                }
+                res.second != null -> {
+                    val err = res.second!!
+                    withContext(Dispatchers.Main) {
+                        b.tvOnboardError.text = err.message
+                        b.tvOnboardError.visibility = View.VISIBLE
+                        if (err.code == "wrong_pin" || err.code == "pin_locked") {
+                            b.etOnboardPin.requestFocus()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showCountryPicker() {
+        val countries = CryptoManager.COUNTRIES
+        val currentDial = store.getDefaultCountryDial()
+        val items = countries.map { "${it.flag} ${it.nameAr} (+${it.dial})" }.toTypedArray()
+        var selectedIndex = countries.indexOfFirst { it.dial == currentDial }.coerceAtLeast(0)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("اختر دولة")
+            .setSingleChoiceItems(items, selectedIndex) { _, which ->
+                selectedIndex = which
+            }
+            .setPositiveButton("موافق") { _, _ ->
+                val selected = countries[selectedIndex]
+                store.setDefaultCountryDial(selected.dial)
+                b.btnOnboardCountry.text = "${selected.flag} +${selected.dial}"
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private suspend fun pollPhoneDmsOnce() {
+        val myPhoneHash = store.getMyPhoneHash()
+        val authTokenHash = store.getAuthTokenHash()
+        if (myPhoneHash.isBlank()) return
+
+        when (val res = SupabaseApi.listMyDms(myPhoneHash, authTokenHash)) {
+            is ApiResult.Success -> {
+                val existingHashes = store.getRooms().map { it.roomHash }.toSet()
+                for (dm in res.data) {
+                    if (dm.roomHash !in existingHashes) {
+                        val dmSecretBytes = CryptoManager.deriveDmSecret(
+                            store.getOrCreateIdentityEcdhPair().privatePkcs8B64,
+                            dm.partnerPubSpki,
+                            dm.roomHash
+                        )
+                        val dmSecretB64 = CryptoManager.encodeBase64(dmSecretBytes)
+                        val normalizedSecret = CryptoManager.ECDH_PREFIX + dmSecretB64
+                        val savedRoom = SavedRoom(
+                            roomHash = dm.roomHash,
+                            displayCode = "",
+                            normalizedSecret = normalizedSecret,
+                            customLabel = "",
+                            partnerName = dm.partnerName,
+                            partnerPhoneHash = dm.partnerPhoneHash,
+                            partnerPhoneDisplay = dm.partnerPhoneDisplay,
+                            partnerAbout = dm.partnerAbout,
+                            iBlocked = dm.iBlocked,
+                            blockedMe = dm.blockedMe,
+                            lastPreview = "",
+                            lastMessageAt = dm.latestCreatedAtMs,
+                            lastMessageId = dm.latestMsgId,
+                            lastReadId = dm.myLastReadId,
+                            unreadCount = dm.unreadCount,
+                            partnerOnline = dm.partnerOnline
+                        )
+                        store.saveRoom(savedRoom)
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    adapter.submitList(store.getRooms())
+                }
+            }
+            is ApiResult.Error -> {}
+        }
     }
 
     private fun setupAutoPairControls() {
@@ -213,47 +390,88 @@ class MainActivity : AppCompatActivity() {
         b.rvRooms.layoutManager = LinearLayoutManager(this)
         b.rvRooms.adapter = adapter
 
-        b.btnStartAutoPair.setOnClickListener {
+        b.btnAddByPhone.setOnClickListener { showAddFriendSheet() }
+        b.btnOpenContacts.setOnClickListener { showContactsSheet() }
+        b.btnEmptyInvite.setOnClickListener {
+            val invite = CryptoManager.buildAppInviteMessage(store.getDisplayName(), store.getMyPhoneE164())
+            startActivity(
+                Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, invite)
+                    },
+                    "دعوة صديق إلى وصال"
+                )
+            )
+        }
+        b.btnOnboardSkipToPair.setOnClickListener {
             isInPairMode = true
             activeHostPin = null
             autoKnockEnabled = true
             currentIncomingPair = null
             updateActiveView()
         }
-        b.btnRoomsShortPin.setOnClickListener { showShortPinSheet() }
         b.tvBgStatus.setOnClickListener { showSettingsSheet() }
     }
 
     private fun updateActiveView() {
         stopAllLoops()
         val name = store.getDisplayName()
+        val isPhoneRegistered = store.isPhoneRegistered()
         val rooms = store.getRooms()
 
-        if (name.isBlank()) {
-            b.onboardingView.visibility = View.VISIBLE
-            b.autoPairView.visibility = View.GONE
-            b.roomsView.visibility = View.GONE
-            return
-        }
-
-        if (rooms.isEmpty() || isInPairMode) {
-            isInPairMode = true
+        if (isInPairMode) {
             b.onboardingView.visibility = View.GONE
             b.autoPairView.visibility = View.VISIBLE
             b.roomsView.visibility = View.GONE
-            b.btnBackToRooms.visibility = if (rooms.isNotEmpty()) View.VISIBLE else View.GONE
+            b.btnBackToRooms.visibility =
+                if (isPhoneRegistered || rooms.isNotEmpty()) View.VISIBLE else View.GONE
             showWaitingRadarUi(activeHostPin)
             startRadarAnimation()
             restartPairPolling()
             return
         }
 
+        if (!isPhoneRegistered) {
+            b.onboardingView.visibility = View.VISIBLE
+            b.autoPairView.visibility = View.GONE
+            b.roomsView.visibility = View.GONE
+            if (name.isNotBlank()) {
+                b.etOnboardName.setText(name)
+            }
+            return
+        }
+
+        if (name.isBlank()) {
+            store.setDisplayName("مستخدم")
+        }
+
+        // Phone-registered home: WhatsApp-style chat/friend list. With zero
+        // friends yet we show the "your number is ready" empty card instead of
+        // forcing the legacy nearby radar.
         b.onboardingView.visibility = View.GONE
         b.autoPairView.visibility = View.GONE
         b.roomsView.visibility = View.VISIBLE
-        adapter.submitList(rooms)
+        refreshRoomsUi()
         updateHeaderMeta()
+        updateToolbarButtons()
         startHomePolling()
+    }
+
+    private fun refreshRoomsUi() {
+        val rooms = store.getRooms()
+        if (::adapter.isInitialized) adapter.submitList(rooms)
+        b.emptyChatsBox.visibility = if (rooms.isEmpty()) View.VISIBLE else View.GONE
+        b.rvRooms.visibility = if (rooms.isEmpty()) View.GONE else View.VISIBLE
+        if (store.isPhoneRegistered()) {
+            b.tvMyPhoneCard.text = CryptoManager.formatPhonePretty(store.getMyPhoneE164())
+        }
+    }
+
+    private fun updateToolbarButtons() {
+        val isPhoneReg = store.isPhoneRegistered()
+        b.btnAddFriend.visibility = if (isPhoneReg) View.VISIBLE else View.GONE
+        b.btnContacts.visibility = if (isPhoneReg) View.VISIBLE else View.GONE
     }
 
     private fun stopAllLoops() {
@@ -730,12 +948,12 @@ class MainActivity : AppCompatActivity() {
         homePollJob?.cancel()
         homePollJob = lifecycleScope.launch {
             while (isActive && !isInPairMode) {
-                if (store.getRooms().isNotEmpty()) {
-                    try {
-                        NotificationHelper.pollUnreadAndNotify(this@MainActivity, store)
-                        adapter.submitList(store.getRooms())
-                    } catch (_: Throwable) {
-                    }
+                try {
+                    // Discovers brand-new phone DMs/friends even when the list
+                    // is still empty, and refreshes previews/unread counts.
+                    NotificationHelper.pollUnreadAndNotify(this@MainActivity, store)
+                    refreshRoomsUi()
+                } catch (_: Throwable) {
                 }
                 delay(AppConfig.HOME_SYNC_MS)
             }
@@ -819,10 +1037,6 @@ class MainActivity : AppCompatActivity() {
                     store.deleteRoom(room.roomHash)
                     NotificationHelper.cancelRoomNotification(this@MainActivity, room.roomHash)
                     WesalApp.syncBackgroundServiceState(this@MainActivity)
-                    if (store.getRooms().isEmpty()) {
-                        isInPairMode = true
-                        autoKnockEnabled = true
-                    }
                     updateActiveView()
                     Toast.makeText(this@MainActivity, "تمت المغادرة بنجاح", Toast.LENGTH_SHORT).show()
                 }
@@ -831,14 +1045,328 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Creates (or reuses) the server-side DM room + friendship for [target], then opens the chat. */
+    private fun openPhoneDmAndChat(target: PhoneUser, alias: String) {
+        val existing = store.getRooms().firstOrNull { it.partnerPhoneHash == target.phoneHash }
+        if (existing != null) {
+            openChat(existing.roomHash)
+            return
+        }
+        val myPhoneHash = store.getMyPhoneHash()
+        val authTokenHash = store.getAuthTokenHash()
+        lifecycleScope.launch {
+            val roomHash = CryptoManager.deriveDmRoomHash(myPhoneHash, target.phoneHash)
+            val secret = CryptoManager.deriveEcdhRoomSecret(
+                store.getOrCreateIdentityEcdhPair().privatePkcs8B64,
+                target.identityPubSpki,
+                roomHash
+            )
+            val key = CryptoManager.deriveAesKey(secret, roomHash)
+            val myNameEnc = CryptoManager.encryptString(store.getDisplayName().ifBlank { "مستخدم" }, key)
+            val targetNameEnc = CryptoManager.encryptString(target.displayName.ifBlank { "صديق" }, key)
+            when (val res = SupabaseApi.openDmByPhone(myPhoneHash, authTokenHash, target.phoneHash, myNameEnc, targetNameEnc)) {
+                is ApiResult.Success -> {
+                    val partner = res.data
+                    val finalRoomHash = partner.roomHash.ifBlank { roomHash }
+                    val savedRoom = SavedRoom(
+                        roomHash = finalRoomHash,
+                        displayCode = "",
+                        normalizedSecret = secret,
+                        customLabel = alias.ifBlank { partner.displayName },
+                        partnerName = partner.displayName,
+                        partnerPhoneHash = partner.phoneHash,
+                        partnerPhoneDisplay = partner.phoneDisplay,
+                        partnerAbout = partner.about,
+                        iBlocked = partner.iBlocked,
+                        blockedMe = partner.blockedMe,
+                        partnerOnline = partner.isOnline
+                    )
+                    store.saveRoom(savedRoom)
+                    withContext(Dispatchers.Main) { openChat(finalRoomHash) }
+                }
+                is ApiResult.Error -> withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun showAddFriendSheet() {
+        if (!store.isPhoneRegistered()) {
+            Toast.makeText(this, "سجّل برقم الهاتف أولاً", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val dialog = BottomSheetDialog(this)
+        val sb = SheetAddFriendBinding.inflate(layoutInflater)
+        dialog.setContentView(sb.root)
+
+        val myPhoneHash = store.getMyPhoneHash()
+        val myPhoneE164 = store.getMyPhoneE164()
+        val myCountryDial = store.getDefaultCountryDial()
+        sb.btnFriendCountry.text = "${CryptoManager.countryFlag(myCountryDial)} +$myCountryDial"
+
+        sb.btnFriendCountry.setOnClickListener {
+            val countries = CryptoManager.COUNTRIES
+            val currentDial = myCountryDial
+            val items = countries.map { "${it.flag} ${it.nameAr} (+${it.dial})" }.toTypedArray()
+            var selectedIndex = countries.indexOfFirst { it.dial == currentDial }.coerceAtLeast(0)
+            MaterialAlertDialogBuilder(this)
+                .setTitle("اختر دولة")
+                .setSingleChoiceItems(items, selectedIndex) { _, which ->
+                    selectedIndex = which
+                }
+                .setPositiveButton("موافق") { _, _ ->
+                    val selected = countries[selectedIndex]
+                    store.setDefaultCountryDial(selected.dial)
+                    sb.btnFriendCountry.text = "${selected.flag} +${selected.dial}"
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
+
+        sb.etFriendPhone.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                lookupAndStartDm(sb, dialog)
+                true
+            } else false
+        }
+
+        sb.btnStartDm.setOnClickListener { lookupAndStartDm(sb, dialog) }
+
+        dialog.show()
+    }
+
+    private fun lookupAndStartDm(sb: SheetAddFriendBinding, dialog: BottomSheetDialog) {
+        val phoneRaw = sb.etFriendPhone.text?.toString()?.trim().orEmpty()
+        val alias = sb.etFriendAlias.text?.toString()?.trim().orEmpty()
+        val countryDial = store.getDefaultCountryDial()
+
+        if (phoneRaw.isBlank()) {
+            sb.etFriendPhone.error = "ادخل رقم الهاتف"
+            return
+        }
+
+        val e164 = CryptoManager.normalizePhoneE164(phoneRaw, countryDial)
+        if (e164 == null) {
+            sb.etFriendPhone.error = "رقم هاتف غير صحيح"
+            return
+        }
+
+        val myPhoneHash = store.getMyPhoneHash()
+        val authTokenHash = store.getAuthTokenHash()
+        val targetPhoneHash = CryptoManager.derivePhoneHash(e164)
+
+        if (myPhoneHash == targetPhoneHash) {
+            sb.tvFriendError.text = "لا يمكن إضافة رقمك الخاص"
+            sb.tvFriendError.visibility = View.VISIBLE
+            return
+        }
+
+        sb.pbFriend.visibility = View.VISIBLE
+        sb.btnStartDm.isEnabled = false
+        sb.tvFriendError.visibility = View.GONE
+
+        lifecycleScope.launch {
+            val res = SupabaseApi.lookupPhone(myPhoneHash, authTokenHash, targetPhoneHash)
+            withContext(Dispatchers.Main) {
+                sb.pbFriend.visibility = View.GONE
+                sb.btnStartDm.isEnabled = true
+            }
+
+            when (res) {
+                is ApiResult.Success -> {
+                    val user = res.data
+                    withContext(Dispatchers.Main) {
+                        dialog.dismiss()
+                        openPhoneDmAndChat(user, alias)
+                    }
+                }
+                is ApiResult.Error -> {
+                    withContext(Dispatchers.Main) {
+                        if (res.code == "user_not_found") {
+                            sb.notRegisteredBox.visibility = View.VISIBLE
+                            sb.tvNotRegMsg.text = "الرقم ${CryptoManager.formatPhonePretty(e164)} لسه مش مسجّل في وصال"
+                            sb.btnInviteFriend.setOnClickListener {
+                                val invite = CryptoManager.buildAppInviteMessage(store.getDisplayName(), myPhoneE164)
+                                startActivity(
+                                    Intent.createChooser(
+                                        Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, invite)
+                                        },
+                                        "دعوة صديق"
+                                    )
+                                )
+                            }
+                        } else {
+                            sb.tvFriendError.text = res.message
+                            sb.tvFriendError.visibility = View.VISIBLE
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showContactsSheet() {
+        if (!store.isPhoneRegistered()) {
+            Toast.makeText(this, "سجّل برقم الهاتف أولاً", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val dialog = BottomSheetDialog(this)
+        val sb = SheetContactsBinding.inflate(layoutInflater)
+        dialog.setContentView(sb.root)
+
+        val myPhoneE164 = store.getMyPhoneE164()
+
+        sb.btnRefreshContacts.setOnClickListener {
+            sb.pbContacts.visibility = View.VISIBLE
+            sb.contactsEmpty.visibility = View.GONE
+            sb.contactsList.removeAllViews()
+            syncContacts(sb, dialog, myPhoneE164)
+        }
+
+        sb.btnContactsInvite.setOnClickListener {
+            val invite = CryptoManager.buildAppInviteMessage(store.getDisplayName(), myPhoneE164)
+            startActivity(
+                Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, invite)
+                    },
+                    "دعوة صديق"
+                )
+            )
+        }
+
+        syncContacts(sb, dialog, myPhoneE164)
+        dialog.show()
+    }
+
+    private fun syncContacts(sb: SheetContactsBinding, dialog: BottomSheetDialog, myPhoneE164: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestContactsPermission.launch(Unit)
+            sb.pbContacts.visibility = View.GONE
+            return
+        }
+
+        lifecycleScope.launch {
+            val myPhoneHash = store.getMyPhoneHash()
+            val authTokenHash = store.getAuthTokenHash()
+            val myCountryDial = store.getDefaultCountryDial()
+
+            val contacts = withContext(Dispatchers.IO) {
+                ContactsHelper.loadHashedContacts(this@MainActivity, myCountryDial, myPhoneHash)
+            }
+
+            if (contacts.hashToName.isEmpty()) {
+                withContext(Dispatchers.Main) {
+                    sb.pbContacts.visibility = View.GONE
+                    sb.contactsEmpty.visibility = View.VISIBLE
+                }
+                return@launch
+            }
+
+            val contactHashes = contacts.hashToName.keys.toList()
+            val res = SupabaseApi.syncContacts(myPhoneHash, authTokenHash, contactHashes)
+
+            withContext(Dispatchers.Main) {
+                sb.pbContacts.visibility = View.GONE
+            }
+
+            when (res) {
+                is ApiResult.Success -> {
+                    val matches = res.data
+                    if (matches.isEmpty()) {
+                        withContext(Dispatchers.Main) {
+                            sb.contactsEmpty.visibility = View.VISIBLE
+                            sb.tvContactsEmptyMsg.text = "مفيش حد من جهات اتصالك سجّل على وصال لسه.\nابعتلهم التطبيق وهتظهروا عند بعض تلقائياً!"
+                        }
+                        return@launch
+                    }
+
+                    val contactMatches = matches.map { user ->
+                        ContactMatch(user = user, localContactName = contacts.hashToName[user.phoneHash].orEmpty())
+                    }
+                    store.saveContactNames(
+                        contactMatches.associate { it.user.phoneHash to it.localContactName }
+                    )
+
+                    withContext(Dispatchers.Main) {
+                        sb.contactsList.removeAllViews()
+                        for (match in contactMatches) {
+                            val view = layoutInflater.inflate(R.layout.item_contact_match, sb.contactsList, false)
+                            view.findViewById<TextView>(R.id.tvContactName).text = match.localContactName.ifBlank { match.user.displayName }
+                            view.findViewById<TextView>(R.id.tvContactPhone).text = CryptoManager.formatPhonePretty(match.user.phoneDisplay)
+                            view.findViewById<TextView>(R.id.tvContactStatus).text = if (match.user.isOnline) "متصل الآن" else "غير متصل"
+                            view.setOnClickListener {
+                                dialog.dismiss()
+                                openPhoneDmAndChat(match.user, match.localContactName)
+                            }
+                            sb.contactsList.addView(view)
+                        }
+                    }
+                }
+                is ApiResult.Error -> {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(this@MainActivity, "خطأ: ${res.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private val requestContactsPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showContactsSheet()
+        } else {
+            Toast.makeText(this, "لم يتم منح صلاحية قراءة جهات الاتصال", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showSettingsSheet() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetSettingsBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
 
+        val isPhoneReg = store.isPhoneRegistered()
+        val myPhoneE164 = store.getMyPhoneE164()
+        val myPhoneDisplay = CryptoManager.formatPhonePretty(myPhoneE164)
+        sb.phoneBadgeBox.visibility = if (isPhoneReg) View.VISIBLE else View.GONE
+        sb.tvSettingsPhone.text = myPhoneDisplay
+        sb.btnCopyMyPhone.setOnClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("Phone", myPhoneE164))
+            Toast.makeText(this, "تم نسخ رقم الهاتف ✓", Toast.LENGTH_SHORT).show()
+        }
+        sb.btnLogoutPhone.visibility = if (isPhoneReg) View.VISIBLE else View.GONE
+        sb.btnLogoutPhone.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("تغيير رقم الهاتف؟")
+                .setMessage("سيتم مسح حسابك الحالي ومحادثاتك المرسلة برقم الهاتف. يمكنك تسجيل رقم جديد بعد ذلك.")
+                .setPositiveButton("تغيير الرقم") { _, _ ->
+                    store.logoutPhoneAccount()
+                    dialog.dismiss()
+                    recreate()
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
+        sb.btnSettingsNearby.setOnClickListener {
+            dialog.dismiss()
+            isInPairMode = true
+            activeHostPin = null
+            autoKnockEnabled = true
+            currentIncomingPair = null
+            updateActiveView()
+        }
+
         sb.etDisplayName.setText(store.getDisplayName())
         sb.swLiveBg.isChecked = store.isLiveBgEnabled()
-        sb.swAutoOpen.isChecked = store.isAutoOpenEnabled()
         sb.swDarkMode.isChecked = store.isDarkMode()
         val devShort = store.getOrCreateDeviceId().takeLast(8)
         sb.tvDeviceInfo.text =
@@ -856,7 +1384,6 @@ class MainActivity : AppCompatActivity() {
 
             store.setDisplayName(newName)
             store.setLiveBgEnabled(newBg)
-            store.setAutoOpenEnabled(sb.swAutoOpen.isChecked)
             store.setDarkMode(newDark)
 
             if (newBg) requestNotifPermissionIfNeeded()

@@ -21,11 +21,142 @@ class LocalStore(context: Context) {
         return created
     }
 
+    @Synchronized
+    fun setDeviceId(accountId: String) {
+        prefs.edit().putString(KEY_DEVICE_ID, accountId).apply()
+    }
+
     fun getDisplayName(): String = prefs.getString(KEY_DISPLAY_NAME, "")?.trim().orEmpty()
 
     fun setDisplayName(name: String) {
         prefs.edit().putString(KEY_DISPLAY_NAME, name.trim()).apply()
     }
+
+    fun getAbout(): String = prefs.getString(KEY_ABOUT, "متاح على وصال 💬")?.trim().orEmpty().ifBlank { "متاح على وصال 💬" }
+
+    fun setAbout(about: String) {
+        prefs.edit().putString(KEY_ABOUT, about.trim()).apply()
+    }
+
+    fun isPhoneRegistered(): Boolean =
+        getMyPhoneHash().length == 64 && getMyPhoneE164().startsWith("+")
+
+    fun getMyPhoneE164(): String = prefs.getString(KEY_PHONE_E164, "").orEmpty()
+
+    fun getMyPhoneHash(): String = prefs.getString(KEY_PHONE_HASH, "").orEmpty()
+
+    fun hasRecoveryPin(): Boolean = prefs.getBoolean(KEY_HAS_PIN, false)
+
+    fun setHasRecoveryPin(hasPin: Boolean) {
+        prefs.edit().putBoolean(KEY_HAS_PIN, hasPin).apply()
+    }
+
+    fun getDefaultCountryDial(): String = prefs.getString(KEY_COUNTRY_DIAL, "20").orEmpty().ifBlank { "20" }
+
+    fun setDefaultCountryDial(dial: String) {
+        prefs.edit().putString(KEY_COUNTRY_DIAL, dial).apply()
+    }
+
+    @Synchronized
+    fun getOrCreateAuthToken(): String {
+        val existing = prefs.getString(KEY_AUTH_TOKEN, null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = CryptoManager.generateAuthToken()
+        prefs.edit().putString(KEY_AUTH_TOKEN, created).apply()
+        return created
+    }
+
+    fun getAuthTokenHash(): String = CryptoManager.deriveAuthTokenHash(getOrCreateAuthToken())
+
+    @Synchronized
+    fun getOrCreateIdentityEcdhPair(): CryptoManager.EncodedEcdhPair {
+        val priv = prefs.getString(KEY_ID_PRIV, null)
+        val pub = prefs.getString(KEY_ID_PUB, null)
+        if (!priv.isNullOrBlank() && !pub.isNullOrBlank()) {
+            return CryptoManager.EncodedEcdhPair(priv, pub)
+        }
+        val created = CryptoManager.generateEcdhKeyPair()
+        setIdentityEcdhPair(created)
+        return created
+    }
+
+    @Synchronized
+    fun setIdentityEcdhPair(pair: CryptoManager.EncodedEcdhPair) {
+        prefs.edit()
+            .putString(KEY_ID_PRIV, pair.privatePkcs8B64)
+            .putString(KEY_ID_PUB, pair.publicSpkiB64)
+            .apply()
+    }
+
+    @Synchronized
+    fun savePhoneAccount(
+        phoneE164: String,
+        phoneHash: String,
+        accountId: String,
+        displayName: String,
+        about: String,
+        hasPin: Boolean,
+        countryDial: String
+    ) {
+        prefs.edit()
+            .putString(KEY_PHONE_E164, phoneE164)
+            .putString(KEY_PHONE_HASH, phoneHash)
+            .putString(KEY_DEVICE_ID, accountId)
+            .putString(KEY_DISPLAY_NAME, displayName.trim())
+            .putString(KEY_ABOUT, about.trim().ifBlank { "متاح على وصال 💬" })
+            .putBoolean(KEY_HAS_PIN, hasPin)
+            .putString(KEY_COUNTRY_DIAL, countryDial.ifBlank { "20" })
+            .apply()
+    }
+
+    @Synchronized
+    fun logoutPhoneAccount() {
+        val nonDmRooms = getRooms().filterNot { it.isPhoneDm() }
+        getRooms().filter { it.isPhoneDm() }.forEach { r ->
+            File(cacheDir, "${r.roomHash}.json").delete()
+            prefs.edit().remove("draft_${r.roomHash}").remove("rev_${r.roomHash}").apply()
+        }
+        saveRooms(nonDmRooms)
+        prefs.edit()
+            .remove(KEY_PHONE_E164)
+            .remove(KEY_PHONE_HASH)
+            .remove(KEY_HAS_PIN)
+            .remove(KEY_AUTH_TOKEN)
+            .remove(KEY_ID_PRIV)
+            .remove(KEY_ID_PUB)
+            .putString(KEY_DEVICE_ID, "and_" + UUID.randomUUID().toString().replace("-", ""))
+            .apply()
+    }
+
+    @Synchronized
+    fun saveContactNames(map: Map<String, String>) {
+        if (map.isEmpty()) return
+        val existing = getContactNamesMap().toMutableMap()
+        existing.putAll(map)
+        val obj = JSONObject()
+        for ((k, v) in existing) obj.put(k, v)
+        prefs.edit().putString(KEY_CONTACT_NAMES, obj.toString()).apply()
+    }
+
+    @Synchronized
+    fun getContactNamesMap(): Map<String, String> {
+        val raw = prefs.getString(KEY_CONTACT_NAMES, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val out = HashMap<String, String>()
+            val it = obj.keys()
+            while (it.hasNext()) {
+                val k = it.next()
+                out[k] = obj.optString(k, "")
+            }
+            out
+        } catch (_: Throwable) {
+            emptyMap()
+        }
+    }
+
+    fun getContactName(phoneHash: String): String =
+        getContactNamesMap()[phoneHash].orEmpty()
 
     fun isDarkMode(): Boolean = prefs.getBoolean(KEY_DARK_MODE, true)
 
@@ -174,6 +305,15 @@ class LocalStore(context: Context) {
     companion object {
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_DISPLAY_NAME = "display_name"
+        private const val KEY_ABOUT = "about_bio"
+        private const val KEY_PHONE_E164 = "phone_e164"
+        private const val KEY_PHONE_HASH = "phone_hash"
+        private const val KEY_HAS_PIN = "has_recovery_pin"
+        private const val KEY_COUNTRY_DIAL = "default_country_dial"
+        private const val KEY_AUTH_TOKEN = "account_auth_token"
+        private const val KEY_ID_PRIV = "identity_ecdh_priv"
+        private const val KEY_ID_PUB = "identity_ecdh_pub"
+        private const val KEY_CONTACT_NAMES = "contact_names_cache"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_LIVE_BG = "live_bg"
         private const val KEY_AUTO_OPEN = "auto_open_chat"

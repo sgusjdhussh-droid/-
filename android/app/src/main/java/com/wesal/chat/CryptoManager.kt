@@ -90,6 +90,25 @@ object CryptoManager {
         return ECDH_PREFIX + encodeBase64(aesRaw)
     }
 
+    /**
+     * Raw AES-256 key bytes for a phone-number DM. MUST stay identical to the
+     * bytes encoded by [deriveEcdhRoomSecret] (SHA-256 of the ECDH material),
+     * which NotificationHelper uses to decrypt DM previews — otherwise the two
+     * phones would derive different keys and could not read each other.
+     */
+    fun deriveDmSecret(
+        myPrivatePkcs8B64: String,
+        peerPublicSpkiB64: String,
+        roomHash: String
+    ): ByteArray {
+        val secret = deriveEcdhRoomSecret(myPrivatePkcs8B64, peerPublicSpkiB64, roomHash)
+        return decodeBase64(secret.removePrefix(ECDH_PREFIX))
+    }
+
+    fun encryptPrivBackup(privPkcs8B64: String, pin: String, phoneHash: String): String {
+        return encryptPrivateKeyBackup(privPkcs8B64, phoneHash, pin)
+    }
+
     internal fun normalizeTo32Bytes(raw: ByteArray): ByteArray {
         if (raw.size == 32) return raw
         val out = ByteArray(32)
@@ -320,6 +339,134 @@ object CryptoManager {
         val v = if (code < 128) b64Lookup[code] else -1
         require(v >= 0) { "Invalid Base64 char: $ch" }
         return v
+    }
+
+    data class CountryDial(val flag: String, val nameAr: String, val dial: String) {
+        override fun toString(): String = "$flag +$dial  $nameAr"
+        fun shortLabel(): String = "$flag +$dial"
+    }
+
+    val COUNTRIES: List<CountryDial> = listOf(
+        CountryDial("🇪🇬", "مصر", "20"),
+        CountryDial("🇸🇦", "السعودية", "966"),
+        CountryDial("🇦🇪", "الإمارات", "971"),
+        CountryDial("🇰🇼", "الكويت", "965"),
+        CountryDial("🇶🇦", "قطر", "974"),
+        CountryDial("🇯🇴", "الأردن", "962"),
+        CountryDial("🇵🇸", "فلسطين", "970"),
+        CountryDial("🇮🇶", "العراق", "964"),
+        CountryDial("🇱🇧", "لبنان", "961"),
+        CountryDial("🇸🇾", "سوريا", "963"),
+        CountryDial("🇸🇩", "السودان", "249"),
+        CountryDial("🇱🇾", "ليبيا", "218"),
+        CountryDial("🇲🇦", "المغرب", "212"),
+        CountryDial("🇩🇿", "الجزائر", "213"),
+        CountryDial("🇹🇳", "تونس", "216"),
+        CountryDial("🇾🇪", "اليمن", "967"),
+        CountryDial("🇴🇲", "عُمان", "968"),
+        CountryDial("🇧🇭", "البحرين", "973"),
+        CountryDial("🇹🇷", "تركيا", "90"),
+        CountryDial("🇺🇸", "أمريكا / كندا", "1"),
+        CountryDial("🇬🇧", "بريطانيا", "44"),
+        CountryDial("🇩🇪", "ألمانيا", "49"),
+        CountryDial("🇫🇷", "فرنسا", "33")
+    )
+
+    private val e164Regex = Regex("""^\+[1-9][0-9]{7,14}$""")
+
+    /**
+     * Normalizes local or international phone input (including Arabic-Indic digits) into canonical E.164,
+     * e.g. "010 1234-5678" with defaultCountryDial="20" -> "+201012345678".
+     */
+    fun normalizePhoneE164(raw: String, defaultCountryDial: String = "20"): String? {
+        val cleaned = normalizeDigits(raw.trim())
+        if (cleaned.isEmpty()) return null
+        val cleanDial = normalizeDigits(defaultCountryDial).filter { it.isDigit() }.ifEmpty { "20" }
+        val hasPlus = cleaned.startsWith("+")
+        val digits = cleaned.filter { it.isDigit() }
+        if (digits.length < 7) return null
+
+        val candidate = when {
+            hasPlus -> "+$digits"
+            digits.startsWith("00") && digits.length >= 10 -> "+${digits.substring(2)}"
+            digits.startsWith("0") -> {
+                val stripped = digits.trimStart('0')
+                if (stripped.isEmpty()) return null
+                "+$cleanDial$stripped"
+            }
+            digits.startsWith(cleanDial) && digits.length >= cleanDial.length + 8 -> "+$digits"
+            else -> "+$cleanDial$digits"
+        }
+        return if (e164Regex.matches(candidate)) candidate else null
+    }
+
+    /** Formats canonical E.164 nicely for LTR display (e.g. "+20 101 234 5678"). */
+    fun formatPhonePretty(e164: String): String {
+        if (!e164.startsWith("+")) return e164
+        val d = e164.substring(1)
+        if (d.startsWith("20") && d.length == 12) {
+            return "+20 ${d.substring(2, 5)} ${d.substring(5, 8)} ${d.substring(8)}"
+        }
+        val matchedDial = COUNTRIES.firstOrNull { d.startsWith(it.dial) }?.dial
+        if (matchedDial != null && d.length > matchedDial.length + 4) {
+            val rest = d.substring(matchedDial.length)
+            return "+$matchedDial ${rest.chunked(3).joinToString(" ")}"
+        }
+        return "+${d.chunked(3).joinToString(" ")}"
+    }
+
+    fun countryFlag(dial: String): String {
+        return COUNTRIES.firstOrNull { it.dial == normalizeDigits(dial) }?.flag ?: "🌐"
+    }
+
+    fun sha256Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(input.toByteArray(StandardCharsets.UTF_8))
+        return bytesToHex(digest)
+    }
+
+    fun derivePhoneHash(e164: String): String = sha256Hex("wesal:v3:phone:$e164")
+
+    fun deriveDmRoomHash(phoneHashA: String, phoneHashB: String): String {
+        val a = if (phoneHashA <= phoneHashB) phoneHashA else phoneHashB
+        val b = if (phoneHashA <= phoneHashB) phoneHashB else phoneHashA
+        return sha256Hex("wesal:v3:dm:$a:$b")
+    }
+
+    fun generateAuthToken(): String {
+        val buf = ByteArray(32)
+        secureRandom.nextBytes(buf)
+        return bytesToHex(buf)
+    }
+
+    fun deriveAuthTokenHash(rawAuthToken: String): String = sha256Hex("wesal:v3:auth:$rawAuthToken")
+
+    fun derivePinVerifierHash(phoneHash: String, pin: String): String =
+        sha256Hex("wesal:v3:pinauth:$phoneHash:${normalizeDigits(pin.trim())}")
+
+    internal fun derivePinBackupKey(phoneHash: String, pin: String): SecretKeySpec {
+        val cleanPin = normalizeDigits(pin.trim()).toByteArray(StandardCharsets.UTF_8)
+        val salt = "wesal:v3:pinsalt:$phoneHash".toByteArray(StandardCharsets.UTF_8)
+        val raw = pbkdf2HmacSha256(cleanPin, salt, AppConfig.PBKDF2_ITERATIONS, 32)
+        return SecretKeySpec(raw, "AES")
+    }
+
+    fun encryptPrivateKeyBackup(privPkcs8B64: String, phoneHash: String, pin: String): String =
+        encryptString(privPkcs8B64, derivePinBackupKey(phoneHash, pin))
+
+    fun decryptPrivateKeyBackup(backupEnc: String, phoneHash: String, pin: String): String? =
+        decryptString(backupEnc, derivePinBackupKey(phoneHash, pin))
+
+    fun buildAppInviteMessage(myName: String, myPhoneE164: String): String = buildString {
+        append("كلّمني على تطبيق وصال (رسائل مجانية ومشفّرة طرف لطرف) 💬🔒\n")
+        if (myPhoneE164.isNotBlank()) {
+            append("رقمي: ").append(formatPhonePretty(myPhoneE164)).append('\n')
+        }
+        if (myName.isNotBlank()) {
+            append("اسمي: ").append(myName).append('\n')
+        }
+        append("حمّل التطبيق (APK): ").append(AppConfig.APK_DOWNLOAD_URL).append('\n')
+        append("سجّل برقم تليفونك وابعتلي فوراً!")
     }
 
     fun buildInviteMessage(displayCode: String, pin: String = ""): String {

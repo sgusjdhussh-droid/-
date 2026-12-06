@@ -57,7 +57,7 @@ class LiveSyncService : Service() {
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         pollJob = scope.launch {
             while (isActive) {
-                if (!store.isLiveBgEnabled() || store.getRooms().isEmpty()) {
+                if (!store.isLiveBgEnabled() || (!store.isPhoneRegistered() && store.getRooms().isEmpty())) {
                     stopSelf()
                     break
                 }

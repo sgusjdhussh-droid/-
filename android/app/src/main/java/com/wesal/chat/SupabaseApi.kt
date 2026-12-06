@@ -69,6 +69,15 @@ object SupabaseApi {
         "pin_in_use" -> "الرقم مستخدم حالياً — جرّب رقم تاني"
         "pair_unavailable" -> "الجهاز لم يعد متاحاً للربط — حاول مرة أخرى"
         "pair_not_found" -> "انتهى طلب الربط — اطلب من الطرف التاني المحاولة مرة أخرى"
+        "invalid_phone" -> "رقم الهاتف غير صحيح — تأكد من الرقم وكود الدولة"
+        "phone_taken_no_pin" -> "الرقم ده مسجّل بالفعل على جهاز تاني بدون رقم سري للاسترجاع"
+        "pin_required" -> "الرقم مسجّل بالفعل — اكتب الرقم السري (4 أرقام) لاسترجاع حسابك"
+        "wrong_pin" -> "الرقم السري غير صحيح"
+        "pin_locked" -> "تم إيقاف المحاولات مؤقتاً (15 دقيقة) لحماية الرقم"
+        "user_not_found" -> "الرقم ده لسه مش مسجّل في تطبيق وصال"
+        "self_phone" -> "ده رقمك الشخصي! اكتب رقم صديقك للمراسلة"
+        "blocked" -> "لا يمكن إرسال رسائل — تم حظر المراسلة مع هذا الرقم 🚫"
+        "unauthorized" -> "انتهت الجلسة — سجّل دخولك برقمك مرة أخرى"
         "network" -> "لا يوجد اتصال بالإنترنت"
         else -> "حدث خطأ ($code) — حاول مرة أخرى"
     }
@@ -285,6 +294,243 @@ object SupabaseApi {
             is ApiResult.Error -> res
         }
     }
+
+    // --- Personal Phone Number Accounts, Contact Matching & Direct E2EE DMs ---
+
+    suspend fun registerPhoneRaw(
+        phoneHash: String,
+        phoneDisplay: String,
+        displayName: String,
+        accountId: String,
+        authTokenHash: String,
+        identityPubSpki: String,
+        pinVerifierHash: String? = null,
+        privBackupEnc: String? = null
+    ): Pair<PhoneRegisterResult?, PhoneRegisterError?> = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply {
+            put("p_phone_hash", phoneHash)
+            put("p_phone_display", phoneDisplay)
+            put("p_display_name", displayName)
+            put("p_account_id", accountId)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_identity_pub_spki", identityPubSpki)
+            put("p_pin_verifier_hash", pinVerifierHash ?: JSONObject.NULL)
+            put("p_priv_backup_enc", privBackupEnc ?: JSONObject.NULL)
+        }
+        val req = Request.Builder()
+            .url("${AppConfig.SUPABASE_URL}/rest/v1/rpc/wesal_register_phone")
+            .addHeader("apikey", AppConfig.SUPABASE_ANON_KEY)
+            .addHeader("Authorization", "Bearer ${AppConfig.SUPABASE_ANON_KEY}")
+            .addHeader("Content-Type", "application/json")
+            .post(body.toString().toRequestBody(jsonMedia))
+            .build()
+        try {
+            client.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@withContext null to PhoneRegisterError("http_${resp.code}", "خطأ في الاتصال بالسيرفر (${resp.code})")
+                }
+                val o = JSONObject(raw)
+                if (o.optBoolean("ok", false)) {
+                    val okRes = PhoneRegisterResult(
+                        mode = o.optString("mode", "registered"),
+                        accountId = o.optString("account_id", accountId),
+                        phoneHash = o.optString("phone_hash", phoneHash),
+                        phoneDisplay = o.optString("phone_display", phoneDisplay),
+                        displayName = o.optString("display_name", displayName),
+                        about = o.optString("about", "متاح على وصال 💬"),
+                        hasPin = o.optBoolean("has_pin", false),
+                        identityPubSpki = o.optString("identity_pub_spki", identityPubSpki),
+                        privBackupEnc = o.optString("priv_backup_enc", "")
+                    )
+                    return@withContext okRes to null
+                }
+                val code = o.optString("error", "unknown")
+                val left = o.optInt("attempts_left", -1)
+                val retry = o.optInt("retry_after_sec", 0)
+                val msg = when {
+                    code == "wrong_pin" && left > 0 -> "الرقم السري غير صحيح (متبقي $left محاولات)"
+                    code == "pin_locked" && retry > 0 -> "تم إيقاف المحاولات لحماية الحساب — حاول بعد ${(retry + 59) / 60} دقيقة"
+                    else -> mapError(code)
+                }
+                null to PhoneRegisterError(
+                    code = code,
+                    message = msg,
+                    existingName = o.optString("display_name", ""),
+                    attemptsLeft = left,
+                    retryAfterSec = retry
+                )
+            }
+        } catch (_: Throwable) {
+            null to PhoneRegisterError("network", mapError("network"))
+        }
+    }
+
+    suspend fun updateProfile(
+        phoneHash: String,
+        authTokenHash: String,
+        displayName: String,
+        about: String?,
+        pinVerifierHash: String? = null,
+        privBackupEnc: String? = null
+    ): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", phoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_display_name", displayName)
+            put("p_about", about ?: JSONObject.NULL)
+            put("p_pin_verifier_hash", pinVerifierHash ?: JSONObject.NULL)
+            put("p_priv_backup_enc", privBackupEnc ?: JSONObject.NULL)
+        }
+        return when (val res = callRpc("wesal_update_profile", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("has_pin", false))
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun lookupPhone(
+        myPhoneHash: String,
+        authTokenHash: String,
+        targetPhoneHash: String
+    ): ApiResult<PhoneUser> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_target_phone_hash", targetPhoneHash)
+        }
+        return when (val res = callRpc("wesal_lookup_phone", body)) {
+            is ApiResult.Success -> {
+                val u = res.data.getJSONObject("user")
+                ApiResult.Success(parsePhoneUser(u, res.data.optString("room_hash", "")))
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun openDmByPhone(
+        myPhoneHash: String,
+        authTokenHash: String,
+        targetPhoneHash: String,
+        myNameEnc: String,
+        targetNameEnc: String
+    ): ApiResult<PhoneUser> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_target_phone_hash", targetPhoneHash)
+            put("p_my_name_enc", myNameEnc)
+            put("p_target_name_enc", targetNameEnc)
+        }
+        return when (val res = callRpc("wesal_open_dm_by_phone", body)) {
+            is ApiResult.Success -> {
+                val p = res.data.getJSONObject("partner")
+                ApiResult.Success(parsePhoneUser(p, res.data.optString("room_hash", "")))
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun syncContacts(
+        myPhoneHash: String,
+        authTokenHash: String,
+        contactHashes: List<String>
+    ): ApiResult<List<PhoneUser>> {
+        val arr = JSONArray()
+        for (h in contactHashes.take(500)) arr.put(h)
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_contact_hashes", arr)
+        }
+        return when (val res = callRpc("wesal_sync_contacts", body)) {
+            is ApiResult.Success -> {
+                val listArr = res.data.optJSONArray("matches") ?: JSONArray()
+                val out = ArrayList<PhoneUser>(listArr.length())
+                for (i in 0 until listArr.length()) {
+                    val u = listArr.getJSONObject(i)
+                    out.add(parsePhoneUser(u, u.optString("room_hash", "")))
+                }
+                ApiResult.Success(out)
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun listMyDms(
+        myPhoneHash: String,
+        authTokenHash: String
+    ): ApiResult<List<DmSummary>> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+        }
+        return when (val res = callRpc("wesal_list_my_dms", body)) {
+            is ApiResult.Success -> {
+                val arr = res.data.optJSONArray("dms") ?: JSONArray()
+                val out = ArrayList<DmSummary>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val lm = o.optJSONObject("latest_message")
+                    out.add(
+                        DmSummary(
+                            roomHash = o.getString("room_hash"),
+                            partnerPhoneHash = o.getString("partner_phone_hash"),
+                            partnerPhoneDisplay = o.optString("partner_phone_display", ""),
+                            partnerName = o.optString("partner_name", ""),
+                            partnerAbout = o.optString("partner_about", ""),
+                            partnerPubSpki = o.optString("partner_pub_spki", ""),
+                            partnerOnline = o.optBoolean("partner_is_online", false),
+                            partnerLastSeenMs = TimeFormatter.parseIsoMs(o.optString("partner_last_seen", "")),
+                            iBlocked = o.optBoolean("i_blocked", false),
+                            blockedMe = o.optBoolean("blocked_me", false),
+                            myLastReadId = o.optLong("my_last_read_id", 0L),
+                            unreadCount = o.optInt("unread_count", 0),
+                            latestMsgId = lm?.optLong("id", 0L) ?: 0L,
+                            latestMsgType = lm?.optString("msg_type", "text").orEmpty(),
+                            latestPayloadEnc = if (lm != null && !lm.isNull("payload_enc")) lm.optString("payload_enc", "") else "",
+                            latestDeleted = lm?.optBoolean("is_deleted", false) ?: false,
+                            latestSenderId = lm?.optString("sender_device_id", "").orEmpty(),
+                            latestCreatedAtMs = lm?.let { TimeFormatter.parseIsoMs(it.optString("created_at", "")) } ?: 0L
+                        )
+                    )
+                }
+                ApiResult.Success(out)
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun setBlock(
+        myPhoneHash: String,
+        authTokenHash: String,
+        targetPhoneHash: String,
+        blocked: Boolean
+    ): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_target_phone_hash", targetPhoneHash)
+            put("p_blocked", blocked)
+        }
+        return when (val res = callRpc("wesal_set_block", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("blocked", blocked))
+            is ApiResult.Error -> res
+        }
+    }
+
+    private fun parsePhoneUser(u: JSONObject, fallbackRoomHash: String): PhoneUser = PhoneUser(
+        phoneHash = u.getString("phone_hash"),
+        phoneDisplay = u.optString("phone_display", ""),
+        displayName = u.optString("display_name", ""),
+        about = u.optString("about", ""),
+        identityPubSpki = u.optString("identity_pub_spki", ""),
+        isOnline = u.optBoolean("is_online", false),
+        lastSeenAtMs = TimeFormatter.parseIsoMs(u.optString("last_seen_at", "")),
+        roomHash = u.optString("room_hash", fallbackRoomHash).ifBlank { fallbackRoomHash },
+        isFriend = u.optBoolean("is_friend", false),
+        iBlocked = u.optBoolean("i_blocked", false),
+        blockedMe = u.optBoolean("blocked_me", false)
+    )
 
     // --- Zero-Code Automatic Pairing (ECDH P-256) ---
 

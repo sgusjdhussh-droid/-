@@ -33,6 +33,8 @@ object TimeFormatter {
         return System.currentTimeMillis()
     }
 
+    fun parseIsoMs(iso: String?): Long = parseIsoToMillis(iso)
+
     private fun normalizeIsoFraction(iso: String): String {
         val dot = iso.indexOf('.')
         if (dot < 0) return iso

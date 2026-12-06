@@ -9,6 +9,11 @@ data class SavedRoom(
     val normalizedSecret: String,
     val customLabel: String = "",
     val partnerName: String = "",
+    val partnerPhoneHash: String = "",
+    val partnerPhoneDisplay: String = "",
+    val partnerAbout: String = "",
+    val iBlocked: Boolean = false,
+    val blockedMe: Boolean = false,
     val lastPreview: String = "",
     val lastMessageAt: Long = 0L,
     val lastMessageId: Long = 0L,
@@ -20,15 +25,18 @@ data class SavedRoom(
 ) {
     fun isAutoPaired(): Boolean = normalizedSecret.startsWith(CryptoManager.ECDH_PREFIX)
 
+    fun isPhoneDm(): Boolean = partnerPhoneHash.isNotBlank()
+
     fun effectiveTitle(): String = when {
-        partnerName.isNotBlank() -> partnerName
         customLabel.isNotBlank() -> customLabel
+        partnerName.isNotBlank() -> partnerName
+        partnerPhoneDisplay.isNotBlank() -> CryptoManager.formatPhonePretty(partnerPhoneDisplay)
         else -> "محادثة خاصة"
     }
 
     fun avatarLetter(): String {
         val title = effectiveTitle().trim()
-        return title.firstOrNull()?.uppercase() ?: "و"
+        return title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -38,6 +46,11 @@ data class SavedRoom(
         put("normalizedSecret", normalizedSecret)
         put("customLabel", customLabel)
         put("partnerName", partnerName)
+        put("partnerPhoneHash", partnerPhoneHash)
+        put("partnerPhoneDisplay", partnerPhoneDisplay)
+        put("partnerAbout", partnerAbout)
+        put("iBlocked", iBlocked)
+        put("blockedMe", blockedMe)
         put("lastPreview", lastPreview)
         put("lastMessageAt", lastMessageAt)
         put("lastMessageId", lastMessageId)
@@ -56,6 +69,11 @@ data class SavedRoom(
             normalizedSecret = o.getString("normalizedSecret"),
             customLabel = o.optString("customLabel", ""),
             partnerName = o.optString("partnerName", ""),
+            partnerPhoneHash = o.optString("partnerPhoneHash", ""),
+            partnerPhoneDisplay = o.optString("partnerPhoneDisplay", ""),
+            partnerAbout = o.optString("partnerAbout", ""),
+            iBlocked = o.optBoolean("iBlocked", false),
+            blockedMe = o.optBoolean("blockedMe", false),
             lastPreview = o.optString("lastPreview", ""),
             lastMessageAt = o.optLong("lastMessageAt", 0L),
             lastMessageId = o.optLong("lastMessageId", 0L),
@@ -251,6 +269,66 @@ data class PairHeartbeatResult(
     val guestPubSpki: String = "",
     val roomHash: String = "",
     val nearbyHosts: List<NearbyHost> = emptyList()
+)
+
+data class PhoneUser(
+    val phoneHash: String,
+    val phoneDisplay: String,
+    val displayName: String,
+    val about: String = "",
+    val identityPubSpki: String,
+    val isOnline: Boolean = false,
+    val lastSeenAtMs: Long = 0L,
+    val roomHash: String = "",
+    val isFriend: Boolean = false,
+    val iBlocked: Boolean = false,
+    val blockedMe: Boolean = false
+)
+
+data class PhoneRegisterResult(
+    val mode: String, // "registered" | "updated" | "recovered"
+    val accountId: String,
+    val phoneHash: String,
+    val phoneDisplay: String,
+    val displayName: String,
+    val about: String,
+    val hasPin: Boolean,
+    val identityPubSpki: String = "",
+    val privBackupEnc: String = ""
+)
+
+data class PhoneRegisterError(
+    val code: String,
+    val message: String,
+    val existingName: String = "",
+    val attemptsLeft: Int = -1,
+    val retryAfterSec: Int = 0
+)
+
+data class DmSummary(
+    val roomHash: String,
+    val partnerPhoneHash: String,
+    val partnerPhoneDisplay: String,
+    val partnerName: String,
+    val partnerAbout: String,
+    val partnerPubSpki: String,
+    val partnerOnline: Boolean,
+    val partnerLastSeenMs: Long,
+    val iBlocked: Boolean,
+    val blockedMe: Boolean,
+    val myLastReadId: Long,
+    val unreadCount: Int,
+    val latestMsgId: Long,
+    val latestMsgType: String,
+    val latestPayloadEnc: String,
+    val latestDeleted: Boolean,
+    val latestSenderId: String,
+    val latestCreatedAtMs: Long
+)
+
+data class ContactMatch(
+    val user: PhoneUser,
+    val localContactName: String
 )
 
 sealed class ApiResult<out T> {

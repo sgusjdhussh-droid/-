@@ -73,9 +73,9 @@ jobs:
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_PATH"
           "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | head -n 15
-          cp "$APK_PATH" ../Wesal-v1.1.0.apk
+          cp "$APK_PATH" ../Wesal-v1.2.0.apk
           cd ..
-          sha256sum Wesal-v1.1.0.apk | tee Wesal-v1.1.0.apk.sha256
+          sha256sum Wesal-v1.2.0.apk | tee Wesal-v1.2.0.apk.sha256
 
       - name: Live Supabase REST RPC smoke test
         run: |
@@ -84,39 +84,40 @@ jobs:
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Wesal-v1.1.0-apk
+          name: Wesal-v1.2.0-apk
           path: |
-            Wesal-v1.1.0.apk
-            Wesal-v1.1.0.apk.sha256
+            Wesal-v1.2.0.apk
+            Wesal-v1.2.0.apk.sha256
           retention-days: 90
 
       - name: Publish public GitHub Release for direct Android download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="wesal-v1.1.0"
-          SIZE=$(du -h Wesal-v1.1.0.apk | cut -f1)
-          SHA=$(cut -d' ' -f1 Wesal-v1.1.0.apk.sha256)
+          TAG="wesal-v1.2.0"
+          SIZE=$(du -h Wesal-v1.2.0.apk | cut -f1)
+          SHA=$(cut -d' ' -f1 Wesal-v1.2.0.apk.sha256)
           cat > release-notes.md <<EOF
-          تطبيق **وصال (Wesal) v1.1.0** — دخول وربط تلقائي فوري بدون أكواد! ⚡🔒
+          تطبيق **وصال (Wesal) v1.2.0** — حسابك برقم هاتفك الشخصي! 📱🔒
 
-          **الجديد في v1.1.0:**
-          - ⚡ **ربط تلقائي بدون أكواد ولا نسخ ولا لصق:** افتح التطبيق على الجهازين، يلاقوا بعض تلقائياً خلال ثانية واضغط «قبول» بس!
-          - 🚀 **فتح مباشر على الشات:** بعد أول ربط، التطبيق يفتح جوه المحادثة مباشرة تلقائياً كل مرة.
-          - 🔐 **تبادل مفاتيح ECDH P-256 تلقائي** + تشفير كامل طرف لطرف **AES-256-GCM** (مقفول على جهازين فقط).
-          - 🔢 خيار ربط سريع بـ **4 أرقام فقط** لو في أكتر من جهاز فاتح في نفس اللحظة.
-          - 💬 رسائل نصية فورية + صور + رسائل صوتية + علامات القراءة + مؤشر الكتابة + إشعارات خلفية.
+          **الجديد في v1.2.0:**
+          - 📱 **سجّل برقم هاتفك الشخصي** (بدون SMS): أي حد معاه رقمك يقدر يبعتلك رسالة على وصال فوراً وتبقوا أصدقاء تلقائياً!
+          - 👥 **إضافة صديق برقم الهاتف** أو من **جهات اتصال الموبايل** — الأرقام المسجّلة تظهر لك فوراً (الأرقام تُبعت مُشفّرة SHA-256 فقط، لا تُرفع خاماً أبداً).
+          - 💬 محادثات هاتفية مباشرة **مشفرة طرف لطرف (ECDH P-256 + AES-256-GCM)** — المفتاح يُشتق على الجهازين فقط.
+          - 🔑 استرجاع حسابك برقم سري (4 أرقام) لو مسحت التطبيق أو غيّرت الموبايل.
+          - 🚫 حظر/إلغاء حظر أي رقم، وإشعارات فورية بالرسائل الجديدة حتى والتطبيق مقفول.
+          - ⚡ الربط التلقائي القريب بدون أكواد (v1.1.0) ما زال متاحاً كخيار إضافي من الإعدادات.
           - الحجم: ${SIZE} | SHA-256: \`${SHA}\`
 
-          **ملاحظة التحديث:** لو كنت مثبّت \`v1.0.0\` امسحها الأول وثبّت \`Wesal-v1.1.0.apk\` على الجهازين.
+          **ملاحظة التحديث:** ثبّت \`Wesal-v1.2.0.apk\` فوق النسخة الحالية على الجهازين، وسجّل كل واحد برقم هاتفه الشخصي، وابدأوا المراسلة فوراً.
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Wesal-v1.1.0.apk Wesal-v1.1.0.apk.sha256 --clobber
-            gh release edit "$TAG" --title "وصال (Wesal) v1.1.0 — ربط تلقائي APK" --notes-file release-notes.md --latest
+            gh release upload "$TAG" Wesal-v1.2.0.apk Wesal-v1.2.0.apk.sha256 --clobber
+            gh release edit "$TAG" --title "وصال (Wesal) v1.2.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
           else
-            gh release create "$TAG" Wesal-v1.1.0.apk Wesal-v1.1.0.apk.sha256 \
+            gh release create "$TAG" Wesal-v1.2.0.apk Wesal-v1.2.0.apk.sha256 \
               --target "${{ github.sha }}" \
-              --title "وصال (Wesal) v1.1.0 — ربط تلقائي APK" \
+              --title "وصال (Wesal) v1.2.0 — حساب برقم الهاتف APK" \
               --notes-file release-notes.md \
               --latest
           fi

@@ -133,8 +133,61 @@ def test_auto_pairing_flow() -> None:
         rpc("wesal_leave_room", {"p_room_hash": room_hash, "p_device_id": d2})
 
 
+def test_phone_friends_flow() -> None:
+    """v1.2.0: personal phone-number accounts, lookup, contact matching, auto-friend DM + messaging."""
+    import secrets as _secrets
+
+    def phone_hash(e164: str) -> str:
+        return hashlib.sha256(f"wesal:v3:phone:{e164}".encode("utf-8")).hexdigest()
+
+    def token_hash() -> str:
+        return hashlib.sha256(f"wesal:v3:auth:{_secrets.token_hex(32)}".encode("utf-8")).hexdigest()
+
+    digits_a = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+    digits_b = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+    phone_a = f"+2015{digits_a}"
+    phone_b = f"+2016{digits_b}"
+    hash_a, hash_b = phone_hash(phone_a), phone_hash(phone_b)
+    tok_a, tok_b = token_hash(), token_hash()
+    acc_a = "ci_phone_a_" + uuid.uuid4().hex[:10]
+    acc_b = "ci_phone_b_" + uuid.uuid4().hex[:10]
+    pub_a, pub_b = "A" * 120, "B" * 120
+
+    ra = rpc("wesal_register_phone", {"p_phone_hash": hash_a, "p_phone_display": phone_a, "p_display_name": "CI Alice", "p_account_id": acc_a, "p_auth_token_hash": tok_a, "p_identity_pub_spki": pub_a, "p_pin_verifier_hash": None, "p_priv_backup_enc": None})
+    assert ra.get("ok") is True and ra.get("mode") == "registered", ra
+    rb = rpc("wesal_register_phone", {"p_phone_hash": hash_b, "p_phone_display": phone_b, "p_display_name": "CI Bob", "p_account_id": acc_b, "p_auth_token_hash": tok_b, "p_identity_pub_spki": pub_b, "p_pin_verifier_hash": None, "p_priv_backup_enc": None})
+    assert rb.get("ok") is True and rb.get("mode") == "registered", rb
+
+    missing = rpc("wesal_lookup_phone", {"p_phone_hash": hash_a, "p_auth_token_hash": tok_a, "p_target_phone_hash": phone_hash("+201999999999")})
+    assert missing.get("ok") is False and missing.get("error") == "user_not_found", missing
+
+    look = rpc("wesal_lookup_phone", {"p_phone_hash": hash_a, "p_auth_token_hash": tok_a, "p_target_phone_hash": hash_b})
+    assert look.get("ok") is True and look["user"]["display_name"] == "CI Bob", look
+
+    opened = rpc("wesal_open_dm_by_phone", {"p_phone_hash": hash_a, "p_auth_token_hash": tok_a, "p_target_phone_hash": hash_b, "p_my_name_enc": "enc_a", "p_target_name_enc": "enc_b"})
+    assert opened.get("ok") is True and opened["partner"]["phone_hash"] == hash_b, opened
+    room_hash = opened["room_hash"]
+    expected_room = hashlib.sha256(f"wesal:v3:dm:{min(hash_a, hash_b)}:{max(hash_a, hash_b)}".encode("utf-8")).hexdigest()
+    assert room_hash == expected_room, (room_hash, expected_room)
+
+    contacts = rpc("wesal_sync_contacts", {"p_phone_hash": hash_a, "p_auth_token_hash": tok_a, "p_contact_hashes": [hash_b, phone_hash("+201999999999")]})
+    assert contacts.get("ok") is True and len(contacts["matches"]) == 1 and contacts["matches"][0]["is_friend"] is True, contacts
+
+    sent = rpc("wesal_send_message", {"p_room_hash": room_hash, "p_device_id": acc_a, "p_client_msg_id": "ci_phone_" + uuid.uuid4().hex[:8], "p_msg_type": "text", "p_payload_enc": "iv_placeholder:ct_placeholder"})
+    assert sent.get("ok") is True, sent
+
+    dms_b = rpc("wesal_list_my_dms", {"p_phone_hash": hash_b, "p_auth_token_hash": tok_b})
+    assert dms_b.get("ok") is True and len(dms_b["dms"]) == 1, dms_b
+    dm_b = dms_b["dms"][0]
+    assert dm_b["room_hash"] == room_hash and dm_b["partner_phone_hash"] == hash_a and dm_b["unread_count"] == 1, dm_b
+
+    synced = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": acc_b, "p_after_rev": 0, "p_mark_read_id": sent["message"]["id"], "p_is_typing": False})
+    assert synced.get("ok") is True and len(synced["messages"]) == 1, synced
+    print("SUPABASE_PHONE_FRIENDS_RPC_OK")
+
+
 def test_rls_blocked() -> None:
-    for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions"):
+    for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks"):
         req = urllib.request.Request(
             f"{BASE_URL}/rest/v1/{table}?select=*",
             headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
@@ -150,6 +203,7 @@ def test_rls_blocked() -> None:
 def main() -> None:
     test_messaging_flow()
     test_auto_pairing_flow()
+    test_phone_friends_flow()
     test_rls_blocked()
 
 

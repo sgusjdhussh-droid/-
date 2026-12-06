@@ -52,7 +52,7 @@ class WesalApp : Application() {
 
         fun syncBackgroundServiceState(context: Context) {
             val store = LocalStore(context)
-            val shouldRun = store.isLiveBgEnabled() && store.getRooms().isNotEmpty()
+            val shouldRun = store.isLiveBgEnabled() && (store.isPhoneRegistered() || store.getRooms().isNotEmpty())
             val intent = Intent(context, LiveSyncService::class.java)
             if (shouldRun) {
                 try {

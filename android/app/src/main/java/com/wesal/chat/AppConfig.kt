@@ -15,7 +15,9 @@ object AppConfig {
     const val MAX_AUDIO_BYTES = 280_000
     const val ACTIVE_SYNC_MS = 1_300L
     const val IDLE_SYNC_MS = 2_600L
-    const val HOME_SYNC_MS = 6_000L
+    const val HOME_SYNC_MS = 4_000L
     const val BG_SERVICE_SCREEN_ON_MS = 5_000L
     const val BG_SERVICE_SCREEN_OFF_MS = 15_000L
+    const val APK_DOWNLOAD_URL =
+        "https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.2.0/Wesal-v1.2.0.apk"
 }

@@ -158,4 +158,67 @@ class CryptoManagerTest {
         assertEquals(32, trimmed.size)
         assertEquals(0x7F, trimmed[31].toInt())
     }
+
+    @Test
+    fun dmSecretMatchesEcdhRoomSecretSoBothPhonesShareOneKey() {
+        val alice = CryptoManager.generateEcdhKeyPair()
+        val bob = CryptoManager.generateEcdhKeyPair()
+        val roomHash = CryptoManager.deriveDmRoomHash(
+            CryptoManager.derivePhoneHash("+201012345678"),
+            CryptoManager.derivePhoneHash("+966551234567")
+        )
+        val aliceSecret = CryptoManager.deriveEcdhRoomSecret(alice.privatePkcs8B64, bob.publicSpkiB64, roomHash)
+        val bobDmBytes = CryptoManager.deriveDmSecret(bob.privatePkcs8B64, alice.publicSpkiB64, roomHash)
+        val bobSecret = CryptoManager.ECDH_PREFIX + CryptoManager.encodeBase64(bobDmBytes)
+        assertEquals(aliceSecret, bobSecret)
+        val ct = CryptoManager.encryptString(
+            "رسالة برقم الهاتف 📱🔒",
+            CryptoManager.deriveAesKey(aliceSecret, roomHash)
+        )
+        assertEquals(
+            "رسالة برقم الهاتف 📱🔒",
+            CryptoManager.decryptString(ct, CryptoManager.deriveAesKey(bobSecret, roomHash))
+        )
+    }
+
+    @Test
+    fun phoneNormalizationHandlesEgyptArabicAndInternational() {
+        assertEquals("+201012345678", CryptoManager.normalizePhoneE164("01012345678", "20"))
+        assertEquals("+201012345678", CryptoManager.normalizePhoneE164("010 1234-5678", "20"))
+        assertEquals("+201012345678", CryptoManager.normalizePhoneE164("1012345678", "20"))
+        assertEquals("+201012345678", CryptoManager.normalizePhoneE164("201012345678", "20"))
+        assertEquals("+201012345678", CryptoManager.normalizePhoneE164("+20 101 234 5678", "20"))
+        assertEquals("+201012345678", CryptoManager.normalizePhoneE164("00201012345678", "20"))
+        assertEquals("+201012345678", CryptoManager.normalizePhoneE164("٠١٠١٢٣٤٥٦٧٨", "20"))
+        assertEquals("+966551234567", CryptoManager.normalizePhoneE164("0551234567", "966"))
+        assertEquals("+966551234567", CryptoManager.normalizePhoneE164("+966 55 123 4567", "20"))
+        assertNull(CryptoManager.normalizePhoneE164("12345", "20"))
+        assertEquals("+20 101 234 5678", CryptoManager.formatPhonePretty("+201012345678"))
+    }
+
+    @Test
+    fun phoneHashesAndPinBackupMatchNodeVector() {
+        val h1 = CryptoManager.derivePhoneHash("+201012345678")
+        val h2 = CryptoManager.derivePhoneHash("+966551234567")
+        assertEquals("5e1011a08ddacc6514b071366c349cde2889b4e2e2697c00b23e2bd66344d0d8", h1)
+        assertEquals("fe87b4d5116ac3c56f7bd7e64fcabc6ada6e2266b7c9cf2b134b42e9a03da3ea", h2)
+        assertEquals(
+            "eacc4f6069df65e1be0684d24764ff6db53401f4025ac435fcedc3fd544343be",
+            CryptoManager.deriveDmRoomHash(h1, h2)
+        )
+        assertEquals(CryptoManager.deriveDmRoomHash(h1, h2), CryptoManager.deriveDmRoomHash(h2, h1))
+        assertEquals(
+            "d5d254758e26596e24882aaf4e3c3399e7a37e8e3711e01c1b221a42f526acc3",
+            CryptoManager.derivePinVerifierHash(h1, "4829")
+        )
+        assertEquals(
+            "f4a6e0502e8c82d06b2cb5f4880bc3d66789fc8d1ff4ad7a5530ddd81fa52cf8",
+            CryptoManager.bytesToHex(CryptoManager.derivePinBackupKey(h1, "4829").encoded)
+        )
+
+        val kp = CryptoManager.generateEcdhKeyPair()
+        val enc = CryptoManager.encryptPrivateKeyBackup(kp.privatePkcs8B64, h1, "4829")
+        assertEquals(kp.privatePkcs8B64, CryptoManager.decryptPrivateKeyBackup(enc, h1, "4829"))
+        assertNull(CryptoManager.decryptPrivateKeyBackup(enc, h1, "0000"))
+    }
 }

@@ -144,6 +144,7 @@ class ChatActivity : AppCompatActivity() {
         setupComposer()
         setupSearch()
         setupWaitingBanner()
+        updateComposerState()
 
         // Load draft & cached messages instantly for zero-flicker open
         val draft = store.getDraft(room.roomHash)
@@ -217,21 +218,28 @@ class ChatActivity : AppCompatActivity() {
             }
             finish()
         }
-        b.btnShareCode.visibility = if (room.isAutoPaired()) View.GONE else View.VISIBLE
+        val isPhoneDm = room.isPhoneDm()
+        b.btnShareCode.visibility = if (isPhoneDm || room.isAutoPaired()) View.GONE else View.VISIBLE
         b.btnShareCode.setOnClickListener { showShareCodeDialog() }
         b.headerTitleBox.setOnClickListener { showShareCodeDialog() }
         b.btnMore.setOnClickListener { anchor ->
             val menu = PopupMenu(this, anchor)
-            menu.menu.add(0, 1, 0, if (room.isAutoPaired()) "🔒 معلومات التشفير" else "🔐 كود المحادثة والمشاركة")
+            val isAutoPaired = room.isAutoPaired()
+            menu.menu.add(0, 1, 0, if (isPhoneDm) "👤 معلومات الاتصال" else if (isAutoPaired) "🔒 معلومات التشفير" else "🔐 كود المحادثة والمشاركة")
             menu.menu.add(0, 2, 1, "🔍 بحث في الرسائل")
             menu.menu.add(0, 3, 2, "🧹 مسح المحادثة للطرفين")
             menu.menu.add(0, 4, 3, "🚪 مغادرة وحذف المحادثة")
+            if (isPhoneDm) {
+                val blockText = if (room.iBlocked) "🔓 إلغاء الحظر" else "🔒 حظر الاتصال"
+                menu.menu.add(0, 5, 4, blockText)
+            }
             menu.setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> showShareCodeDialog()
                     2 -> openSearchBar()
                     3 -> confirmClearChat()
                     4 -> confirmLeaveRoom()
+                    5 -> toggleBlockPhoneUser()
                 }
                 true
             }
@@ -244,6 +252,14 @@ class ChatActivity : AppCompatActivity() {
         b.tvPartnerAvatar.text = room.avatarLetter()
         (b.tvPartnerAvatar.background.mutate() as? GradientDrawable)
             ?.setColor(LocalStore.avatarColorFor(room.roomHash))
+
+        if (room.iBlocked || room.blockedMe) {
+            b.viewOnlineDot.visibility = View.GONE
+            b.tvPartnerStatus.text = if (room.iBlocked) "🔒 أنت حظرت هذا الاتصال" else "🔒 هذا الاتصال حظرك"
+            b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_danger))
+            b.typingStrip.visibility = View.GONE
+            return
+        }
 
         val ps = partnerStatus
         when {
@@ -1041,6 +1057,54 @@ class ChatActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun toggleBlockPhoneUser() {
+        if (!room.isPhoneDm()) return
+        val isBlocking = !room.iBlocked
+        val action = if (isBlocking) "حظر" else "إلغاء الحظر"
+        MaterialAlertDialogBuilder(this)
+            .setTitle("$action الاتصال؟")
+            .setMessage("سيتم ${if (isBlocking) "حظر" else "إلغاء حظر"} «${room.effectiveTitle()}» (${room.partnerPhoneDisplay}). ${if (isBlocking) "لن يتم استلام رسائله" else "سيتم استلام رسائله مرة أخرى"}.")
+            .setPositiveButton(action) { _, _ ->
+                lifecycleScope.launch {
+                    val myPhoneHash = store.getMyPhoneHash()
+                    val authTokenHash = store.getAuthTokenHash()
+                    val targetPhoneHash = room.partnerPhoneHash
+                    if (myPhoneHash.isBlank() || targetPhoneHash.isBlank()) {
+                        Toast.makeText(this@ChatActivity, "تعذر العثور على بيانات الحساب", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    val res = SupabaseApi.setBlock(myPhoneHash, authTokenHash, targetPhoneHash, isBlocking)
+                    when (res) {
+                        is ApiResult.Success -> {
+                            store.updateRoom(room.roomHash) { r ->
+                                r.copy(iBlocked = isBlocking)
+                            }
+                            room = room.copy(iBlocked = isBlocking)
+                            updateHeaderText()
+                            updateComposerState()
+                            Toast.makeText(this@ChatActivity, "تم $action الاتصال ✓", Toast.LENGTH_SHORT).show()
+                        }
+                        is ApiResult.Error -> {
+                            Toast.makeText(this@ChatActivity, "خطأ: ${res.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun updateComposerState() {
+        val isBlocked = room.iBlocked || room.blockedMe
+        b.composerWrapper.visibility = if (isBlocked) View.GONE else View.VISIBLE
+        if (isBlocked) {
+            b.tvComposerBlockedHint.visibility = View.VISIBLE
+            b.tvComposerBlockedHint.text = if (room.iBlocked) "أنت حظرت هذا الاتصال" else "هذا الاتصال حظرك"
+        } else {
+            b.tvComposerBlockedHint.visibility = View.GONE
+        }
+    }
+
     // --- Media Viewer & Voice Playback ---
 
     private fun openImageViewer(msg: ChatMessage) {
@@ -1132,6 +1196,31 @@ class ChatActivity : AppCompatActivity() {
     // --- Helpers ---
 
     private fun showShareCodeDialog() {
+        if (room.isPhoneDm()) {
+            val sb = StringBuilder()
+            sb.append("👤 ").append(room.effectiveTitle()).append("\n\n")
+            if (room.partnerPhoneDisplay.isNotBlank()) {
+                sb.append("📞 ").append(CryptoManager.formatPhonePretty(room.partnerPhoneDisplay)).append("\n")
+            }
+            if (room.partnerAbout.isNotBlank()) {
+                sb.append("💬 ").append(room.partnerAbout).append("\n")
+            }
+            sb.append("\n🔒 محادثة خاصة ومشفّرة طرف لطرف\n")
+            sb.append("• تبادل المفاتيح: ECDH P-256\n")
+            sb.append("• التشفير: AES-256-GCM\n")
+            if (room.iBlocked) {
+                sb.append("\n⚠️ أنت حظرت هذا الاتصال")
+            }
+            if (room.blockedMe) {
+                sb.append("\n⚠️ هذا الاتصال حظرك")
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("معلومات الاتصال")
+                .setMessage(sb.toString())
+                .setPositiveButton("تمام", null)
+                .show()
+            return
+        }
         if (room.isAutoPaired()) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("🔒 محادثة خاصة ومشفّرة")

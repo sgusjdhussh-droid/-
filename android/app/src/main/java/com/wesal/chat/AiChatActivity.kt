@@ -1,9 +1,13 @@
 package com.wesal.chat
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -44,6 +48,35 @@ class AiChatActivity : AppCompatActivity() {
     private val history = ArrayList<Pair<String, String>>()
     private val rows = ArrayList<AiRow>()
     private var sending = false
+
+    // ---- voice: record -> AI listens -> AI speaks back (voice notes + call) ----
+    private var aiRecorder: MediaHelper.VoiceRecorder? = null
+    private var aiRecording = false
+    private var recSeconds = 0
+    private var callActive = false
+    private var mediaPlayer: MediaPlayer? = null
+    private var deviceTts: TextToSpeech? = null
+    private var deviceTtsReady = false
+    private var pendingSpeakDone: (() -> Unit)? = null
+    private var orbPulse: android.animation.ObjectAnimator? = null
+    private val recHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val recTick = object : Runnable {
+        override fun run() {
+            if (!aiRecording) return
+            recSeconds++
+            val label = "%d:%02d".format(recSeconds / 60, recSeconds % 60)
+            b.tvAiRecTimer.text = label
+            if (callActive) b.tvCallStatus.text = "🎙️ بيسمعك... $label — دوس تاني للإرسال"
+            recHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    private val aiMicPermLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) beginAiRecording()
+        else Toast.makeText(this, "لازم إذن المايك عشان تسجل 🎙️", Toast.LENGTH_SHORT).show()
+    }
 
     private val animatedRows = HashSet<Int>()
 
@@ -131,6 +164,7 @@ class AiChatActivity : AppCompatActivity() {
                 AiRow.Ai(
                     "أهلاً يا صاحبي! 👋 أنا ${store.getAiName()}.\n" +
                         "📷 وابعتلي صورة من زرار الصورة وهفهمها وأوصفها لك. وتقدر تغيّر اسمي من ⚙️ فوق.\n" +
+                        "🎙️ وابعتلي ريكورد من زرار المايك وهسمعه وأرد عليك — ومن 📞 فوق اعمل معايا مكالمة صوتية كاملة بصوتي العربي!\n" +
                         "أقدر أترجم، ألخّص، أعيد صياغة كلامك، أقترح ردود، وأحسب — اكتب أو الصق أي نص تحت.\n" +
                         "✨ مجاني بالكامل ومن غير مفتاح، ولو النت قطع بكمل على جهازك من غير إنترنت.\n" +
                         "🔒 ملحوظة خصوصية: أنا مش بقرأ محادثاتك لوحدي أبداً؛ بشتغل بس على النص اللي تبعته هنا بنفسك."
@@ -165,6 +199,27 @@ class AiChatActivity : AppCompatActivity() {
                 .show()
         }
         b.btnAiImageRemove.setOnClickListener { clearPendingAiImage() }
+        b.btnAiMic.setOnClickListener { checkMicAndRecord() }
+        b.btnAiRecDelete.setOnClickListener { cancelAiRecording() }
+        b.btnAiRecSend.setOnClickListener { finishAiRecording() }
+        b.btnAiCall.setOnClickListener { startCallMode() }
+        b.btnCallEnd.setOnClickListener { endCallMode() }
+        b.btnCallOrb.setOnClickListener { onCallOrbTap() }
+        updateVoiceToggleIcon()
+        b.btnAiVoice.setOnClickListener {
+            val on = !store.isAiVoiceReplies()
+            store.setAiVoiceReplies(on)
+            updateVoiceToggleIcon()
+            Toast.makeText(
+                this,
+                if (on) "🔊 الردود الصوتية شغالة" else "🔇 الردود الصوتية مقفولة",
+                Toast.LENGTH_SHORT
+            ).show()
+            if (!on) stopSpeaking()
+        }
+        Motion.pressable(b.btnAiSend)
+        Motion.pressable(b.btnAiMic)
+        Motion.pressable(b.btnAiImage)
 
         // quick-action chips transform the text in the composer
         val chips = listOf(
@@ -266,6 +321,7 @@ class AiChatActivity : AppCompatActivity() {
                 is ApiResult.Success -> {
                     addRow(AiRow.Ai(res.data))
                     history.add("ai" to res.data)
+                    speakReply(res.data)
                 }
                 // AiHelper never errors by design (local fallback), but stay safe:
                 is ApiResult.Error -> addRow(AiRow.Ai(LocalAi.respond(userText)))
@@ -288,6 +344,7 @@ class AiChatActivity : AppCompatActivity() {
                 is ApiResult.Success -> {
                     addRow(AiRow.Ai(res.data))
                     history.add("ai" to res.data)
+                    speakReply(res.data)
                 }
                 is ApiResult.Error -> addRow(AiRow.Ai(LocalAi.respond(displayText)))
             }
@@ -434,11 +491,288 @@ class AiChatActivity : AppCompatActivity() {
                 is ApiResult.Success -> {
                     addRow(AiRow.Ai(res.data))
                     history.add("ai" to res.data)
+                    speakReply(res.data)
                 }
                 is ApiResult.Error -> addRow(AiRow.Ai("📷 خدمة الصور مشغولة دلوقتي، جرّب تاني كمان شوية"))
             }
             store.saveAiHistory(history)
         }
+    }
+
+    // ---------------- voice: listen + speak + call ----------------
+
+    private fun updateVoiceToggleIcon() {
+        b.btnAiVoice.setImageResource(
+            if (store.isAiVoiceReplies()) R.drawable.ic_sound_on else R.drawable.ic_sound_off
+        )
+        b.btnAiVoice.alpha = if (store.isAiVoiceReplies()) 1f else 0.55f
+    }
+
+    private fun checkMicAndRecord() {
+        if (aiRecording) return
+        val granted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) beginAiRecording() else aiMicPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun beginAiRecording() {
+        if (aiRecording) return
+        if (sending) {
+            Toast.makeText(this, "استنى الرد الحالي يخلص 🙏", Toast.LENGTH_SHORT).show()
+            return
+        }
+        stopSpeaking()
+        val rec = MediaHelper.VoiceRecorder(this)
+        if (!rec.start()) {
+            Toast.makeText(this, "تعذر بدء التسجيل", Toast.LENGTH_SHORT).show()
+            if (callActive) b.tvCallStatus.text = "دوس على المايك واتكلم 🎙️"
+            return
+        }
+        aiRecorder = rec
+        aiRecording = true
+        recSeconds = 0
+        b.tvAiRecTimer.text = "0:00"
+        if (!callActive) {
+            b.aiComposer.visibility = View.GONE
+            b.aiRecBar.visibility = View.VISIBLE
+        } else {
+            b.tvCallStatus.text = "🎙️ بيسمعك... دوس تاني للإرسال"
+            setOrbPulsing(true)
+        }
+        recHandler.postDelayed(recTick, 1000L)
+    }
+
+    private fun cancelAiRecording() {
+        aiRecorder?.cancel()
+        aiRecorder = null
+        aiRecording = false
+        recHandler.removeCallbacks(recTick)
+        b.aiRecBar.visibility = View.GONE
+        if (!callActive) b.aiComposer.visibility = View.VISIBLE
+        if (callActive) {
+            b.tvCallStatus.text = "دوس على المايك واتكلم 🎙️"
+            setOrbPulsing(false)
+        }
+    }
+
+    private fun finishAiRecording() {
+        val rec = aiRecorder ?: return
+        aiRecorder = null
+        aiRecording = false
+        recHandler.removeCallbacks(recTick)
+        b.aiRecBar.visibility = View.GONE
+        if (!callActive) b.aiComposer.visibility = View.VISIBLE
+        setOrbPulsing(false)
+        val data = rec.stopAndRead()
+        if (data == null) {
+            Toast.makeText(this, "الريكورد قصير أو فاضي — جرّب تاني", Toast.LENGTH_SHORT).show()
+            if (callActive) b.tvCallStatus.text = "دوس على المايك واتكلم 🎙️"
+            return
+        }
+        val question = b.etAiInput.text?.toString()?.trim().orEmpty()
+        if (question.isNotEmpty()) b.etAiInput.text?.clear()
+        sendAiAudio(data.first, data.second, question)
+    }
+
+    /** Sends a voice note: the AI listens and answers (and speaks, if voice mode is on). */
+    private fun sendAiAudio(bytes: ByteArray, secs: Int, question: String) {
+        if (sending) return
+        sending = true
+        val pastHistory = ArrayList(history)
+        val label = "🎙️ رسالة صوتية (%d:%02d)".format(secs / 60, secs % 60)
+        addRow(AiRow.User(if (question.isNotBlank()) "$label — $question" else label))
+        history.add("user" to label)
+        addRow(AiRow.Typing)
+        if (callActive) b.tvCallStatus.text = "🤔 سمعتك... بيفكر"
+        lifecycleScope.launch {
+            val res = AiHelper.chatWithAudio(store, pastHistory, bytes, "audio/mp4", question)
+            removeTypingRow()
+            sending = false
+            when (res) {
+                is ApiResult.Success -> {
+                    if (res.data.transcript.isNotBlank() && !callActive) {
+                        addRow(AiRow.Ai("🎧 سمعتك بتقول: «${res.data.transcript}»"))
+                    }
+                    addRow(AiRow.Ai(res.data.answer))
+                    history.add("ai" to res.data.answer)
+                    speakReply(res.data.answer) { if (callActive) startCallListening() }
+                }
+                is ApiResult.Error -> {
+                    addRow(AiRow.Ai("🎙️ خدمة السمع مشغولة دلوقتي، جرّب تاني"))
+                    if (callActive) b.tvCallStatus.text = "دوس على المايك واتكلم 🎙️"
+                }
+            }
+            store.saveAiHistory(history)
+        }
+    }
+
+    /** Speaks the reply: server Gemini voice first, the device voice as fallback. */
+    private fun speakReply(text: String, onDone: (() -> Unit)? = null) {
+        if (!callActive && !store.isAiVoiceReplies()) {
+            onDone?.invoke()
+            return
+        }
+        val clean = AiHelper.cleanForSpeech(text).take(420)
+        if (clean.isBlank()) {
+            onDone?.invoke()
+            return
+        }
+        if (callActive) b.tvCallStatus.text = "🔊 بيرد عليك بصوته..."
+        lifecycleScope.launch {
+            val wav = AiHelper.synthesizeSpeech(clean)
+            if (wav != null) {
+                playWavThen(wav) { onDone?.invoke() }
+            } else {
+                speakWithDeviceTts(clean) { onDone?.invoke() }
+            }
+        }
+    }
+
+    private fun playWavThen(bytes: ByteArray, onDone: () -> Unit) {
+        try {
+            stopSpeaking()
+            val file = java.io.File(cacheDir, "ai_tts_${System.currentTimeMillis()}.wav")
+            file.writeBytes(bytes)
+            val mp = MediaPlayer()
+            mediaPlayer = mp
+            mp.setDataSource(file.absolutePath)
+            mp.setOnCompletionListener {
+                try { mp.release() } catch (_: Throwable) {}
+                if (mediaPlayer === mp) mediaPlayer = null
+                file.delete()
+                onDone()
+            }
+            mp.setOnErrorListener { _, _, _ ->
+                try { mp.release() } catch (_: Throwable) {}
+                if (mediaPlayer === mp) mediaPlayer = null
+                file.delete()
+                onDone()
+                true
+            }
+            mp.prepare()
+            mp.start()
+        } catch (_: Throwable) {
+            onDone()
+        }
+    }
+
+    private fun speakWithDeviceTts(text: String, onDone: () -> Unit) {
+        ensureDeviceTts()
+        val tts = deviceTts
+        if (tts == null || !deviceTtsReady) {
+            // Voice engine still warming up: don't stall the conversation.
+            onDone()
+            return
+        }
+        pendingSpeakDone = onDone
+        val out = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "wesal_ai_utterance")
+        if (out == TextToSpeech.ERROR) {
+            pendingSpeakDone = null
+            onDone()
+        }
+    }
+
+    private fun ensureDeviceTts() {
+        if (deviceTts != null) return
+        deviceTts = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                try { deviceTts?.setLanguage(java.util.Locale("ar")) } catch (_: Throwable) {}
+                deviceTtsReady = true
+            }
+        }
+        deviceTts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {
+                runOnUiThread {
+                    val cb = pendingSpeakDone
+                    pendingSpeakDone = null
+                    cb?.invoke()
+                }
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                runOnUiThread {
+                    val cb = pendingSpeakDone
+                    pendingSpeakDone = null
+                    cb?.invoke()
+                }
+            }
+        })
+    }
+
+    private fun stopSpeaking() {
+        pendingSpeakDone = null
+        try { mediaPlayer?.stop() } catch (_: Throwable) {}
+        try { mediaPlayer?.release() } catch (_: Throwable) {}
+        mediaPlayer = null
+        try { deviceTts?.stop() } catch (_: Throwable) {}
+    }
+
+    // ---------------- voice-call mode ----------------
+
+    private fun startCallMode() {
+        if (callActive) return
+        callActive = true
+        b.callOverlay.visibility = View.VISIBLE
+        b.tvCallTitle.text = "مكالمة مع ${store.getAiName()} 📞"
+        b.tvCallStatus.text = "دوس على المايك واتكلم 🎙️"
+        Motion.pop(b.btnCallOrb)
+    }
+
+    private fun endCallMode() {
+        callActive = false
+        if (aiRecording) cancelAiRecording()
+        stopSpeaking()
+        setOrbPulsing(false)
+        b.callOverlay.visibility = View.GONE
+    }
+
+    private fun onCallOrbTap() {
+        if (!callActive) return
+        when {
+            aiRecording -> finishAiRecording()
+            sending -> Unit // thinking: ignore taps
+            else -> checkMicAndRecord()
+        }
+    }
+
+    /** After the AI finishes speaking in a call, it listens again on its own. */
+    private fun startCallListening() {
+        if (!callActive || aiRecording || sending) return
+        b.tvCallStatus.text = "🎙️ بيسمعك... دوس تاني للإرسال"
+        beginAiRecording()
+    }
+
+    private fun setOrbPulsing(on: Boolean) {
+        orbPulse?.cancel()
+        orbPulse = null
+        if (!on) {
+            b.btnCallOrb.scaleX = 1f
+            b.btnCallOrb.scaleY = 1f
+            return
+        }
+        orbPulse = android.animation.ObjectAnimator.ofFloat(b.btnCallOrb, "scaleX", 1f, 1.13f).apply {
+            duration = 520L
+            repeatMode = android.animation.ValueAnimator.REVERSE
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            addUpdateListener { b.btnCallOrb.scaleY = it.animatedValue as Float }
+            start()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (aiRecording) cancelAiRecording()
+        stopSpeaking()
+    }
+
+    override fun onDestroy() {
+        if (callActive) endCallMode()
+        stopSpeaking()
+        try { deviceTts?.shutdown() } catch (_: Throwable) {}
+        super.onDestroy()
     }
 
     /** Friendly one-time setup for the Google (Gemini) link. */

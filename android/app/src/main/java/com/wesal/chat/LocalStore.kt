@@ -116,6 +116,9 @@ class LocalStore(context: Context) {
     /** Data saver: lighter images + slower status refresh = less mobile data. */
     fun isDataSaver(): Boolean = prefs.getBoolean(KEY_DATA_SAVER, false)
 
+    fun isAiVoiceReplies(): Boolean = prefs.getBoolean("ai_voice_replies", false)
+    fun setAiVoiceReplies(v: Boolean) { prefs.edit().putBoolean("ai_voice_replies", v).apply() }
+
     fun setDataSaver(value: Boolean) {
         prefs.edit().putBoolean(KEY_DATA_SAVER, value).apply()
     }

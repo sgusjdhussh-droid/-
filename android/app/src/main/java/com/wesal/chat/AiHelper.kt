@@ -76,6 +76,66 @@ object AiHelper {
         ApiResult.Success("📷 الصورة وصلت، بس خدمة تحليل الصور مشغولة اللحظة دي. جرّب تاني كمان شوية — وأنا أقدر أساعدك في أي كلام على طول ✨")
     }
 
+    data class AudioReply(val answer: String, val transcript: String)
+
+    /**
+     * Voice-note chat: the assistant actually listens (Gemini audio on the
+     * Wesal server, Groq Whisper fallback). Never pretends to hear — on
+     * failure it says so honestly.
+     */
+    suspend fun chatWithAudio(
+        store: LocalStore,
+        history: List<Pair<String, String>>,
+        audioBytes: ByteArray,
+        mime: String,
+        question: String
+    ): ApiResult<AudioReply> = withContext(Dispatchers.IO) {
+        val prompt = question.ifBlank { "اسمع الريكورد ده ورد عليا على أساس اللي اتقال فيه" }
+        val messages = buildMessages(store, history, prompt)
+        val reply = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+            runCatching { askServerAudio(messages, audioBytes, mime) }.getOrNull()
+        }
+        if (reply != null && reply.answer.isNotBlank()) return@withContext ApiResult.Success(reply)
+        ApiResult.Success(
+            AudioReply(
+                "🎙️ الريكورد وصلني بس خدمة السمع مشغولة اللحظة دي. جرّب تاني كمان شوية، أو اكتب لي اللي قلته وأرد عليك فورًا ✨",
+                ""
+            )
+        )
+    }
+
+    /** Server-side Arabic voice (Gemini TTS -> WAV). Null -> caller falls back to the device TTS. */
+    suspend fun synthesizeSpeech(text: String): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            val clean = cleanForSpeech(text)
+            if (clean.isBlank()) return@runCatching null
+            val body = JSONObject().put("tts_text", clean.take(450))
+            val raw = httpPostJson(
+                "${AppConfig.SUPABASE_URL}/functions/v1/ai-chat",
+                body,
+                mapOf(
+                    "apikey" to AppConfig.SUPABASE_ANON_KEY,
+                    "Authorization" to "Bearer ${AppConfig.SUPABASE_ANON_KEY}"
+                ),
+                readTimeoutMs = 35_000
+            )
+            val b64 = JSONObject(raw).optString("audio_b64", "")
+            if (b64.isBlank()) null else android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+        }.getOrNull()
+    }
+
+    /** Strips emoji/markdown so speech sounds natural. */
+    fun cleanForSpeech(text: String): String {
+        val sb = StringBuilder()
+        for (ch in text) {
+            when {
+                ch.isLetterOrDigit() || ch in " .,!?؟،؛:…-—'\"()«»" -> sb.append(ch)
+                ch == '\n' -> sb.append(". ")
+            }
+        }
+        return sb.toString().replace(Regex("\\s+"), " ").trim()
+    }
+
     /** Single-prompt ask (translation / summary / rewrite from chat screens). Never fails: local fallback. */
     suspend fun ask(store: LocalStore, userPrompt: String): ApiResult<String> =
         chat(store, emptyList(), userPrompt)
@@ -224,6 +284,27 @@ object AiHelper {
         val answer = JSONObject(raw).optString("answer", "").trim()
         if (answer.isBlank()) throw RuntimeException("server ai empty")
         return answer
+    }
+
+    private fun askServerAudio(messages: List<Pair<String, String>>, audioBytes: ByteArray, mime: String): AudioReply {
+        val body = JSONObject().apply {
+            put("messages", messagesJson(messages))
+            put("audio_b64", android.util.Base64.encodeToString(audioBytes, android.util.Base64.NO_WRAP))
+            put("audio_mime", mime)
+        }
+        val raw = httpPostJson(
+            "${AppConfig.SUPABASE_URL}/functions/v1/ai-chat",
+            body,
+            mapOf(
+                "apikey" to AppConfig.SUPABASE_ANON_KEY,
+                "Authorization" to "Bearer ${AppConfig.SUPABASE_ANON_KEY}"
+            ),
+            readTimeoutMs = 45_000
+        )
+        val obj = JSONObject(raw)
+        val answer = obj.optString("answer", "").trim()
+        if (answer.isBlank()) throw RuntimeException("server audio empty")
+        return AudioReply(answer, obj.optString("transcript", "").trim())
     }
 
     /**

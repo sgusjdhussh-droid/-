@@ -541,8 +541,8 @@
 
                 <ImageButton
                     android:id="@+id/btnSticker"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="استيكرات"
                     android:padding="8dp"
@@ -550,8 +550,8 @@
 
                 <ImageButton
                     android:id="@+id/btnAttachImage"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="إرسال صورة"
                     android:padding="8dp"
@@ -560,9 +560,9 @@
 
             <ImageButton
                 android:id="@+id/btnComposerAi"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
-                android:layout_marginEnd="6dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="4dp"
                 android:background="@drawable/bg_icon_circle"
                 android:contentDescription="اسأل وصال AI"
                 android:padding="9dp"
@@ -570,8 +570,8 @@
 
             <ImageButton
                 android:id="@+id/btnSendOrMic"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
                 android:background="@drawable/bg_send_3d"
                 android:contentDescription="إرسال"
                 android:elevation="4dp"

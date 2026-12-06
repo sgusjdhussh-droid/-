@@ -92,9 +92,9 @@ jobs:
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_PATH"
           "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | head -n 15
-          cp "$APK_PATH" ../Wesal-v1.28.0.apk
+          cp "$APK_PATH" ../Wesal-v1.29.0.apk
           cd ..
-          sha256sum Wesal-v1.28.0.apk | tee Wesal-v1.28.0.apk.sha256
+          sha256sum Wesal-v1.29.0.apk | tee Wesal-v1.29.0.apk.sha256
 
       - name: Live Supabase REST RPC smoke test
         run: |
@@ -103,41 +103,38 @@ jobs:
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Wesal-v1.28.0-apk
+          name: Wesal-v1.29.0-apk
           path: |
-            Wesal-v1.28.0.apk
-            Wesal-v1.28.0.apk.sha256
+            Wesal-v1.29.0.apk
+            Wesal-v1.29.0.apk.sha256
           retention-days: 90
 
       - name: Publish public GitHub Release for direct Android download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="wesal-v1.28.0"
-          SIZE=$(du -h Wesal-v1.28.0.apk | cut -f1)
-          SHA=$(cut -d' ' -f1 Wesal-v1.28.0.apk.sha256)
+          TAG="wesal-v1.29.0"
+          SIZE=$(du -h Wesal-v1.29.0.apk | cut -f1)
+          SHA=$(cut -d' ' -f1 Wesal-v1.29.0.apk.sha256)
           cat > release-notes.md <<EOF
-          تطبيق **وصال (Wesal) v1.28.0** — حسابك برقم هاتفك الشخصي! 📱🔒
+          تطبيق **وصال (Wesal) v1.29.0** — حسابك برقم هاتفك الشخصي! 📱🔒
 
-          **الجديد في v1.28.0 (حزمة الدلع 🎀):**
-          - 🟣 **أزرار 3D بنفسجية** بحجم متوسط مريح وزرار إرسال دائري ثلاثي الأبعاد، وكل الأزرار بتنبض لما تدوس عليها.
-          - 💜 **الحالة أولًا:** شريط سفلي كبير مدوّر فيه قلب لايك كبير ❤️ وقلوب بتطير لما تعمل لايك، والكلام بيظهر على صور وفيديوهات الحالة.
-          - 🎙️ **تسجيل صوتي زي واتساب:** اسحب لفوق للقفل 🔒 وكمّل من غير ما تمسك الزرار، واسحب يمين أو شمال للسلة 🗑️ للحذف مع أنيميشن.
-          - ✍️ **محرر صور:** اكتب كلام على الصورة نفسها قبل ما تبعتها + تعليق، من شاشة معاينة جديدة.
-          - 🎞️ **GIFs مضحكة داخل التطبيق:** ابحث وابعَت GIF من المحادثة أو الحالة (Giphy) — بتتحرك جوه الرسالة.
-          - 🎧 **بحث أغاني داخل التطبيق** (iTunes) لحالات الموسيقى — من غير ما تطلع بره.
-          - 📉 **وضع توفير البيانات** من الإعدادات: صور أخف وتحديثات أقل = نت أقل بكتير.
+          **الجديد في v1.29.0 (الذكاء بيسمع وبيتكلم 🎙️):**
+          - 🎧 **ابعت ريكورد للذكاء وهو هيسمعك ويرد** — فهم صوت حقيقي (Gemini + Whisper احتياطي)، وبيقولك سمع إيه.
+          - 🔊 **الذكاء بيرد بصوته بالعربي** — فعّل زرار الصوت في شاشة الذكاء وهتسمع كل رد.
+          - 📞 **مكالمة صوتية كاملة مع الذكاء**: دوس 📞 واتكلم وهو يرد بصوته ويسمعك تاني لوحده.
+          - 📱 **إصلاح ظهور الأزرار على كل الموبايلات**: أحجام أزرار الدردشة والأصدقاء والحالة بقت مناسبة لأي شاشة.
           - الحجم: ${SIZE} | SHA-256: \`${SHA}\`
 
-          **ملاحظة التحديث:** ثبّت \`Wesal-v1.28.0.apk\` فوق النسخة الحالية على الجهازين، وسجّل كل واحد برقم هاتفه الشخصي، وابدأوا المراسلة فوراً.
+          **ملاحظة التحديث:** ثبّت \`Wesal-v1.29.0.apk\` فوق النسخة الحالية على الجهازين، وسجّل كل واحد برقم هاتفه الشخصي، وابدأوا المراسلة فوراً.
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Wesal-v1.28.0.apk Wesal-v1.28.0.apk.sha256 --clobber
-            gh release edit "$TAG" --title "وصال (Wesal) v1.28.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
+            gh release upload "$TAG" Wesal-v1.29.0.apk Wesal-v1.29.0.apk.sha256 --clobber
+            gh release edit "$TAG" --title "وصال (Wesal) v1.29.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
           else
-            gh release create "$TAG" Wesal-v1.28.0.apk Wesal-v1.28.0.apk.sha256 \
+            gh release create "$TAG" Wesal-v1.29.0.apk Wesal-v1.29.0.apk.sha256 \
               --target "${{ github.sha }}" \
-              --title "وصال (Wesal) v1.28.0 — حساب برقم الهاتف APK" \
+              --title "وصال (Wesal) v1.29.0 — حساب برقم الهاتف APK" \
               --notes-file release-notes.md \
               --latest
           fi

@@ -1,178 +1,339 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/aiRoot"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/bg_chat_gradient"
-    android:layoutDirection="rtl"
-    android:orientation="vertical">
+    android:layout_height="match_parent">
 
     <LinearLayout
+        android:id="@+id/aiRoot"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/bg_surface"
-        android:elevation="2dp"
-        android:gravity="center_vertical"
-        android:minHeight="60dp"
-        android:orientation="horizontal"
-        android:paddingHorizontal="6dp"
-        android:paddingVertical="8dp">
-
-        <ImageButton
-            android:id="@+id/btnAiBack"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="رجوع"
-            android:padding="10dp"
-            android:src="@drawable/ic_back" />
-
-        <TextView
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="@drawable/bg_gradient_circle"
-            android:gravity="center"
-            android:text="🤖"
-            android:textSize="20sp" />
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_chat_gradient"
+        android:layoutDirection="rtl"
+        android:orientation="vertical">
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:background="@color/bg_surface"
+            android:elevation="2dp"
+            android:gravity="center_vertical"
+            android:minHeight="56dp"
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp"
+            android:paddingVertical="6dp">
+
+            <ImageButton
+                android:id="@+id/btnAiBack"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="رجوع"
+                android:padding="10dp"
+                android:src="@drawable/ic_back" />
 
             <TextView
-                android:id="@+id/tvAiTitle"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_gradient_circle"
+                android:gravity="center"
+                android:text="🤖"
+                android:textSize="19sp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvAiTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Wesal AI"
+                    android:textColor="@color/text_primary"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvAiProvider"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="مجاني ✨ أونلاين + محلي بدون إنترنت"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnAiCall"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="مكالمة صوتية مع الذكاء"
+                android:padding="8dp"
+                android:src="@drawable/ic_call" />
+
+            <ImageButton
+                android:id="@+id/btnAiVoice"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="الردود الصوتية"
+                android:padding="8dp"
+                android:src="@drawable/ic_sound_on" />
+
+            <ImageButton
+                android:id="@+id/btnAiSettings"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="إعدادات الذكاء"
+                android:padding="9dp"
+                android:src="@drawable/ic_settings" />
+        </LinearLayout>
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvAiMessages"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:paddingTop="6dp"
+            android:paddingBottom="12dp" />
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/aiChips"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Wesal AI"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <LinearLayout
+            android:id="@+id/aiImagePreview"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:paddingTop="6dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/imgAiPending"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:contentDescription="الصورة المرفقة"
+                android:scaleType="centerCrop" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="📷 صورة جاهزة — اكتب سؤالك عنها وابعت"
+                android:textColor="@color/text_secondary"
+                android:textSize="12.5sp" />
+
+            <TextView
+                android:id="@+id/btnAiImageRemove"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:padding="8dp"
+                android:text="✕"
+                android:textColor="@color/text_secondary"
+                android:textSize="16sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/aiComposer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="bottom"
+            android:orientation="horizontal"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="6dp">
+
+            <ImageButton
+                android:id="@+id/btnAiImage"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_gravity="bottom"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="إرفاق صورة للذكاء"
+                android:padding="9dp"
+                android:src="@drawable/ic_image" />
+
+            <ImageButton
+                android:id="@+id/btnAiMic"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_gravity="bottom"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="رسالة صوتية للذكاء"
+                android:padding="9dp"
+                android:src="@drawable/ic_mic" />
+
+            <EditText
+                android:id="@+id/etAiInput"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_composer_input"
+                android:hint="اسأل وصال AI..."
+                android:inputType="textMultiLine|textCapSentences"
+                android:maxLines="4"
+                android:minHeight="44dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="9dp"
                 android:textColor="@color/text_primary"
-                android:textSize="16.5sp"
+                android:textColorHint="@color/text_secondary"
+                android:textSize="15sp" />
+
+            <ImageButton
+                android:id="@+id/btnAiSend"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:layout_gravity="bottom"
+                android:background="@drawable/bg_send_3d"
+                android:contentDescription="إرسال"
+                android:elevation="3dp"
+                android:padding="11dp"
+                android:src="@drawable/ic_send" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/aiRecBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="8dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="🔴"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tvAiRecTimer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:fontFamily="monospace"
+                android:text="0:00"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/tvAiProvider"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:text="مجاني ✨ أونلاين + محلي بدون إنترنت"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="بيسجل للذكاء... 🎙️"
                 android:textColor="@color/text_secondary"
-                android:textSize="11.5sp" />
-        </LinearLayout>
+                android:textSize="12.5sp" />
 
-        <ImageButton
-            android:id="@+id/btnAiSettings"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="إعدادات الذكاء"
-            android:padding="9dp"
-            android:src="@drawable/ic_settings" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAiRecDelete"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:minWidth="0dp"
+                android:text="🗑️"
+                app:cornerRadius="12dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAiRecSend"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="8dp"
+                android:minWidth="0dp"
+                android:text="إرسال ✅"
+                app:cornerRadius="12dp" />
+        </LinearLayout>
     </LinearLayout>
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/rvAiMessages"
+    <!-- Voice-call overlay: talk, the AI listens and answers out loud -->
+    <FrameLayout
+        android:id="@+id/callOverlay"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:paddingTop="6dp"
-        android:paddingBottom="12dp" />
-
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="4dp"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:id="@+id/aiChips"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-
-    <LinearLayout
-        android:id="@+id/aiImagePreview"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingTop="6dp"
+        android:layout_height="match_parent"
+        android:background="#F21A1030"
         android:visibility="gone">
 
-        <ImageView
-            android:id="@+id/imgAiPending"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
-            android:contentDescription="الصورة المرفقة"
-            android:scaleType="centerCrop" />
-
-        <TextView
-            android:layout_width="0dp"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:layout_weight="1"
-            android:text="📷 صورة جاهزة — اكتب سؤالك عنها وابعت"
-            android:textColor="@color/text_secondary"
-            android:textSize="12.5sp" />
+            android:layout_gravity="center"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingHorizontal="28dp">
 
-        <TextView
-            android:id="@+id/btnAiImageRemove"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:padding="8dp"
-            android:text="✕"
-            android:textColor="@color/text_secondary"
-            android:textSize="16sp" />
-    </LinearLayout>
+            <TextView
+                android:layout_width="110dp"
+                android:layout_height="110dp"
+                android:background="@drawable/bg_gradient_circle"
+                android:gravity="center"
+                android:text="🤖"
+                android:textSize="52sp" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="bottom"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="8dp">
+            <TextView
+                android:id="@+id/tvCallTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="مكالمة مع وصال AI 📞"
+                android:textColor="#FFFFFF"
+                android:textSize="20sp"
+                android:textStyle="bold" />
 
-        <ImageButton
-            android:id="@+id/btnAiImage"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginEnd="6dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="إرفاق صورة للذكاء"
-            android:padding="11dp"
-            android:src="@drawable/ic_image" />
+            <TextView
+                android:id="@+id/tvCallStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center"
+                android:text="دوس على المايك واتكلم 🎙️"
+                android:textColor="#D8CCFF"
+                android:textSize="15sp" />
 
-        <EditText
-            android:id="@+id/etAiInput"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_composer_input"
-            android:hint="اسأل وصال AI أو الصق نص هنا..."
-            android:inputType="textMultiLine|textCapSentences"
-            android:maxLines="4"
-            android:minHeight="48dp"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="10dp"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_secondary"
-            android:textSize="15sp" />
+            <ImageButton
+                android:id="@+id/btnCallOrb"
+                android:layout_width="92dp"
+                android:layout_height="92dp"
+                android:layout_marginTop="30dp"
+                android:background="@drawable/bg_send_3d"
+                android:contentDescription="اتكلم"
+                android:padding="24dp"
+                android:src="@drawable/ic_mic" />
 
-        <ImageButton
-            android:id="@+id/btnAiSend"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="@drawable/bg_circle_brand"
-            android:contentDescription="إرسال"
-            android:elevation="2dp"
-            android:padding="12dp"
-            android:src="@drawable/ic_send" />
-    </LinearLayout>
-</LinearLayout>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCallEnd"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginTop="30dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="26dp"
+                android:text="❌ إنهاء المكالمة"
+                android:textStyle="bold"
+                app:cornerRadius="14dp" />
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

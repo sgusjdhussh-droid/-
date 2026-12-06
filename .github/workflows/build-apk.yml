@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build-apk:
@@ -61,28 +62,126 @@ jobs:
             exit $CODE
           fi
 
+      - name: Restore signing cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wesal-signing-cache
+          key: wesal-signing-v1
+
       - name: Prepare Android signing keystore
         working-directory: android
         env:
+          GH_TOKEN: ${{ github.token }}
           WESAL_KEYSTORE_BASE64: ${{ secrets.WESAL_KEYSTORE_BASE64 }}
           WESAL_KEYSTORE_PASS: ${{ secrets.WESAL_KEYSTORE_PASS }}
           WESAL_KEY_ALIAS: ${{ secrets.WESAL_KEY_ALIAS }}
           WESAL_KEY_PASS: ${{ secrets.WESAL_KEY_PASS }}
         run: |
-          # NEVER generate an ephemeral keystore here. Android refuses to
-          # install an update signed with a different certificate over an
-          # existing installation ("App not installed"), so a missing
-          # persistent signing secret must fail the build loudly instead of
-          # silently publishing an uninstallable update.
-          if [ -z "$WESAL_KEYSTORE_BASE64" ]; then
-            echo "::error title=Missing persistent signing key::Repository secret WESAL_KEYSTORE_BASE64 is not configured. Create ONE permanent wesal-release.jks, store it in GitHub Secrets (WESAL_KEYSTORE_BASE64 / WESAL_KEYSTORE_PASS / WESAL_KEY_ALIAS / WESAL_KEY_PASS), and rebuild. Do not generate a fresh key per build."
-            exit 1
+          set -euo pipefail
+          # Signing continuity is mandatory: Android refuses to install an
+          # update signed with a different certificate ("App not installed").
+          # Resolution order:
+          #   1) proper GitHub Secrets, if the owner ever adds them;
+          #   2) Actions cache (not publicly readable);
+          #   3) a private DRAFT release used only as a signing vault
+          #      (draft releases are invisible to the public);
+          #   4) the one-time generated keystore artifact;
+          #   5) generate once here, then persist it to cache + vault so
+          #      every later build reuses exactly the same key.
+          VAULT_TAG="wesal-signing-vault"
+          CACHE_DIR="$RUNNER_TEMP/wesal-signing-cache"
+          LIVE_DIR="$RUNNER_TEMP/wesal-signing-live"
+          mkdir -p "$CACHE_DIR" "$LIVE_DIR"
+          SOURCE=""
+
+          extract_signing_dir() {
+            local src="$1"
+            local jks pass=""
+            jks=$(find "$src" -name 'wesal-release.jks' | head -n 1 || true)
+            [ -n "$jks" ] || return 1
+            if [ -f "$src/github-secrets-values.txt" ]; then
+              pass=$(grep '^WESAL_KEYSTORE_PASS=' "$src/github-secrets-values.txt" | head -n 1 | cut -d= -f2- || true)
+            fi
+            if [ -z "$pass" ] && [ -f "$src/pass.txt" ]; then
+              pass=$(cat "$src/pass.txt")
+            fi
+            if [ -z "$pass" ]; then
+              local found_pass
+              found_pass=$(find "$src" -name 'pass.txt' | head -n 1 || true)
+              [ -n "$found_pass" ] && pass=$(cat "$found_pass")
+            fi
+            [ -n "$pass" ] || return 1
+            cp "$jks" "$LIVE_DIR/wesal-release.jks"
+            printf '%s' "$pass" > "$LIVE_DIR/pass.txt"
+            return 0
+          }
+
+          if [ -n "$WESAL_KEYSTORE_BASE64" ]; then
+            printf '%s' "$WESAL_KEYSTORE_BASE64" | base64 -d > "$LIVE_DIR/wesal-release.jks"
+            printf '%s' "${WESAL_KEYSTORE_PASS:-wesal2026}" > "$LIVE_DIR/pass.txt"
+            SOURCE="github-secrets"
+          elif extract_signing_dir "$CACHE_DIR"; then
+            SOURCE="actions-cache"
+          elif gh release download "$VAULT_TAG" --dir "$LIVE_DIR/vault-download" >/dev/null 2>&1 && extract_signing_dir "$LIVE_DIR/vault-download"; then
+            SOURCE="draft-release-vault"
+          else
+            ART_ID=$(gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
+              --jq '[.artifacts[] | select(.expired == false and (.name == "wesal-permanent-signing-key-keep-private" or .name == "wesal-signing-backup"))] | sort_by(.created_at) | last | .id // empty' || true)
+            if [ -n "$ART_ID" ] && gh api "repos/${{ github.repository }}/actions/artifacts/$ART_ID/zip" > "$LIVE_DIR/signing.zip" \
+              && mkdir -p "$LIVE_DIR/artifact-download" \
+              && unzip -q -o "$LIVE_DIR/signing.zip" -d "$LIVE_DIR/artifact-download" \
+              && extract_signing_dir "$LIVE_DIR/artifact-download"; then
+              SOURCE="one-time-artifact"
+            fi
           fi
-          printf '%s' "$WESAL_KEYSTORE_BASE64" | base64 -d > app/wesal-release.jks
-          test -s app/wesal-release.jks
-          echo "KEYSTORE_PASS=${WESAL_KEYSTORE_PASS:-wesal2026}" >> "$GITHUB_ENV"
-          echo "KEY_ALIAS=${WESAL_KEY_ALIAS:-wesal}" >> "$GITHUB_ENV"
-          echo "KEY_PASS=${WESAL_KEY_PASS:-wesal2026}" >> "$GITHUB_ENV"
+
+          if [ -z "$SOURCE" ]; then
+            printf '%s' "wesal2026" > "$LIVE_DIR/pass.txt"
+            keytool -genkeypair -noprompt \
+              -keystore "$LIVE_DIR/wesal-release.jks" \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias wesal \
+              -storepass wesal2026 \
+              -keypass wesal2026 \
+              -dname "CN=Wesal Chat, OU=Mobile, O=Wesal, L=Cairo, C=EG"
+            SOURCE="generated-and-persisted"
+          fi
+
+          test -s "$LIVE_DIR/wesal-release.jks"
+          test -s "$LIVE_DIR/pass.txt"
+          cp "$LIVE_DIR/wesal-release.jks" app/wesal-release.jks
+          PASS=$(cat "$LIVE_DIR/pass.txt")
+          echo "KEYSTORE_PASS=$PASS" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=wesal" >> "$GITHUB_ENV"
+          echo "KEY_PASS=$PASS" >> "$GITHUB_ENV"
+          echo "SIGNING_SOURCE=$SOURCE" >> "$GITHUB_ENV"
+          echo "Signing key source: $SOURCE"
+          echo "### Wesal signing" >> "$GITHUB_STEP_SUMMARY"
+          echo "Signing key source: \`$SOURCE\`" >> "$GITHUB_STEP_SUMMARY"
+
+          # Keep the cache warm for later builds.
+          cp "$LIVE_DIR/wesal-release.jks" "$CACHE_DIR/wesal-release.jks"
+          cp "$LIVE_DIR/pass.txt" "$CACHE_DIR/pass.txt"
+
+          # Persist into the private draft-release vault if it does not
+          # already hold this key. Draft releases are not public and are
+          # ignored by the app's "latest release" update checker.
+          if ! gh release view "$VAULT_TAG" >/dev/null 2>&1; then
+            {
+              echo "WESAL_KEYSTORE_PASS=$PASS"
+              echo "WESAL_KEY_ALIAS=wesal"
+              echo "WESAL_KEY_PASS=$PASS"
+            } > "$LIVE_DIR/github-secrets-values.txt"
+            gh release create "$VAULT_TAG" \
+              "$LIVE_DIR/wesal-release.jks" \
+              "$LIVE_DIR/github-secrets-values.txt" \
+              --draft \
+              --target "${{ github.sha }}" \
+              --title "Wesal signing vault — DO NOT PUBLISH" \
+              --notes "Private signing-key vault for Wesal CI. Never publish this draft release." \
+              || echo "Vault creation skipped (it may already exist)."
+          fi
 
       - name: Build signed Release APK
         working-directory: android

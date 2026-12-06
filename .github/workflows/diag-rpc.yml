@@ -1,0 +1,24 @@
+name: Diagnose RPC 400
+
+on:
+  push:
+    branches:
+      - 'arena/73910536-repo'
+    paths:
+      - 'scripts/diag_rpc.py'
+      - '.github/workflows/diag-rpc.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run RPC diagnostic
+        run: |
+          python3 scripts/diag_rpc.py | tee /tmp/diag.txt
+          cat /tmp/diag_summary.md >> "$GITHUB_STEP_SUMMARY"

@@ -87,6 +87,12 @@ class MessagesAdapter(
 
     /** Current voice playback-speed label shown on voice bubbles (1× / 1.5× / 2×). */
     var voiceSpeedLabel: String = "1×"
+
+    /** Live voice-playback state, updated by the player tick so only the
+     *  playing row rebinds instead of the whole list every 220ms. */
+    var livePlayingKey: String? = null
+    var liveProgress: Int = 0
+    var livePosSec: Int = 0
     private val shakenKeys = HashSet<String>()
 
     /** Set to true by the host after the first render: only messages arriving afterwards animate in. */
@@ -461,11 +467,18 @@ class MessagesAdapter(
         // Voice note
         if (m.msgType == "voice" && m.mediaBase64.isNotEmpty()) {
             voiceBox.visibility = View.VISIBLE
-            btnPlayVoice.setImageResource(if (row.isVoicePlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            val isLive = livePlayingKey != null && m.clientMsgId == livePlayingKey
+            val effPlaying = row.isVoicePlaying || isLive
+            btnPlayVoice.setImageResource(if (effPlaying) R.drawable.ic_pause else R.drawable.ic_play)
             pbVoice.seed = m.clientMsgId.ifBlank { "id:${m.id}" }
-            pbVoice.progressPercent = if (row.isVoicePlaying) row.voiceProgress else 0
-            val durText = if (row.isVoicePlaying) {
-                "🎤 ${TimeFormatter.formatDuration(row.voicePositionSec)} / ${TimeFormatter.formatDuration(m.durationSec)}"
+            pbVoice.progressPercent = when {
+                isLive -> liveProgress
+                row.isVoicePlaying -> row.voiceProgress
+                else -> 0
+            }
+            val durText = if (effPlaying) {
+                val posSec = if (isLive) livePosSec else row.voicePositionSec
+                "🎤 ${TimeFormatter.formatDuration(posSec)} / ${TimeFormatter.formatDuration(m.durationSec)}"
             } else {
                 "🎤 ${TimeFormatter.formatDuration(m.durationSec)}"
             }

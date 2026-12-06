@@ -2529,6 +2529,7 @@ class ChatActivity : AppCompatActivity() {
     private fun startPlaybackTick() {
         playbackTickJob?.cancel()
         playbackTickJob = lifecycleScope.launch {
+            var lastKey: String? = null
             while (isActive && VoicePlayback.currentKey != null) {
                 val key = VoicePlayback.currentKey
                 if (key != playingClientMsgId) {
@@ -2540,13 +2541,30 @@ class ChatActivity : AppCompatActivity() {
                 val pos = VoicePlayback.positionMs()
                 playingProgress = ((pos * 100L) / dur).toInt().coerceIn(0, 100)
                 playingSec = pos / 1000
-                renderMessages(scrollToEnd = false)
+                // Perf: rebind only the playing row (and the previous one when
+                // the track changes) instead of rebuilding the whole list.
+                adapter.livePlayingKey = VoicePlayback.currentKey
+                adapter.liveProgress = playingProgress
+                adapter.livePosSec = playingSec
+                refreshPlayingRow(lastKey, key)
+                lastKey = key
                 delay(220L)
             }
+            adapter.livePlayingKey = null
+            lastKey = null
             playingClientMsgId = null
             playingProgress = 0
             playingSec = 0
             renderMessages(scrollToEnd = false)
+        }
+    }
+
+    private fun refreshPlayingRow(prevKey: String?, newKey: String?) {
+        val list = adapter.currentList
+        for (k in listOf(prevKey, newKey)) {
+            if (k.isNullOrBlank()) continue
+            val pos = list.indexOfFirst { it is ChatRow.Msg && it.message.clientMsgId == k }
+            if (pos >= 0) adapter.notifyItemChanged(pos)
         }
     }
 
@@ -2577,6 +2595,7 @@ class ChatActivity : AppCompatActivity() {
     private fun stopVoicePlayback() {
         playbackTickJob?.cancel()
         playbackTickJob = null
+        adapter.livePlayingKey = null
         VoicePlayback.stop()
         playingClientMsgId = null
         playingProgress = 0

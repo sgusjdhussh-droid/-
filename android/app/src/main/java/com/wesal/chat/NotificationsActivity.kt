@@ -122,7 +122,7 @@ class NotificationsActivity : AppCompatActivity() {
             // 2) my status interactions (views & likes)
             val myItems = StatusRepository.owners.firstOrNull { it.mine }?.items.orEmpty()
             if (myItems.isNotEmpty()) {
-                val socials = when (val s = SupabaseApi.statusSocial(myHash, auth, myItems.map { it.id })) {
+                val socials = when (val s = SupabaseApi.statusSocial(myHash, auth, myItems.map { it.post.id }.filter { it > 0L })) {
                     is ApiResult.Success -> s.data
                     is ApiResult.Error -> emptyList()
                 }

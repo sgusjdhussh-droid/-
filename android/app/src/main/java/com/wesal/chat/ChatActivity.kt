@@ -2177,7 +2177,8 @@ class ChatActivity : AppCompatActivity() {
                 msgType = "text", text = text, createdAtMs = System.currentTimeMillis()
             )
             val cipher = withContext(Dispatchers.Default) {
-                CryptoManager.encryptString(msg.toPayloadJson(), aesKey)
+                val key = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
+                CryptoManager.encryptString(msg.toPayloadJson(), key)
             }
             SupabaseApi.scheduleMessageServer(room.roomHash, deviceId, clientId, "text", cipher, sendAtMs)
         }

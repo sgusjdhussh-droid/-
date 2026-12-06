@@ -92,9 +92,9 @@ jobs:
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_PATH"
           "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | head -n 15
-          cp "$APK_PATH" ../Wesal-v1.40.0.apk
+          cp "$APK_PATH" ../Wesal-v1.41.0.apk
           cd ..
-          sha256sum Wesal-v1.40.0.apk | tee Wesal-v1.40.0.apk.sha256
+          sha256sum Wesal-v1.41.0.apk | tee Wesal-v1.41.0.apk.sha256
 
       - name: Live Supabase REST RPC smoke test
         run: |
@@ -103,37 +103,36 @@ jobs:
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Wesal-v1.40.0-apk
+          name: Wesal-v1.41.0-apk
           path: |
-            Wesal-v1.40.0.apk
-            Wesal-v1.40.0.apk.sha256
+            Wesal-v1.41.0.apk
+            Wesal-v1.41.0.apk.sha256
           retention-days: 90
 
       - name: Publish public GitHub Release for direct Android download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="wesal-v1.40.0"
-          SIZE=$(du -h Wesal-v1.40.0.apk | cut -f1)
-          SHA=$(cut -d' ' -f1 Wesal-v1.40.0.apk.sha256)
+          TAG="wesal-v1.41.0"
+          SIZE=$(du -h Wesal-v1.41.0.apk | cut -f1)
+          SHA=$(cut -d' ' -f1 Wesal-v1.41.0.apk.sha256)
           cat > release-notes.md <<EOF
-          تطبيق **وصال (Wesal) v1.40.0** — حسابك برقم هاتفك الشخصي! 📱🔒
+          تطبيق **وصال (Wesal) v1.41.0** — حسابك برقم هاتفك الشخصي! 📱🔒
 
-          **الجديد في v1.40.0 (بطارية وبيانات + إصلاح رابط قديم):**
-          - 🔗 رابط تحميل التطبيق في رسالة الدعوة كان واقف عند v1.14 من زمان! بقى بيودّي دايمًا لأحدث إصدار — أي صديق تدعوه هينزّل الجديد على طول.
-          - 📉 وضع توفير البيانات بقى بيبطّأ استطلاع الشاشة الرئيسية كمان (صور أخف + تحديث أبطأ + نت أقل بجد).
-          - 🔋 فواصل المزامنة اتراجعت: الشات 1.8ث/4.5ث حسب النشاط، الخلفية 10ث/30ث حسب الشاشة، ونسخة احتياطية كل 15 دقيقة.
+          **الجديد في v1.41.0 (متانة الشبكة):**
+          - 📤 رسالة اتقفل التطبيق وهي بتتبعت كانت بتفضل «جارٍ الإرسال» للأبد — دلوقتي أول ما تفتح الشات بتتحاول تاني لوحدها (والسيرفر بيمنع أي تكرار).
+          - ✅ متحقق: رسالة فاشلة ليها زرار إعادة محاولة، وشريط «لا يوجد اتصال» بيظهر مع انقطاع النت، وتباطؤ تلقائي مع تكرار الفشل.
           - الحجم: ${SIZE} | SHA-256: \`${SHA}\`
 
-          **ملاحظة التحديث:** ثبّت \`Wesal-v1.40.0.apk\` فوق النسخة الحالية على الجهازين، وسجّل كل واحد برقم هاتفه الشخصي، وابدأوا المراسلة فوراً.
+          **ملاحظة التحديث:** ثبّت \`Wesal-v1.41.0.apk\` فوق النسخة الحالية على الجهازين، وسجّل كل واحد برقم هاتفه الشخصي، وابدأوا المراسلة فوراً.
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Wesal-v1.40.0.apk Wesal-v1.40.0.apk.sha256 --clobber
-            gh release edit "$TAG" --title "وصال (Wesal) v1.40.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
+            gh release upload "$TAG" Wesal-v1.41.0.apk Wesal-v1.41.0.apk.sha256 --clobber
+            gh release edit "$TAG" --title "وصال (Wesal) v1.41.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
           else
-            gh release create "$TAG" Wesal-v1.40.0.apk Wesal-v1.40.0.apk.sha256 \
+            gh release create "$TAG" Wesal-v1.41.0.apk Wesal-v1.41.0.apk.sha256 \
               --target "${{ github.sha }}" \
-              --title "وصال (Wesal) v1.40.0 — حساب برقم الهاتف APK" \
+              --title "وصال (Wesal) v1.41.0 — حساب برقم الهاتف APK" \
               --notes-file release-notes.md \
               --latest
           fi

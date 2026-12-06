@@ -191,6 +191,12 @@ class ChatActivity : AppCompatActivity() {
             messages.clear()
             messages.addAll(cached)
             renderMessages(scrollToEnd = true)
+            // Messages that were mid-send when the app died would otherwise
+            // sit at "sending" forever: retry them once (the server dedupes
+            // by client id, so this can never send a message twice).
+            messages
+                .filter { it.senderDeviceId == deviceId && it.sendState == SendState.SENDING && it.id == 0L }
+                .forEach { uploadMessage(it) }
         } else {
             b.emptyChatHint.visibility = View.VISIBLE
         }

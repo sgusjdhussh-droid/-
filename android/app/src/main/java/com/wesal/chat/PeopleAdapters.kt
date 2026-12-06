@@ -16,7 +16,7 @@ data class PersonRow(
     val avatarB64: String = "",
     val actionLabel: String? = null,
     val actionEnabled: Boolean = true,
-    val chatLabel: String? = "💬 مراسلة"
+    val chatLabel: String? = "✉️ ابعت رسالة"
 )
 
 class PeopleAdapter(

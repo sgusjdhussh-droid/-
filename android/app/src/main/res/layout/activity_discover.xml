@@ -35,7 +35,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="اكتشف أصدقاء 🌍"
+                android:text="كل الأشخاص المسجلين 👥"
                 android:textColor="@color/text_primary"
                 android:textSize="19sp"
                 android:textStyle="bold" />
@@ -43,7 +43,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="كل اللي على وصال — ابعت طلب صداقة أو راسلهم على طول"
+                android:text="دوس «✉️ ابعت رسالة» عند أي شخص وكلّمه على طول — من غير ما تستنى قبول طلب" 
                 android:textColor="@color/text_secondary"
                 android:textSize="11.5sp" />
         </LinearLayout>

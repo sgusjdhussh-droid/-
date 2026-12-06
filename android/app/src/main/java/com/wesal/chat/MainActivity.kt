@@ -319,6 +319,9 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         WesalApp.guardWithLock(this)
         lifecycleScope.launch { SupabaseApi.awayBackServer(store.getOrCreateDeviceId()) }
+        handleUpdateIntent()
+        val pu = pendingUpdate
+        if (pu != null && AppUpdater.canInstall(this) && !updateDownloading) startInAppUpdate(pu)
         checkForAppUpdate()
         flushDueScheduledGlobal()
         refreshStatuses()
@@ -350,6 +353,9 @@ class MainActivity : AppCompatActivity() {
             store.setDarkMode(next)
             WesalApp.applySavedTheme(next)
             recreate()
+        }
+        b.btnPeople.setOnClickListener {
+            startActivity(Intent(this, DiscoverActivity::class.java))
         }
         b.btnSettings.setOnClickListener { showSettingsSheet() }
         b.btnBell.setOnClickListener {
@@ -3063,20 +3069,85 @@ class MainActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle("🎉 في تحديث جديد لوصال v${info.version}")
                 .setMessage("نزل إصدار أجمد وأسرع! دوس «تحميل التحديث» ونزّله على طول، وثبّته فوق النسخة الحالية من غير ما يمسح أي حاجة.")
-                .setPositiveButton("⬇️ تحميل التحديث") { _, _ ->
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.downloadUrl)))
-                    } catch (_: Throwable) {
-                    }
-                }
+                .setPositiveButton("⬇️ حدّث دلوقتي") { _, _ -> startInAppUpdate(info) }
                 .setNegativeButton("لاحقًا", null)
                 .show()
         }
     }
 
+    private var pendingUpdate: UpdateChecker.UpdateInfo? = null
+    private var updateDownloading = false
+
+    /**
+     * Downloads the new APK inside the app and installs it over this build:
+     * no uninstall, no data loss. Android only asks the user to tap the
+     * system's own "Install" button (silent installs are not allowed).
+     */
+    private fun startInAppUpdate(info: UpdateChecker.UpdateInfo) {
+        if (updateDownloading) return
+        if (!AppUpdater.canInstall(this)) {
+            pendingUpdate = info
+            MaterialAlertDialogBuilder(this)
+                .setTitle("🔐 إذن تثبيت التحديث (مرة واحدة)")
+                .setMessage("عشان وصال يحدّث نفسه من جوه، فعّل «السماح بتثبيت التطبيقات» لوصال من الشاشة اللي هتفتح. بعدها ارجع هنا وهيكمّل التحميل والتثبيت لوحده فوق النسخة الحالية — من غير ما يمسح أي حاجة.")
+                .setPositiveButton("فتح الإعدادات") { _, _ -> AppUpdater.openInstallPermissionSettings(this) }
+                .setNegativeButton("لاحقًا") { _, _ -> pendingUpdate = null }
+                .show()
+            return
+        }
+        pendingUpdate = null
+        updateDownloading = true
+        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            setPadding(56, 32, 56, 16)
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("⬇️ بيحدّث وصال v${info.version}...")
+            .setMessage("بينزّل التحديث جوّه التطبيق — أما يخلص هيفتحلك التثبيت ودوس «تثبيت» وهيتبدّل فوق القديم من غير ما يمسح حاجة.")
+            .setView(bar)
+            .setCancelable(false)
+            .create()
+        dialog.show()
+        lifecycleScope.launch {
+            val file = AppUpdater.download(this@MainActivity, info.downloadUrl) { pct -> bar.progress = pct }
+            updateDownloading = false
+            dialog.dismiss()
+            if (file != null) {
+                Toast.makeText(this@MainActivity, "نزّل التحديث ✓ دوس «تثبيت» وخلاص", Toast.LENGTH_LONG).show()
+                AppUpdater.install(this@MainActivity, file)
+            } else {
+                Toast.makeText(this@MainActivity, "التحميل جوه التطبيق فشل — هيفتحلك صفحة التحميل", Toast.LENGTH_LONG).show()
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.downloadUrl)))
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    private fun handleUpdateIntent() {
+        if (intent?.getBooleanExtra("wesal_open_update", false) != true) return
+        val url = intent.getStringExtra("wesal_update_url").orEmpty()
+        val ver = intent.getStringExtra("wesal_update_ver").orEmpty()
+        intent.removeExtra("wesal_open_update")
+        intent.removeExtra("wesal_update_url")
+        intent.removeExtra("wesal_update_ver")
+        if (url.isNotBlank()) startInAppUpdate(UpdateChecker.UpdateInfo(ver, url, ""))
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
     private fun notifyUpdateAvailable(info: UpdateChecker.UpdateInfo) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.downloadUrl))
+            val intent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra("wesal_open_update", true)
+                putExtra("wesal_update_url", info.downloadUrl)
+                putExtra("wesal_update_ver", info.version)
+            }
             val pi = android.app.PendingIntent.getActivity(
                 this, 991, intent,
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE

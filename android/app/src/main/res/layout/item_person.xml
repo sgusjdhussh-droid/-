@@ -80,13 +80,13 @@
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnPersonChat"
         android:layout_width="wrap_content"
-        android:layout_height="36dp"
+        android:layout_height="46dp"
         android:layout_marginStart="6dp"
         android:minWidth="0dp"
-        android:paddingHorizontal="10dp"
-        android:text="💬 مراسلة"
+        android:paddingHorizontal="14dp"
+        android:text="✉️ ابعت رسالة"
         android:textColor="@color/brand_on_primary"
-        android:textSize="12.5sp"
+        android:textSize="14sp"
         android:textStyle="bold"
         app:backgroundTint="@color/brand_primary"
         app:cornerRadius="11dp" />

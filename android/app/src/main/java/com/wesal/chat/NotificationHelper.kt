@@ -185,6 +185,9 @@ object NotificationHelper {
         pollGate.set(nowMs)
         try {
             pollUnreadInternal(context, store)
+            // Also surface app updates in notifications (throttled inside),
+            // so a new Wesal version reaches the user even before they open it.
+            runCatching { UpdateNotifier.checkAndNotify(context) }
         } finally {
             pollInFlight.set(false)
         }

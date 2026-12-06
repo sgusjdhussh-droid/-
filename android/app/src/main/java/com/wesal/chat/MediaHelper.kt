@@ -180,8 +180,13 @@ object MediaHelper {
         }
     }
 
-    /** Reads an image URI, fixes EXIF rotation, downscales & compresses JPEG under MAX_IMAGE_BYTES. */
-    fun compressImageUri(context: Context, uri: Uri): CompressedImage? {
+    /**
+     * Reads an image URI, downscales & compresses JPEG under MAX_IMAGE_BYTES.
+     * Gallery images get their EXIF orientation applied; in-app camera shots
+     * are sent exactly as captured ([applyExifRotation] = false) — the app
+     * never turns a camera photo to a different angle.
+     */
+    fun compressImageUri(context: Context, uri: Uri, applyExifRotation: Boolean = true): CompressedImage? {
         return try {
             val cr = context.contentResolver
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -200,18 +205,20 @@ object MediaHelper {
             var bmp = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
                 ?: return null
 
-            // Respect EXIF orientation
-            val orientation = try {
-                cr.openInputStream(uri)?.use {
-                    ExifInterface(it).getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL
-                    )
-                } ?: ExifInterface.ORIENTATION_NORMAL
-            } catch (_: Throwable) {
-                ExifInterface.ORIENTATION_NORMAL
+            // Gallery: respect EXIF orientation. Camera: send exactly as shot.
+            if (applyExifRotation) {
+                val orientation = try {
+                    cr.openInputStream(uri)?.use {
+                        ExifInterface(it).getAttributeInt(
+                            ExifInterface.TAG_ORIENTATION,
+                            ExifInterface.ORIENTATION_NORMAL
+                        )
+                    } ?: ExifInterface.ORIENTATION_NORMAL
+                } catch (_: Throwable) {
+                    ExifInterface.ORIENTATION_NORMAL
+                }
+                bmp = rotateIfNeeded(bmp, orientation)
             }
-            bmp = rotateIfNeeded(bmp, orientation)
 
             // Compress progressively until <= MAX_IMAGE_BYTES
             val baos = ByteArrayOutputStream()

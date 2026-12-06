@@ -168,6 +168,9 @@ class LocalStore(context: Context) {
         prefs.edit().putString("upd_prompted_ver", version).putLong("upd_prompted_at", System.currentTimeMillis()).apply()
     }
 
+    fun getLastUpdateCheckAt(): Long = prefs.getLong("upd_last_check_at", 0L)
+    fun setLastUpdateCheckAt(v: Long) { prefs.edit().putLong("upd_last_check_at", v).apply() }
+
     fun isAiVoiceReplies(): Boolean = prefs.getBoolean("ai_voice_replies", false)
     fun setAiVoiceReplies(v: Boolean) { prefs.edit().putBoolean("ai_voice_replies", v).apply() }
 

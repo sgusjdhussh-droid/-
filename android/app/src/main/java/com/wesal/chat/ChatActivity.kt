@@ -716,7 +716,7 @@ class ChatActivity : AppCompatActivity() {
     ) { result ->
         val path = result.data?.getStringExtra(CameraActivity.EXTRA_PHOTO_PATH)
         if (result.resultCode == RESULT_OK && !path.isNullOrBlank()) {
-            handleSelectedImage(android.net.Uri.fromFile(java.io.File(path)))
+            handleSelectedImage(android.net.Uri.fromFile(java.io.File(path)), fromCamera = true)
         }
     }
 
@@ -1143,12 +1143,12 @@ class ChatActivity : AppCompatActivity() {
         dispatchOptimisticMessage(msg)
     }
 
-    private fun handleSelectedImage(uri: Uri) {
-        showImageEditorSheet(uri)
+    private fun handleSelectedImage(uri: Uri, fromCamera: Boolean = false) {
+        showImageEditorSheet(uri, fromCamera)
     }
 
     /** WhatsApp-style image editor: preview, caption, and text burned onto the photo itself. */
-    private fun showImageEditorSheet(uri: Uri) {
+    private fun showImageEditorSheet(uri: Uri, fromCamera: Boolean = false) {
         val replySnap = activeReply
         val sheet = BottomSheetDialog(this)
         val d = resources.displayMetrics.density
@@ -1196,7 +1196,7 @@ class ChatActivity : AppCompatActivity() {
                 sheet.dismiss()
                 val overlayText = etOverlay.text?.toString()?.trim().orEmpty()
                 val caption = etCaption.text?.toString()?.trim().orEmpty()
-                sendPreparedImage(uri, overlayText, caption, replySnap)
+                sendPreparedImage(uri, overlayText, caption, replySnap, fromCamera)
             }
         }
         root.addView(btnSend)
@@ -1204,11 +1204,11 @@ class ChatActivity : AppCompatActivity() {
         sheet.show()
     }
 
-    private fun sendPreparedImage(uri: Uri, overlayText: String, caption: String, replySnap: ReplyRef?) {
+    private fun sendPreparedImage(uri: Uri, overlayText: String, caption: String, replySnap: ReplyRef?, fromCamera: Boolean = false) {
         Toast.makeText(this, "جاري تجهيز وتشفير الصورة...", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val compressed = withContext(Dispatchers.IO) {
-                MediaHelper.compressImageUri(this@ChatActivity, uri)
+                MediaHelper.compressImageUri(this@ChatActivity, uri, applyExifRotation = !fromCamera)
             }
             if (compressed == null) {
                 Toast.makeText(this@ChatActivity, "تعذر قراءة الصورة أو حجمها كبير جداً", Toast.LENGTH_SHORT).show()

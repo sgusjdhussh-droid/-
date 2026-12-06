@@ -3069,9 +3069,11 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val info = UpdateChecker.check(current) ?: return@launch
             if (isFinishing || isDestroyed) return@launch
+            // The notification (with its direct download action) is posted
+            // every time; only the popup dialog is throttled to once a day.
+            notifyUpdateAvailable(info)
             if (store.updatePromptHandled(info.version)) return@launch
             store.markUpdatePrompted(info.version)
-            notifyUpdateAvailable(info)
             MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle("🎉 في تحديث جديد لوصال v${info.version}")
                 .setMessage("نزل إصدار أجمد وأسرع! دوس «تحميل التحديث» ووصال هيتحقق الأول من سلامة الملف وتوافقه مع النسخة المثبتة قبل ما يفتح المثبّت.")
@@ -3173,31 +3175,22 @@ class MainActivity : AppCompatActivity() {
         intent.removeExtra("wesal_open_update")
         intent.removeExtra("wesal_update_url")
         intent.removeExtra("wesal_update_ver")
-        if (url.isNotBlank()) startInAppUpdate(UpdateChecker.UpdateInfo(ver, url, ""))
+        if (url.isBlank()) return
+        // Re-fetch the full release info (size + SHA-256 digest) so the
+        // download is verified against GitHub's published fingerprint.
+        lifecycleScope.launch {
+            val current = try {
+                packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+            } catch (_: Throwable) {
+                ""
+            }
+            val full = if (current.isNotBlank()) UpdateChecker.check(current) else null
+            startInAppUpdate(full ?: UpdateChecker.UpdateInfo(ver, url, ""))
+        }
     }
 
     private fun notifyUpdateAvailable(info: UpdateChecker.UpdateInfo) {
-        try {
-            val intent = Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                putExtra("wesal_open_update", true)
-                putExtra("wesal_update_url", info.downloadUrl)
-                putExtra("wesal_update_ver", info.version)
-            }
-            val pi = android.app.PendingIntent.getActivity(
-                this, 991, intent,
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
-            )
-            val notif = androidx.core.app.NotificationCompat.Builder(this, NotificationHelper.CHANNEL_MESSAGES)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("🎉 تحديث وصال v${info.version} متاح")
-                .setContentText("دوس هنا لتحميل أحدث إصدار على طول")
-                .setAutoCancel(true)
-                .setContentIntent(pi)
-                .build()
-            androidx.core.app.NotificationManagerCompat.from(this).notify(991001, notif)
-        } catch (_: Throwable) {
-        }
+        UpdateNotifier.notify(this, info)
     }
 
     /** Uploads the pre-encrypted away text for every 1-1 chat so the SERVER

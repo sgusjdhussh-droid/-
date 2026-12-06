@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <androidx.camera.view.PreviewView
+        android:id="@+id/cameraPreview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <ImageView
+        android:id="@+id/imgCaptured"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="الصورة الملتقطة"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+
+    <!-- top controls -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="10dp"
+        android:paddingTop="36dp">
+
+        <ImageButton
+            android:id="@+id/btnCamClose"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="إغلاق"
+            android:padding="10dp"
+            android:src="@drawable/ic_close" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/btnCamFlash"
+            android:layout_width="wrap_content"
+            android:layout_height="46dp"
+            android:gravity="center"
+            android:paddingHorizontal="12dp"
+            android:text="⚡"
+            android:textSize="20sp" />
+
+        <TextView
+            android:id="@+id/btnCamFlip"
+            android:layout_width="wrap_content"
+            android:layout_height="46dp"
+            android:gravity="center"
+            android:paddingHorizontal="12dp"
+            android:text="🔄"
+            android:textSize="20sp" />
+    </LinearLayout>
+
+    <!-- capture row -->
+    <LinearLayout
+        android:id="@+id/camCaptureRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingBottom="34dp">
+
+        <View
+            android:id="@+id/btnCapture"
+            android:layout_width="74dp"
+            android:layout_height="74dp"
+            android:background="@drawable/bg_capture_button" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="كاميرا وصال 📸"
+            android:textColor="#FFFFFF"
+            android:textSize="12.5sp" />
+    </LinearLayout>
+
+    <!-- confirm row -->
+    <LinearLayout
+        android:id="@+id/camConfirmRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="horizontal"
+        android:paddingHorizontal="20dp"
+        android:paddingBottom="34dp"
+        android:visibility="gone">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCamRetake"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="54dp"
+            android:layout_marginEnd="10dp"
+            android:layout_weight="1"
+            android:text="↩️ صوّر تاني"
+            android:textColor="#FFFFFF"
+            app:strokeColor="#FFFFFF" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCamUse"
+            android:layout_width="0dp"
+            android:layout_height="54dp"
+            android:layout_weight="1"
+            android:text="✓ استخدام الصورة" />
+    </LinearLayout>
+</FrameLayout>

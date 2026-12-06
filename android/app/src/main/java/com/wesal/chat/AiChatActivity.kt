@@ -150,7 +150,19 @@ class AiChatActivity : AppCompatActivity() {
         b.btnAiSend.setOnClickListener { sendCurrent() }
         b.tvAiTitle.text = store.getAiName()
         b.tvAiTitle.setOnClickListener { promptAiName() }
-        b.btnAiImage.setOnClickListener { aiImagePicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        b.btnAiImage.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("📷 صورة للذكاء")
+                .setItems(arrayOf("🖼️ من المعرض", "📸 بكاميرا وصال")) { _, which ->
+                    if (which == 0) {
+                        aiImagePicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    } else {
+                        aiCameraLauncher.launch(android.content.Intent(this, CameraActivity::class.java))
+                    }
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
         b.btnAiImageRemove.setOnClickListener { clearPendingAiImage() }
 
         // quick-action chips transform the text in the composer
@@ -339,6 +351,26 @@ class AiChatActivity : AppCompatActivity() {
             }
             .setNegativeButton("إلغاء", null)
             .show()
+    }
+
+    private val aiCameraLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val path = result.data?.getStringExtra(CameraActivity.EXTRA_PHOTO_PATH)
+        if (result.resultCode == RESULT_OK && !path.isNullOrBlank()) {
+            val uri = android.net.Uri.fromFile(java.io.File(path))
+            lifecycleScope.launch {
+                val prepared = withContext(Dispatchers.IO) { prepareAiImage(uri) }
+                if (prepared != null) {
+                    pendingAiImageB64 = prepared.second
+                    pendingAiImageBmp = prepared.first
+                    b.imgAiPending.setImageBitmap(prepared.first)
+                    b.aiImagePreview.visibility = View.VISIBLE
+                } else {
+                    Toast.makeText(this@AiChatActivity, "تعذر قراءة الصورة", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     private var pendingAiImageB64: String? = null

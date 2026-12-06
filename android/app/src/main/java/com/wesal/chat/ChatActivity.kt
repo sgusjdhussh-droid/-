@@ -531,7 +531,7 @@ class ChatActivity : AppCompatActivity() {
             }
         }
 
-        b.btnAttachImage.setOnClickListener { launchPhotoPicker("image") }
+        b.btnAttachImage.setOnClickListener { showAttachSheet() }
         b.btnSticker.setOnClickListener { showStickersSheet() }
         b.btnComposerAi.setOnClickListener { onComposerAiTapped() }
 
@@ -594,6 +594,46 @@ class ChatActivity : AppCompatActivity() {
         searchQuery = ""
         b.tvSearchCount.text = ""
         renderMessages(scrollToEnd = false)
+    }
+
+    /** Attach a photo: gallery or the in-app Wesal camera. */
+    private fun showAttachSheet() {
+        val sheet = BottomSheetDialog(this)
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(22))
+        }
+        fun option(emoji: String, label: String, action: () -> Unit) {
+            root.addView(TextView(this).apply {
+                text = "$emoji   $label"
+                textSize = 15.5f
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_primary))
+                setPadding(dp(6), dp(14), dp(6), dp(14))
+                setOnClickListener {
+                    sheet.dismiss()
+                    action()
+                }
+            })
+        }
+        option("🖼️", "صورة من المعرض") { launchPhotoPicker("image") }
+        option("📸", "تصوير بكاميرا وصال") { launchAppCamera() }
+        sheet.setContentView(root)
+        sheet.show()
+    }
+
+    private val appCameraLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val path = result.data?.getStringExtra(CameraActivity.EXTRA_PHOTO_PATH)
+        if (result.resultCode == RESULT_OK && !path.isNullOrBlank()) {
+            handleSelectedImage(android.net.Uri.fromFile(java.io.File(path)))
+        }
+    }
+
+    private fun launchAppCamera() {
+        appCameraLauncher.launch(Intent(this, CameraActivity::class.java))
     }
 
     private fun launchPhotoPicker(mode: String) {

@@ -63,6 +63,23 @@ class MainActivity : AppCompatActivity() {
     private var roomQuery: String = ""
     private var statusOwners: List<OwnerStatuses> = emptyList()
 
+    private val statusCameraLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val path = result.data?.getStringExtra(CameraActivity.EXTRA_PHOTO_PATH)
+        if (result.resultCode == RESULT_OK && !path.isNullOrBlank()) {
+            val uri = android.net.Uri.fromFile(java.io.File(path))
+            lifecycleScope.launch {
+                val img = withContext(Dispatchers.IO) { MediaHelper.compressImageUri(this@MainActivity, uri) }
+                if (img == null) {
+                    Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show()
+                } else {
+                    askStatusCaption(StatusContent(kind = "photo", mediaBase64 = img.base64, mediaMime = img.mime))
+                }
+            }
+        }
+    }
+
     private val statusPhotoPicker = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -1819,9 +1836,10 @@ class MainActivity : AppCompatActivity() {
         }
         MaterialAlertDialogBuilder(this)
             .setTitle("إضافة حالة ✨")
-            .setItems(arrayOf("✍️ حالة نصية", "🖼️ صورة", "🎬 فيديو قصير", "🎵 أغنية برابط")) { _, which ->
+            .setItems(arrayOf("✍️ حالة نصية", "🖼️ صورة من المعرض", "📸 صورة بالكاميرا", "🎬 فيديو قصير", "🎵 أغنية برابط")) { _, which ->
                 when (which) {
                     0 -> showTextStatusDialog()
+                    2 -> statusCameraLauncher.launch(Intent(this, CameraActivity::class.java))
                     1 -> try {
                         statusPhotoPicker.launch(
                             androidx.activity.result.PickVisualMediaRequest(
@@ -1831,7 +1849,7 @@ class MainActivity : AppCompatActivity() {
                     } catch (_: Throwable) {
                         Toast.makeText(this, "تعذر فتح المعرض", Toast.LENGTH_SHORT).show()
                     }
-                    2 -> try {
+                    3 -> try {
                         statusVideoPicker.launch(
                             androidx.activity.result.PickVisualMediaRequest(
                                 ActivityResultContracts.PickVisualMedia.VideoOnly

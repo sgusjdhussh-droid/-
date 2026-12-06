@@ -219,7 +219,7 @@ class MainActivity : AppCompatActivity() {
 
             val res = SupabaseApi.registerPhoneRaw(
                 phoneHash = phoneHash,
-                phoneDisplay = CryptoManager.formatPhonePretty(e164),
+                phoneDisplay = e164,
                 displayName = name,
                 accountId = accountId,
                 authTokenHash = authTokenHash,

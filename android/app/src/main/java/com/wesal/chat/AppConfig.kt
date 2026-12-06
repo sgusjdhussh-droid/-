@@ -19,5 +19,5 @@ object AppConfig {
     const val BG_SERVICE_SCREEN_ON_MS = 5_000L
     const val BG_SERVICE_SCREEN_OFF_MS = 15_000L
     const val APK_DOWNLOAD_URL =
-        "https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.2.0/Wesal-v1.2.0.apk"
+        "https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.2.1/Wesal-v1.2.1.apk"
 }

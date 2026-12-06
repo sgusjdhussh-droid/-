@@ -309,7 +309,7 @@ object SupabaseApi {
     ): Pair<PhoneRegisterResult?, PhoneRegisterError?> = withContext(Dispatchers.IO) {
         val body = JSONObject().apply {
             put("p_phone_hash", phoneHash)
-            put("p_phone_display", phoneDisplay)
+            put("p_phone_display", phoneDisplay.filter { !it.isWhitespace() && it != '-' && it != '(' && it != ')' })
             put("p_display_name", displayName)
             put("p_account_id", accountId)
             put("p_auth_token_hash", authTokenHash)

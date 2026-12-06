@@ -217,6 +217,25 @@
                         </com.google.android.material.textfield.TextInputLayout>
                     </LinearLayout>
 
+                    <TextView
+                        android:id="@+id/tvPhonePreview"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="مثال: 01012345678 — وهنحوّله لرقم دولي تلقائياً ✓"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12.5sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOnboardPaste"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:layout_marginTop="2dp"
+                        android:text="📋 لصق الرقم من الحافظة"
+                        android:textColor="@color/brand_primary"
+                        android:textSize="12.5sp" />
+
                     <com.google.android.material.textfield.TextInputLayout
                         style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                         android:layout_width="match_parent"
@@ -404,6 +423,32 @@
                     android:textSize="11sp" />
             </LinearLayout>
 
+            <!-- Auto-discovered friends from phonebook (tap to chat instantly) -->
+            <LinearLayout
+                android:id="@+id/friendsSuggestionsBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="16dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="2dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="✨ أصدقاؤك على وصال — اضغط وابدأ فوراً"
+                    android:textColor="@color/brand_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/suggestionsList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
             <!-- Empty state when user registered phone but has 0 friends yet -->
             <ScrollView
                 android:id="@+id/emptyChatsBox"
@@ -481,6 +526,17 @@
                             android:textStyle="bold"
                             app:cornerRadius="12dp"
                             app:strokeColor="@color/brand_primary" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnEmptyContacts"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="10dp"
+                            android:text="📇 إظهار أصدقائي من جهات الاتصال"
+                            android:textColor="@color/brand_on_primary"
+                            android:textStyle="bold"
+                            app:backgroundTint="@color/brand_primary"
+                            app:cornerRadius="12dp" />
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>

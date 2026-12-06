@@ -182,6 +182,20 @@ class CryptoManagerTest {
     }
 
     @Test
+    fun phoneCandidateExtractionAndCountryDetection() {
+        assertEquals("+201012345678", CryptoManager.extractPhoneCandidate("01012345678", "20"))
+        assertEquals("+201012345678", CryptoManager.extractPhoneCandidate("كلمني على 010 1234 5678 من فضلك", "20"))
+        assertEquals("+966551234567", CryptoManager.extractPhoneCandidate("رقمي هو +966 55 123 4567 شكراً", "20"))
+        assertEquals(null, CryptoManager.extractPhoneCandidate("مفيش أرقام هنا", "20"))
+        assertEquals("20", CryptoManager.dialForCountryIso("EG"))
+        assertEquals("20", CryptoManager.dialForCountryIso("eg"))
+        assertEquals("966", CryptoManager.dialForCountryIso("SA"))
+        assertEquals("1", CryptoManager.dialForCountryIso("US"))
+        assertEquals(null, CryptoManager.dialForCountryIso("XX"))
+        assertEquals(null, CryptoManager.dialForCountryIso(null))
+    }
+
+    @Test
     fun phoneNormalizationHandlesEgyptArabicAndInternational() {
         assertEquals("+201012345678", CryptoManager.normalizePhoneE164("01012345678", "20"))
         assertEquals("+201012345678", CryptoManager.normalizePhoneE164("010 1234-5678", "20"))

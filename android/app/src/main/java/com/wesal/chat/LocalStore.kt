@@ -57,6 +57,79 @@ class LocalStore(context: Context) {
         prefs.edit().putString(KEY_COUNTRY_DIAL, dial).apply()
     }
 
+    fun isCountryCustomized(): Boolean = prefs.getBoolean(KEY_COUNTRY_CUSTOMIZED, false)
+
+    fun setCountryCustomized(customized: Boolean) {
+        prefs.edit().putBoolean(KEY_COUNTRY_CUSTOMIZED, customized).apply()
+    }
+
+    fun getLastContactsSyncMs(): Long = prefs.getLong(KEY_CONTACTS_SYNC_MS, 0L)
+
+    fun setLastContactsSyncMs(ms: Long) {
+        prefs.edit().putLong(KEY_CONTACTS_SYNC_MS, ms).apply()
+    }
+
+    fun getLastPhoneInput(): String = prefs.getString(KEY_LAST_PHONE_INPUT, "").orEmpty()
+
+    fun setLastPhoneInput(phone: String) {
+        prefs.edit().putString(KEY_LAST_PHONE_INPUT, phone.trim()).apply()
+    }
+
+    @Synchronized
+    fun saveFriendSuggestions(matches: List<ContactMatch>) {
+        val arr = JSONArray()
+        for (m in matches) {
+            val u = m.user
+            arr.put(JSONObject().apply {
+                put("phoneHash", u.phoneHash)
+                put("phoneDisplay", u.phoneDisplay)
+                put("displayName", u.displayName)
+                put("about", u.about)
+                put("identityPubSpki", u.identityPubSpki)
+                put("isOnline", u.isOnline)
+                put("lastSeenAtMs", u.lastSeenAtMs)
+                put("roomHash", u.roomHash)
+                put("isFriend", u.isFriend)
+                put("iBlocked", u.iBlocked)
+                put("blockedMe", u.blockedMe)
+                put("localContactName", m.localContactName)
+            })
+        }
+        prefs.edit().putString(KEY_FRIEND_SUGGESTIONS, arr.toString()).apply()
+    }
+
+    fun getFriendSuggestions(): List<ContactMatch> {
+        val raw = prefs.getString(KEY_FRIEND_SUGGESTIONS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<ContactMatch>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                out.add(
+                    ContactMatch(
+                        user = PhoneUser(
+                            phoneHash = o.getString("phoneHash"),
+                            phoneDisplay = o.optString("phoneDisplay", ""),
+                            displayName = o.optString("displayName", ""),
+                            about = o.optString("about", ""),
+                            identityPubSpki = o.optString("identityPubSpki", ""),
+                            isOnline = o.optBoolean("isOnline", false),
+                            lastSeenAtMs = o.optLong("lastSeenAtMs", 0L),
+                            roomHash = o.optString("roomHash", ""),
+                            isFriend = o.optBoolean("isFriend", false),
+                            iBlocked = o.optBoolean("iBlocked", false),
+                            blockedMe = o.optBoolean("blockedMe", false)
+                        ),
+                        localContactName = o.optString("localContactName", "")
+                    )
+                )
+            }
+            out
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
     @Synchronized
     fun getOrCreateAuthToken(): String {
         val existing = prefs.getString(KEY_AUTH_TOKEN, null)
@@ -310,6 +383,10 @@ class LocalStore(context: Context) {
         private const val KEY_PHONE_HASH = "phone_hash"
         private const val KEY_HAS_PIN = "has_recovery_pin"
         private const val KEY_COUNTRY_DIAL = "default_country_dial"
+        private const val KEY_COUNTRY_CUSTOMIZED = "country_customized"
+        private const val KEY_CONTACTS_SYNC_MS = "contacts_sync_ms"
+        private const val KEY_LAST_PHONE_INPUT = "last_phone_input"
+        private const val KEY_FRIEND_SUGGESTIONS = "friend_suggestions_cache"
         private const val KEY_AUTH_TOKEN = "account_auth_token"
         private const val KEY_ID_PRIV = "identity_ecdh_priv"
         private const val KEY_ID_PUB = "identity_ecdh_pub"

@@ -12,6 +12,12 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.ContactsContract
+import android.telephony.TelephonyManager
+import android.net.Uri
+import android.text.Editable
+import android.text.TextWatcher
+import java.util.Locale
 import android.view.Gravity
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
@@ -67,6 +73,17 @@ class MainActivity : AppCompatActivity() {
     ) { _ ->
         WesalApp.syncBackgroundServiceState(this)
         updateHeaderMeta()
+    }
+
+    private var contactsSyncInProgress: Boolean = false
+    private var pendingContactsAction: String = "sheet"
+    private var pendingFriendSheet: SheetAddFriendBinding? = null
+    private var pendingFriendDialog: BottomSheetDialog? = null
+
+    private val pickContactLauncher = registerForActivityResult(
+        ActivityResultContracts.PickContact()
+    ) { uri ->
+        if (uri != null) handlePickedContact(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -155,6 +172,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupOnboarding() {
+        detectCountryDialIfNeeded()
+        updateOnboardCountryButton()
+        if (b.etOnboardPhone.text.isNullOrBlank()) {
+            val saved = store.getLastPhoneInput()
+            if (saved.isNotBlank()) b.etOnboardPhone.setText(saved)
+        }
         b.btnOnboardStart.setOnClickListener { submitOnboardingPhone() }
         b.etOnboardName.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
@@ -169,6 +192,86 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
         b.btnOnboardCountry.setOnClickListener { showCountryPicker() }
+        b.btnOnboardPaste.setOnClickListener {
+            val e164 = clipboardPhoneCandidate(store.getDefaultCountryDial())
+            if (e164 == null) {
+                Toast.makeText(this, "مفيش رقم هاتف في الحافظة — انسخ الرقم الأول", Toast.LENGTH_SHORT).show()
+            } else {
+                b.etOnboardPhone.setText(CryptoManager.formatPhonePretty(e164))
+                b.etOnboardPhone.setSelection(b.etOnboardPhone.text?.length ?: 0)
+                updateOnboardingPreview()
+            }
+        }
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { updateOnboardingPreview() }
+        }
+        b.etOnboardPhone.addTextChangedListener(watcher)
+        b.etOnboardName.addTextChangedListener(watcher)
+        updateOnboardingPreview()
+    }
+
+    private fun updateOnboardCountryButton() {
+        val dial = store.getDefaultCountryDial()
+        b.btnOnboardCountry.text = "${CryptoManager.countryFlag(dial)} +$dial"
+    }
+
+    private fun detectCountryDialIfNeeded() {
+        if (store.isCountryCustomized() || store.isPhoneRegistered()) return
+        try {
+            val tm = getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+            val isos = listOf(tm?.simCountryIso, tm?.networkCountryIso, Locale.getDefault().country)
+            for (iso in isos) {
+                val dial = CryptoManager.dialForCountryIso(iso)
+                if (dial != null) {
+                    store.setDefaultCountryDial(dial)
+                    return
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun updateOnboardingPreview() {
+        if (!::b.isInitialized) return
+        val phoneRaw = b.etOnboardPhone.text?.toString()?.trim().orEmpty()
+        val name = b.etOnboardName.text?.toString()?.trim().orEmpty()
+        val dial = store.getDefaultCountryDial()
+        when {
+            phoneRaw.isBlank() -> {
+                b.tvPhonePreview.text = "مثال: 01012345678 — وهنحوّله لرقم دولي تلقائياً ✓"
+                b.tvPhonePreview.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                b.btnOnboardStart.isEnabled = false
+            }
+            else -> {
+                val e164 = CryptoManager.normalizePhoneE164(phoneRaw, dial)
+                if (e164 == null) {
+                    b.tvPhonePreview.text = "⚠️ لسه الرقم مش كامل — كمّل كتابته (مثال: 01012345678)"
+                    b.tvPhonePreview.setTextColor(ContextCompat.getColor(this, R.color.status_warn))
+                    b.btnOnboardStart.isEnabled = false
+                } else {
+                    b.tvPhonePreview.text = "✓ تمام! هيتسجل برقم: ${CryptoManager.formatPhonePretty(e164)}"
+                    b.tvPhonePreview.setTextColor(ContextCompat.getColor(this, R.color.status_online))
+                    b.btnOnboardStart.isEnabled = name.length >= 2
+                    if (name.length < 2) {
+                        b.tvPhonePreview.text = "✓ الرقم جاهز: ${CryptoManager.formatPhonePretty(e164)} — اكتب اسمك فوق 👇"
+                    }
+                }
+            }
+        }
+    }
+
+    private fun clipboardPhoneCandidate(dial: String): String? {
+        return try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = cm.primaryClip ?: return null
+            if (clip.itemCount == 0) return null
+            val text = clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+            CryptoManager.extractPhoneCandidate(text, dial)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun submitOnboardingPhone() {
@@ -198,6 +301,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        store.setLastPhoneInput(phoneRaw)
         b.pbOnboard.visibility = View.VISIBLE
         b.btnOnboardStart.isEnabled = false
         b.tvOnboardError.visibility = View.GONE
@@ -230,7 +334,7 @@ class MainActivity : AppCompatActivity() {
 
             withContext(Dispatchers.Main) {
                 b.pbOnboard.visibility = View.GONE
-                b.btnOnboardStart.isEnabled = true
+                updateOnboardingPreview()
             }
 
             when {
@@ -269,6 +373,7 @@ class MainActivity : AppCompatActivity() {
                         lifecycleScope.launch {
                             pollPhoneDmsOnce()
                         }
+                        offerContactsDiscovery()
                     }
                 }
                 res.second != null -> {
@@ -299,7 +404,9 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("موافق") { _, _ ->
                 val selected = countries[selectedIndex]
                 store.setDefaultCountryDial(selected.dial)
-                b.btnOnboardCountry.text = "${selected.flag} +${selected.dial}"
+                store.setCountryCustomized(true)
+                updateOnboardCountryButton()
+                updateOnboardingPreview()
             }
             .setNegativeButton("إلغاء", null)
             .show()
@@ -404,6 +511,22 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         }
+        b.btnEmptyContacts.setOnClickListener {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                maybeAutoSyncContacts(force = true, showToast = true)
+            } else {
+                pendingContactsAction = "discover"
+                requestContactsPermission.launch(Manifest.permission.READ_CONTACTS)
+            }
+        }
+        b.tvMyPhoneCard.setOnClickListener {
+            val phone = store.getMyPhoneE164()
+            if (phone.isNotBlank()) {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("My phone", phone))
+                Toast.makeText(this, "تم نسخ رقمك ✓ — ابعته لأي صديق", Toast.LENGTH_SHORT).show()
+            }
+        }
         b.btnOnboardSkipToPair.setOnClickListener {
             isInPairMode = true
             activeHostPin = null
@@ -456,6 +579,7 @@ class MainActivity : AppCompatActivity() {
         updateHeaderMeta()
         updateToolbarButtons()
         startHomePolling()
+        maybeAutoSyncContacts()
     }
 
     private fun refreshRoomsUi() {
@@ -466,6 +590,7 @@ class MainActivity : AppCompatActivity() {
         if (store.isPhoneRegistered()) {
             b.tvMyPhoneCard.text = CryptoManager.formatPhonePretty(store.getMyPhoneE164())
         }
+        renderFriendSuggestions(store.getFriendSuggestions())
     }
 
     private fun updateToolbarButtons() {
@@ -1045,6 +1170,95 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** After registration: offer one-tap friend discovery from the phonebook. */
+    private fun offerContactsDiscovery() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            maybeAutoSyncContacts(force = true, showToast = true)
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("لاقي أصدقاءك فوراً ✨")
+            .setMessage("هنطابق أرقام جهات اتصالك (بعد تشفيرها SHA-256 على جهازك) ونظهرلك مين من صحابك على وصال — من غير ما تبحث عن حد يدوياً.")
+            .setPositiveButton("إظهار أصدقائي") { _, _ ->
+                pendingContactsAction = "discover"
+                requestContactsPermission.launch(Manifest.permission.READ_CONTACTS)
+            }
+            .setNegativeButton("بعدين", null)
+            .show()
+    }
+
+    /**
+     * Silently matches the phonebook against Wesal (throttled to once per
+     * 5 minutes unless [force]) and shows registered friends on the home screen.
+     */
+    private fun maybeAutoSyncContacts(force: Boolean = false, showToast: Boolean = false) {
+        if (!store.isPhoneRegistered() || contactsSyncInProgress) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return
+        val now = System.currentTimeMillis()
+        if (!force && now - store.getLastContactsSyncMs() < 5 * 60_000L) return
+        contactsSyncInProgress = true
+        lifecycleScope.launch {
+            try {
+                val myPhoneHash = store.getMyPhoneHash()
+                val authTokenHash = store.getAuthTokenHash()
+                val contacts = ContactsHelper.loadHashedContacts(
+                    this@MainActivity, store.getDefaultCountryDial(), myPhoneHash
+                )
+                if (contacts.hashToName.isEmpty()) return@launch
+                val res = SupabaseApi.syncContacts(myPhoneHash, authTokenHash, contacts.hashToName.keys.toList())
+                if (res is ApiResult.Success) {
+                    val contactMatches = res.data.map { user ->
+                        ContactMatch(user = user, localContactName = contacts.hashToName[user.phoneHash].orEmpty())
+                    }
+                    store.saveContactNames(contactMatches.associate { it.user.phoneHash to it.localContactName })
+                    store.saveFriendSuggestions(contactMatches)
+                    store.setLastContactsSyncMs(System.currentTimeMillis())
+                    withContext(Dispatchers.Main) {
+                        renderFriendSuggestions(contactMatches)
+                        if (showToast) {
+                            val fresh = contactMatches.count { m ->
+                                store.getRooms().none { it.partnerPhoneHash == m.user.phoneHash }
+                            }
+                            Toast.makeText(
+                                this@MainActivity,
+                                if (fresh > 0) "لقينا $fresh من أصدقائك على وصال ✨" else "لسه مفيش أصدقاء جدد من جهات اتصالك",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                contactsSyncInProgress = false
+            }
+        }
+    }
+
+    private fun renderFriendSuggestions(matches: List<ContactMatch>) {
+        if (!::b.isInitialized) return
+        val existing = store.getRooms().map { it.partnerPhoneHash }.toSet()
+        val fresh = matches.filter {
+            it.user.phoneHash !in existing && !it.user.blockedMe && it.user.identityPubSpki.isNotBlank()
+        }
+        if (fresh.isEmpty()) {
+            b.friendsSuggestionsBox.visibility = View.GONE
+            return
+        }
+        b.friendsSuggestionsBox.visibility = View.VISIBLE
+        b.suggestionsList.removeAllViews()
+        for (match in fresh) {
+            val view = layoutInflater.inflate(R.layout.item_contact_match, b.suggestionsList, false)
+            view.findViewById<TextView>(R.id.tvContactName).text =
+                match.localContactName.ifBlank { match.user.displayName }
+            view.findViewById<TextView>(R.id.tvContactPhone).text =
+                CryptoManager.formatPhonePretty(match.user.phoneDisplay)
+            view.findViewById<TextView>(R.id.tvContactStatus).text =
+                if (match.user.isOnline) "متصل الآن" else "على وصال ✓"
+            view.setOnClickListener { openPhoneDmAndChat(match.user, match.localContactName) }
+            b.suggestionsList.addView(view)
+        }
+    }
+
     /** Creates (or reuses) the server-side DM room + friendship for [target], then opens the chat. */
     private fun openPhoneDmAndChat(target: PhoneUser, alias: String) {
         val existing = store.getRooms().firstOrNull { it.partnerPhoneHash == target.phoneHash }
@@ -1118,7 +1332,9 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("موافق") { _, _ ->
                     val selected = countries[selectedIndex]
                     store.setDefaultCountryDial(selected.dial)
+                    store.setCountryCustomized(true)
                     sb.btnFriendCountry.text = "${selected.flag} +${selected.dial}"
+                    updateFriendPreview(sb)
                 }
                 .setNegativeButton("إلغاء", null)
                 .show()
@@ -1130,10 +1346,115 @@ class MainActivity : AppCompatActivity() {
                 true
             } else false
         }
+        sb.etFriendPhone.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { updateFriendPreview(sb) }
+        })
+        sb.btnFriendPaste.setOnClickListener {
+            val e164 = clipboardPhoneCandidate(store.getDefaultCountryDial())
+            if (e164 == null) {
+                Toast.makeText(this, "مفيش رقم هاتف في الحافظة", Toast.LENGTH_SHORT).show()
+            } else {
+                sb.etFriendPhone.setText(CryptoManager.formatPhonePretty(e164))
+                sb.etFriendPhone.setSelection(sb.etFriendPhone.text?.length ?: 0)
+                updateFriendPreview(sb)
+            }
+        }
+        sb.btnFriendPickContact.setOnClickListener {
+            pendingFriendSheet = sb
+            pendingFriendDialog = dialog
+            pickContactLauncher.launch(null)
+        }
 
         sb.btnStartDm.setOnClickListener { lookupAndStartDm(sb, dialog) }
+        updateFriendPreview(sb)
 
         dialog.show()
+    }
+
+    private fun updateFriendPreview(sb: SheetAddFriendBinding) {
+        val raw = sb.etFriendPhone.text?.toString()?.trim().orEmpty()
+        val dial = store.getDefaultCountryDial()
+        when {
+            raw.isBlank() -> {
+                sb.tvFriendPreview.text = "اكتب الرقم أو اختاره من جهات الاتصال — من غير ما تكتب كود الدولة"
+                sb.tvFriendPreview.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                sb.btnStartDm.isEnabled = false
+            }
+            else -> {
+                val e164 = CryptoManager.normalizePhoneE164(raw, dial)
+                if (e164 == null) {
+                    sb.tvFriendPreview.text = "⚠️ لسه الرقم مش كامل — كمّل كتابته"
+                    sb.tvFriendPreview.setTextColor(ContextCompat.getColor(this, R.color.status_warn))
+                    sb.btnStartDm.isEnabled = false
+                } else {
+                    sb.tvFriendPreview.text = "✓ الرقم جاهز: ${CryptoManager.formatPhonePretty(e164)}"
+                    sb.tvFriendPreview.setTextColor(ContextCompat.getColor(this, R.color.status_online))
+                    sb.btnStartDm.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun handlePickedContact(uri: Uri) {
+        val sb = pendingFriendSheet ?: return
+        val dialog = pendingFriendDialog ?: return
+        try {
+            var contactId = ""
+            var displayName = ""
+            contentResolver.query(
+                uri,
+                arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME),
+                null, null, null
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    contactId = c.getString(0).orEmpty()
+                    displayName = c.getString(1).orEmpty()
+                }
+            }
+            if (contactId.isBlank()) {
+                Toast.makeText(this, "تعذر قراءة جهة الاتصال", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val numbers = ArrayList<String>()
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+                ContactsContract.CommonDataKinds.Phone.CONTACT_ID + " = ?",
+                arrayOf(contactId),
+                null
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val n = c.getString(0)?.trim().orEmpty()
+                    if (n.isNotBlank() && n !in numbers) numbers.add(n)
+                }
+            }
+            when {
+                numbers.isEmpty() ->
+                    Toast.makeText(this, "جهة الاتصال دي مفيهاش رقم هاتف", Toast.LENGTH_SHORT).show()
+                numbers.size == 1 -> applyPickedContact(sb, dialog, displayName, numbers[0])
+                else -> MaterialAlertDialogBuilder(this)
+                    .setTitle("اختار رقم ${displayName.ifBlank { "جهة الاتصال" }}")
+                    .setItems(numbers.toTypedArray()) { _, which ->
+                        applyPickedContact(sb, dialog, displayName, numbers[which])
+                    }
+                    .show()
+            }
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "محتاج صلاحية جهات الاتصال أو اكتب الرقم يدوياً", Toast.LENGTH_LONG).show()
+        } catch (_: Throwable) {
+            Toast.makeText(this, "تعذر قراءة جهة الاتصال", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun applyPickedContact(sb: SheetAddFriendBinding, dialog: BottomSheetDialog, name: String, number: String) {
+        sb.etFriendPhone.setText(number)
+        if (name.isNotBlank()) sb.etFriendAlias.setText(name)
+        updateFriendPreview(sb)
+        if (CryptoManager.normalizePhoneE164(number, store.getDefaultCountryDial()) != null) {
+            lookupAndStartDm(sb, dialog)
+        }
     }
 
     private fun lookupAndStartDm(sb: SheetAddFriendBinding, dialog: BottomSheetDialog) {
@@ -1199,6 +1520,17 @@ class MainActivity : AppCompatActivity() {
                                     )
                                 )
                             }
+                            sb.btnInviteSms.setOnClickListener {
+                                val invite = CryptoManager.buildAppInviteMessage(store.getDisplayName(), myPhoneE164)
+                                try {
+                                    startActivity(
+                                        Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$e164"))
+                                            .putExtra("sms_body", invite)
+                                    )
+                                } catch (_: Throwable) {
+                                    Toast.makeText(this@MainActivity, "مفيش تطبيق رسائل SMS على الجهاز", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         } else {
                             sb.tvFriendError.text = res.message
                             sb.tvFriendError.visibility = View.VISIBLE
@@ -1248,6 +1580,7 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
         ) {
+            pendingContactsAction = "sheet"
             requestContactsPermission.launch(Manifest.permission.READ_CONTACTS)
             sb.pbContacts.visibility = View.GONE
             return
@@ -1294,6 +1627,8 @@ class MainActivity : AppCompatActivity() {
                     store.saveContactNames(
                         contactMatches.associate { it.user.phoneHash to it.localContactName }
                     )
+                    store.saveFriendSuggestions(contactMatches)
+                    store.setLastContactsSyncMs(System.currentTimeMillis())
 
                     withContext(Dispatchers.Main) {
                         sb.contactsList.removeAllViews()
@@ -1323,7 +1658,11 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            showContactsSheet()
+            if (pendingContactsAction == "discover") {
+                maybeAutoSyncContacts(force = true, showToast = true)
+            } else {
+                showContactsSheet()
+            }
         } else {
             Toast.makeText(this, "لم يتم منح صلاحية قراءة جهات الاتصال", Toast.LENGTH_SHORT).show()
         }

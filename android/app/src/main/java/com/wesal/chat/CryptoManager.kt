@@ -419,6 +419,31 @@ object CryptoManager {
         return COUNTRIES.firstOrNull { it.dial == normalizeDigits(dial) }?.flag ?: "🌐"
     }
 
+    private val countryIsoToDial = mapOf(
+        "EG" to "20", "SA" to "966", "AE" to "971", "KW" to "965", "QA" to "974",
+        "JO" to "962", "PS" to "970", "IQ" to "964", "LB" to "961", "SY" to "963",
+        "SD" to "249", "LY" to "218", "MA" to "212", "DZ" to "213", "TN" to "216",
+        "YE" to "967", "OM" to "968", "BH" to "973", "TR" to "90", "US" to "1",
+        "CA" to "1", "GB" to "44", "DE" to "49", "FR" to "33"
+    )
+
+    /** Best-effort dial code from a SIM/locale ISO country (e.g. "EG" -> "20"), or null if unsupported. */
+    fun dialForCountryIso(iso: String?): String? =
+        countryIsoToDial[iso?.trim()?.uppercase()]
+
+    /**
+     * Pulls the first dialable phone number out of arbitrary text (clipboard,
+     * shared messages, invites) and returns it as canonical E.164, or null.
+     */
+    fun extractPhoneCandidate(text: String, defaultCountryDial: String = "20"): String? {
+        normalizePhoneE164(text, defaultCountryDial)?.let { return it }
+        val candidates = Regex("""\+?[0-9][0-9\s\-()]{6,}[0-9]""").findAll(normalizeDigits(text))
+        for (m in candidates) {
+            normalizePhoneE164(m.value, defaultCountryDial)?.let { return it }
+        }
+        return null
+    }
+
     fun sha256Hex(input: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(input.toByteArray(StandardCharsets.UTF_8))

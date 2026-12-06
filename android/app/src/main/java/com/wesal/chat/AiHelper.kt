@@ -11,12 +11,13 @@ import java.net.URLEncoder
 /**
  * Wesal AI — smart, free, and always on.
  *
- * Keyless by default: the user never enters any API key. The free chain is
- * LLM7's anonymous lane (gpt-oss / turbo models, "unused" key), then the
- * keyless Pollinations endpoint, then Meta Llama 3.3 via DuckDuckGo AI, and
- * finally the on-device [LocalAi] — so the assistant answers every time and
- * never hangs. Google Gemini / Groq stay available as an optional upgrade
- * with the user's own free key. No OpenAI is used anywhere.
+ * Keyless for the user: nobody enters any API key. First choice is the Wesal
+ * server proxy (Supabase Edge Function holding the developer's own free
+ * Groq/Gemini keys server-side — never in the APK), then the keyless chain
+ * (LLM7 anonymous, Pollinations, DuckDuckGo Llama 3.3), and finally the
+ * on-device [LocalAi] — so the assistant answers every time and never hangs.
+ * Google Gemini / Groq also stay available with the user's own free key.
+ * No OpenAI is used anywhere.
  *
  * Privacy rule (unchanged): the AI NEVER reads chats on its own; it only
  * processes text the user explicitly types, pastes, or confirms to summarize.
@@ -84,11 +85,12 @@ object AiHelper {
         }
         if (!keyAnswer.isNullOrBlank()) return@withContext ApiResult.Success(keyAnswer.trim())
 
-        // 2) free online chain — NO key at all: LLM7 anonymous -> Pollinations
-        // keyless -> DuckDuckGo Llama 3.3 -> local. Hard ceiling ~25s so the
-        // user never stares at "typing" forever.
-        val freeAnswer: String? = kotlinx.coroutines.withTimeoutOrNull(25_000L) {
-            runCatching { askLlm7(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
+        // 2) Wesal server proxy (developer's keys, server-side) then the free
+        // keyless chain: LLM7 anonymous -> Pollinations -> DuckDuckGo -> local.
+        // Hard ceiling so the user never stares at "typing" forever.
+        val freeAnswer: String? = kotlinx.coroutines.withTimeoutOrNull(28_000L) {
+            runCatching { askServerAi(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: runCatching { askLlm7(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
                 ?: runCatching { askPollinations(messages, "gpt-oss-20b") }.getOrNull()?.takeIf { it.isNotBlank() }
                 ?: runCatching { askDuckDuckGo(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
         }
@@ -171,6 +173,27 @@ object AiHelper {
     }
 
     // ---------------- free online providers (no key) ----------------
+
+    /**
+     * Wesal AI server proxy: the developer's free Groq/Gemini keys live only as
+     * Supabase secrets; the app just talks to our Edge Function with the public
+     * anon key. Any failure throws so the keyless chain takes over.
+     */
+    private fun askServerAi(messages: List<Pair<String, String>>): String {
+        val body = JSONObject().apply { put("messages", messagesJson(messages)) }
+        val raw = httpPostJson(
+            "${AppConfig.SUPABASE_URL}/functions/v1/ai-chat",
+            body,
+            mapOf(
+                "apikey" to AppConfig.SUPABASE_ANON_KEY,
+                "Authorization" to "Bearer ${AppConfig.SUPABASE_ANON_KEY}"
+            ),
+            readTimeoutMs = 18_000
+        )
+        val answer = JSONObject(raw).optString("answer", "").trim()
+        if (answer.isBlank()) throw RuntimeException("server ai empty")
+        return answer
+    }
 
     /**
      * LLM7 anonymous lane — genuinely keyless (the documented anonymous key is

@@ -192,7 +192,7 @@ class AiChatActivity : AppCompatActivity() {
         b.tvAiProvider.text = when (store.getAiProvider()) {
             AiHelper.PROVIDER_GEMINI -> "🌟 مربوط بجوجل Gemini"
             AiHelper.PROVIDER_GROQ -> "Groq بمفتاحك الخاص 🔑"
-            else -> "✨ مجاني — من غير مفاتيح خالص"
+            else -> "⚡ شغال بسيرفر وصال — من غير مفاتيح"
         }
     }
 
@@ -272,7 +272,7 @@ class AiChatActivity : AppCompatActivity() {
 
     private fun showAiSettings() {
         val providers = arrayOf(
-            "✨ مجاني بالكامل — من غير أي مفاتيح (الأساسي)",
+            "⚡ الأساسي — سيرفر وصال + مجاني، من غير أي مفاتيح",
             "🌟 جوجل Gemini (بمفتاحك المجاني من AI Studio)",
             "🔑 Groq (مفتاح مجاني)"
         )

@@ -228,6 +228,15 @@ class CryptoManagerTest {
     }
 
     @Test
+    fun localAiKnowsItsMakerAndCalculates() {
+        assertTrue(LocalAi.respond("مين عملك؟").contains("احمد محمد المطور"))
+        assertTrue(LocalAi.respond("مين صانعك").contains("احمد محمد المطور"))
+        assertTrue(LocalAi.respond("مين انت؟").contains("احمد محمد المطور"))
+        assertEquals("🧮 الناتج: 7", LocalAi.respond("احسب 3 + 4"))
+        assertTrue(AiHelper.SYSTEM_PROMPT.contains("احمد محمد المطور"))
+    }
+
+    @Test
     fun internetSoundUrlValidationAndMimeDetection() {
         assertTrue(MediaHelper.isHttpsSoundUrl("https://example.com/sound.mp3"))
         assertTrue(MediaHelper.isHttpsSoundUrl("  https://cdn.site.net/a/b.ogg?x=1  "))

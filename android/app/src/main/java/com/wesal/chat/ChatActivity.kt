@@ -56,6 +56,8 @@ class ChatActivity : AppCompatActivity() {
     private var aesKey: SecretKeySpec? = null
 
     private val messages = mutableListOf<ChatMessage>()
+    private val aiNotes = ArrayList<ChatRow.AiNote>()
+    private var nextAiNoteId = 1L
     private var lastRev: Long = 0L
     private var partnerStatus: PartnerStatus? = null
     private var memberCount: Int = 1
@@ -410,7 +412,8 @@ class ChatActivity : AppCompatActivity() {
             onRetryClick = { msg -> retryFailedMessage(msg) },
             onSwipeReply = { msg -> startReply(msg) },
             onPollVote = { msg, emoji -> sendReaction(msg, emoji) },
-            onDoubleTapReact = { msg -> if (!msg.isDeleted && msg.id > 0L) sendReaction(msg, "❤️") }
+            onDoubleTapReact = { msg -> if (!msg.isDeleted && msg.id > 0L) sendReaction(msg, "❤️") },
+            onAiNoteClick = { note -> if (!note.isTyping) copyText(note.text, "تم نسخ رد الذكاء ✓") }
         )
         adapter.myDeviceId = deviceId
         attachSwipeToReply()
@@ -489,6 +492,7 @@ class ChatActivity : AppCompatActivity() {
 
         b.btnAttachImage.setOnClickListener { launchPhotoPicker("image") }
         b.btnSticker.setOnClickListener { showStickersSheet() }
+        b.btnComposerAi.setOnClickListener { onComposerAiTapped() }
 
         b.btnCancelRec.setOnClickListener { cancelVoiceRecording() }
         b.btnSendRec.setOnClickListener { finishAndSendVoiceRecording() }
@@ -1292,11 +1296,15 @@ class ChatActivity : AppCompatActivity() {
 
         val partnerReadId = partnerStatus?.lastReadMsgId ?: 0L
         var lastDay = ""
+        var aiNoteIdx = 0
         for (m in visible) {
             val dayKey = TimeFormatter.formatDayKey(m.createdAtMs)
             if (dayKey != lastDay) {
                 lastDay = dayKey
                 rows.add(ChatRow.DateHeader(dayKey, TimeFormatter.formatDateHeader(m.createdAtMs)))
+            }
+            while (aiNotes.isNotEmpty() && aiNoteIdx < aiNotes.size && aiNotes[aiNoteIdx].createdAtMs <= m.createdAtMs) {
+                rows.add(aiNotes[aiNoteIdx]); aiNoteIdx++
             }
             val isMine = m.senderDeviceId == deviceId
             val isRead = isMine && m.id > 0L && m.id <= partnerReadId
@@ -1313,6 +1321,10 @@ class ChatActivity : AppCompatActivity() {
                     voicePositionSec = if (isPlaying) playingSec else 0
                 )
             )
+        }
+
+        while (aiNoteIdx < aiNotes.size) {
+            rows.add(aiNotes[aiNoteIdx]); aiNoteIdx++
         }
 
         adapter.submitList(rows) {
@@ -1773,6 +1785,64 @@ class ChatActivity : AppCompatActivity() {
             )
         }
         if (due.isNotEmpty()) updateScheduledBar()
+    }
+
+    // ---------- Wesal AI inside the chat (local-only animated notes) ----------
+
+    /** AI button by the composer: asks with the typed text, or prompts for a question. */
+    private fun onComposerAiTapped() {
+        val typed = b.etMessage.text?.toString()?.trim().orEmpty()
+        if (typed.isNotEmpty()) {
+            b.etMessage.setText("")
+            store.setDraft(room.roomHash, "")
+            askAiInChat(typed)
+            return
+        }
+        val input = EditText(this).apply {
+            hint = "اسأل صاحبك الـ AI أي حاجة..."
+            setSingleLine(false)
+            maxLines = 3
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+            addView(TextView(this@ChatActivity).apply {
+                text = "الرد هيظهر جوه المحادثة ليك انت بس — مش بيتبعت للي بتكلمه."
+                textSize = 11.5f
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🤖 اسأل وصال AI")
+            .setView(container)
+            .setPositiveButton("اسأل ✨") { _, _ ->
+                val q = input.text?.toString()?.trim().orEmpty()
+                if (q.isNotEmpty()) askAiInChat(q)
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Inserts an animated local AI note into this chat (never sent / never saved). */
+    private fun askAiInChat(question: String) {
+        val noteId = nextAiNoteId++
+        val nowMs = System.currentTimeMillis()
+        aiNotes.add(ChatRow.AiNote(noteId, "", isTyping = true, createdAtMs = nowMs))
+        renderMessages(scrollToEnd = true)
+        lifecycleScope.launch {
+            val res = AiHelper.ask(store, question)
+            val answer = when (res) {
+                is ApiResult.Success -> res.data
+                is ApiResult.Error -> LocalAi.respond(question)
+            }
+            val idx = aiNotes.indexOfFirst { it.noteId == noteId }
+            if (idx >= 0) {
+                aiNotes[idx] = ChatRow.AiNote(noteId, answer, isTyping = false, createdAtMs = nowMs)
+                renderMessages(scrollToEnd = true)
+            }
+        }
     }
 
     // ---------- Wesal AI (explicit, consent-based) ----------

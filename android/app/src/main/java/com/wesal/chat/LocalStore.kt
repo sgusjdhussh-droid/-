@@ -32,6 +32,22 @@ class LocalStore(context: Context) {
         prefs.edit().putString(KEY_DISPLAY_NAME, name.trim()).apply()
     }
 
+    /** Local profile photo (my avatar). JPEG lives in filesDir/profile_photo.jpg; version busts caches. */
+    fun profilePhotoFile(): File = File(appContext.filesDir, "profile_photo.jpg")
+
+    fun hasProfilePhoto(): Boolean = profilePhotoFile().exists() && profilePhotoFile().length() > 0
+
+    fun getProfilePhotoVersion(): Long = prefs.getLong(KEY_PROFILE_PHOTO_VER, 0L)
+
+    fun bumpProfilePhotoVersion() {
+        prefs.edit().putLong(KEY_PROFILE_PHOTO_VER, System.currentTimeMillis()).apply()
+    }
+
+    fun clearProfilePhoto() {
+        runCatching { profilePhotoFile().delete() }
+        bumpProfilePhotoVersion()
+    }
+
     fun getAbout(): String = prefs.getString(KEY_ABOUT, "متاح على وصال 💬")?.trim().orEmpty().ifBlank { "متاح على وصال 💬" }
 
     fun setAbout(about: String) {
@@ -516,6 +532,7 @@ class LocalStore(context: Context) {
         private const val KEY_AI_PROVIDER = "ai_provider"
         private const val KEY_AI_API_KEY = "ai_api_key"
         private const val KEY_AI_HISTORY = "ai_chat_history"
+        private const val KEY_PROFILE_PHOTO_VER = "profile_photo_ver"
         private const val KEY_AUTO_OPEN = "auto_open_chat"
         private const val KEY_PENDING_PRIV = "pending_ecdh_priv"
         private const val KEY_PENDING_PUB = "pending_ecdh_pub"

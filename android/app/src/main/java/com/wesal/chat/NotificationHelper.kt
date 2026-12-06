@@ -151,7 +151,25 @@ object NotificationHelper {
     }
 
     /** Shared DM discovery + unread poll + notification dispatcher used by Home, LiveSyncService, and SyncWorker. */
+    private val pollGate = java.util.concurrent.atomic.AtomicLong(0L)
+    private val pollInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
     suspend fun pollUnreadAndNotify(context: Context, store: LocalStore) = withContext(Dispatchers.IO) {
+        // Global throttle: home screen, foreground service and WorkManager can
+        // all ask at once — only one real poll per 6s, no duplicate traffic.
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - pollGate.get() < 6_000L || !pollInFlight.compareAndSet(false, true)) {
+            return@withContext
+        }
+        pollGate.set(nowMs)
+        try {
+            pollUnreadInternal(context, store)
+        } finally {
+            pollInFlight.set(false)
+        }
+    }
+
+    private suspend fun pollUnreadInternal(context: Context, store: LocalStore) = withContext(Dispatchers.IO) {
         val deviceId = store.getOrCreateDeviceId()
 
         // 1. Discover & sync all phone-number DMs (including brand-new incoming friends!)

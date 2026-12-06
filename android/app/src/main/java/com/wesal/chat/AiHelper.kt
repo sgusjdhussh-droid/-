@@ -28,7 +28,9 @@ object AiHelper {
     const val PROVIDER_OPENAI = "openai"
 
     const val SYSTEM_PROMPT =
-        "أنت «مساعد وصال» الذكي داخل تطبيق محادثات اسمه وصال. رد بنفس لغة المستخدم (وبلهجة مصرية ودودة لو بيكتب مصري)، باختصار مفيد وبدون مقدمات طويلة. لو مش متأكد من معلومة قول إنك مش متأكد بدل ما تخترع."
+        "أنت «وصال AI»، صاحب المستخدم المقرّب ومساعده الذكي جوه تطبيق محادثات اسمه وصال. اتكلم زي صاحب جدع: لهجة مصرية ودودة وطبيعية (إلا لو المستخدم كتب لغة تانية، رد بلغته)، خفيف الدم باعتدال، مفيد ومباشر من غير مقدمات ولا رسمية زيادة. شجّعه وساعده كأنك صاحبه اللي فاهمه. " +
+            "معلومة ثابتة ومهمة: لو حد سألك مين عملك أو صمّمك أو طوّرك أو مين صانعك، قول دايماً: «اللي صمّمني وطوّرني هو احمد محمد المطور» وافتخر بيه. " +
+            "لو مش متأكد من معلومة قول إنك مش متأكد بدل ما تخترع. متقولش إنك نموذج لغوي أو شركة خارجية؛ انت صاحب المستخدم هنا."
 
     fun buildTranslatePrompt(text: String, toEnglish: Boolean): String =
         if (toEnglish) "ترجم النص التالي إلى الإنجليزية ترجمة طبيعية، وأعد الترجمة فقط بدون شرح:\n\n$text"
@@ -85,10 +87,10 @@ object AiHelper {
         }
         if (!keyAnswer.isNullOrBlank()) return@withContext ApiResult.Success(keyAnswer.trim())
 
-        // 2) free online chain (no key): Pollinations x2 models -> DuckDuckGo AI
+        // 2) free online chain (no key): LLM7 -> Pollinations -> DuckDuckGo AI
         val freeAnswer: String? =
-            runCatching { askPollinations(messages, "openai") }.getOrNull()?.takeIf { it.isNotBlank() }
-                ?: runCatching { askPollinations(messages, "mistral") }.getOrNull()?.takeIf { it.isNotBlank() }
+            runCatching { askLlm7(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: runCatching { askPollinations(messages, "openai") }.getOrNull()?.takeIf { it.isNotBlank() }
                 ?: runCatching { askDuckDuckGo(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
         if (!freeAnswer.isNullOrBlank()) return@withContext ApiResult.Success(freeAnswer.trim())
 
@@ -169,6 +171,16 @@ object AiHelper {
     }
 
     // ---------------- free online providers (no key) ----------------
+
+    /** LLM7 (free tier, no key required) — OpenAI-compatible chat completions. */
+    private fun askLlm7(messages: List<Pair<String, String>>): String {
+        val body = JSONObject().apply {
+            put("model", "gpt-4.1-nano")
+            put("messages", messagesJson(messages))
+        }
+        val raw = httpPostJson("https://api.llm7.io/v1/chat/completions", body, readTimeoutMs = 22_000)
+        return extractOpenAiText(raw)
+    }
 
     private fun askPollinations(messages: List<Pair<String, String>>, model: String): String {
         val body = JSONObject().apply {

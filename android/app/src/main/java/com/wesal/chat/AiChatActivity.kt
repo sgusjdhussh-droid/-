@@ -4,8 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
-import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -13,21 +14,92 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wesal.chat.databinding.ActivityAiChatBinding
+import com.wesal.chat.databinding.ItemAiAiBinding
+import com.wesal.chat.databinding.ItemAiTypingBinding
+import com.wesal.chat.databinding.ItemAiUserBinding
 import kotlinx.coroutines.launch
 
 /**
- * Wesal AI assistant: free with no key (online free services with automatic
- * failover to the on-device LocalAi), optional own API key.
+ * Wesal AI assistant — a normal chat screen (RecyclerView like every chat).
+ * Free with no key: online free services fail over automatically to the
+ * on-device LocalAi, so it never stops answering. Optional own API key.
  * It only processes text the user types/pastes here — it never reads chats.
  */
 class AiChatActivity : AppCompatActivity() {
 
+    private sealed interface AiRow {
+        data class User(val text: String) : AiRow
+        data class Ai(val text: String) : AiRow
+        data object Typing : AiRow
+    }
+
     private lateinit var b: ActivityAiChatBinding
     private lateinit var store: LocalStore
     private val history = ArrayList<Pair<String, String>>()
+    private val rows = ArrayList<AiRow>()
     private var sending = false
+
+    private val animatedRows = HashSet<Int>()
+
+    private val adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemViewType(position: Int): Int = when (rows[position]) {
+            is AiRow.User -> 0
+            is AiRow.Ai -> 1
+            AiRow.Typing -> 2
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val inflater = LayoutInflater.from(parent.context)
+            return when (viewType) {
+                0 -> object : RecyclerView.ViewHolder(ItemAiUserBinding.inflate(inflater, parent, false).root) {}
+                1 -> object : RecyclerView.ViewHolder(ItemAiAiBinding.inflate(inflater, parent, false).root) {}
+                else -> object : RecyclerView.ViewHolder(ItemAiTypingBinding.inflate(inflater, parent, false).root) {}
+            }
+        }
+
+        override fun getItemCount(): Int = rows.size
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (val row = rows[position]) {
+                is AiRow.User -> {
+                    val vb = ItemAiUserBinding.bind(holder.itemView)
+                    vb.tvAiUserText.text = row.text
+                    copyOnLongPress(vb.tvAiUserText, row.text)
+                    if (animatedRows.add(position)) UiKit.animateEntrance(holder.itemView, fromEnd = true)
+                }
+                is AiRow.Ai -> {
+                    val vb = ItemAiAiBinding.bind(holder.itemView)
+                    vb.tvAiAiText.text = row.text
+                    copyOnLongPress(vb.tvAiAiText, row.text)
+                    if (animatedRows.add(position)) UiKit.animateEntrance(holder.itemView, fromEnd = true)
+                }
+                AiRow.Typing -> {
+                    val vb = ItemAiTypingBinding.bind(holder.itemView)
+                    vb.aiTypingDots.start()
+                }
+            }
+        }
+
+        override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+            if (holder.itemViewType == 2) {
+                ItemAiTypingBinding.bind(holder.itemView).aiTypingDots.stop()
+            }
+            super.onViewRecycled(holder)
+        }
+    }
+
+    private fun copyOnLongPress(view: View, text: String) {
+        view.setOnLongClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("Wesal AI", text))
+            Toast.makeText(this, "تم النسخ ✓", Toast.LENGTH_SHORT).show()
+            true
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,21 +108,26 @@ class AiChatActivity : AppCompatActivity() {
         store = LocalStore(this)
         WesalApp.guardWithLock(this)
 
+        val lm = LinearLayoutManager(this)
+        b.rvAiMessages.layoutManager = lm
+        b.rvAiMessages.adapter = adapter
+
         history.addAll(store.getAiHistory())
         if (history.isEmpty()) {
-            addBubble(
-                "ai",
-                "أهلاً! أنا مساعد وصال 🤖\n" +
-                    "أقدر أترجم، ألخّص، أعيد صياغة كلامك، أقترح ردود، وأحسب — اكتب أو الصق أي نص تحت.\n" +
-                    "✨ مجاني بالكامل ومن غير مفتاح، ولو النت قطع بكمل على جهازك من غير إنترنت.\n" +
-                    "🔒 ملحوظة خصوصية: أنا مش بقرأ محادثاتك لوحدي أبداً؛ بشتغل بس على النص اللي تبعته هنا بنفسك.",
-                animate = false
+            rows.add(
+                AiRow.Ai(
+                    "أهلاً يا صاحبي! 👋 أنا وصال AI.\n" +
+                        "أقدر أترجم، ألخّص، أعيد صياغة كلامك، أقترح ردود، وأحسب — اكتب أو الصق أي نص تحت.\n" +
+                        "✨ مجاني بالكامل ومن غير مفتاح، ولو النت قطع بكمل على جهازك من غير إنترنت.\n" +
+                        "🔒 ملحوظة خصوصية: أنا مش بقرأ محادثاتك لوحدي أبداً؛ بشتغل بس على النص اللي تبعته هنا بنفسك."
+                )
             )
         } else {
-            for ((role, text) in history) addBubble(role, text, animate = false)
+            for ((role, text) in history) rows.add(if (role == "user") AiRow.User(text) else AiRow.Ai(text))
         }
+        adapter.notifyDataSetChanged()
+        scrollToEnd(instant = true)
         updateProviderLabel()
-        scrollDown()
 
         b.btnAiBack.setOnClickListener {
             finish()
@@ -106,6 +183,28 @@ class AiChatActivity : AppCompatActivity() {
         }
     }
 
+    private fun addRow(row: AiRow) {
+        rows.add(row)
+        adapter.notifyItemInserted(rows.size - 1)
+        scrollToEnd(instant = false)
+    }
+
+    private fun removeTypingRow() {
+        val idx = rows.indexOfLast { it is AiRow.Typing }
+        if (idx >= 0) {
+            rows.removeAt(idx)
+            adapter.notifyItemRemoved(idx)
+        }
+    }
+
+    private fun scrollToEnd(instant: Boolean) {
+        if (rows.isEmpty()) return
+        b.rvAiMessages.post {
+            if (instant) b.rvAiMessages.scrollToPosition(rows.size - 1)
+            else b.rvAiMessages.smoothScrollToPosition(rows.size - 1)
+        }
+    }
+
     private fun sendCurrent() {
         val input = b.etAiInput.text?.toString()?.trim().orEmpty()
         if (input.isBlank()) return
@@ -118,109 +217,44 @@ class AiChatActivity : AppCompatActivity() {
         if (sending) return
         sending = true
         val pastHistory = ArrayList(history)
-        addBubble("user", userText, animate = true)
+        addRow(AiRow.User(userText))
         history.add("user" to userText)
-        val typingBubble = addTypingBubble()
+        addRow(AiRow.Typing)
         lifecycleScope.launch {
             val res = AiHelper.chat(store, pastHistory, userText)
-            typingBubble?.let { b.aiMessages.removeView(it) }
+            removeTypingRow()
             sending = false
             when (res) {
                 is ApiResult.Success -> {
-                    addBubble("ai", res.data, animate = true)
+                    addRow(AiRow.Ai(res.data))
                     history.add("ai" to res.data)
                 }
-                is ApiResult.Error -> addBubble("ai", "⚠️ ${res.message}", animate = true)
+                // AiHelper never errors by design (local fallback), but stay safe:
+                is ApiResult.Error -> addRow(AiRow.Ai(LocalAi.respond(userText)))
             }
             store.saveAiHistory(history)
-            scrollDown()
         }
     }
 
     private fun sendPrompt(prompt: String, displayText: String) {
         if (sending) return
         sending = true
-        addBubble("user", displayText, animate = true)
+        addRow(AiRow.User(displayText))
         history.add("user" to displayText)
-        val typingBubble = addTypingBubble()
+        addRow(AiRow.Typing)
         lifecycleScope.launch {
             val res = AiHelper.ask(store, prompt)
-            typingBubble?.let { b.aiMessages.removeView(it) }
+            removeTypingRow()
             sending = false
             when (res) {
                 is ApiResult.Success -> {
-                    addBubble("ai", res.data, animate = true)
+                    addRow(AiRow.Ai(res.data))
                     history.add("ai" to res.data)
                 }
-                is ApiResult.Error -> addBubble("ai", "⚠️ ${res.message}", animate = true)
+                is ApiResult.Error -> addRow(AiRow.Ai(LocalAi.respond(displayText)))
             }
             store.saveAiHistory(history)
-            scrollDown()
         }
-    }
-
-    private fun addBubble(role: String, text: String, animate: Boolean): TextView {
-        val isUser = role == "user"
-        val tv = TextView(this).apply {
-            this.text = text
-            textSize = 15f
-            setTextIsSelectable(true)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = if (isUser) Gravity.END else Gravity.START
-                topMargin = dp(8)
-            }
-            if (isUser) {
-                setBackgroundResource(R.drawable.bg_bubble_out)
-                setTextColor(ContextCompat.getColor(this@AiChatActivity, R.color.text_on_bubble_out))
-            } else {
-                setBackgroundResource(R.drawable.bg_bubble_in)
-                setTextColor(ContextCompat.getColor(this@AiChatActivity, R.color.text_on_bubble_in))
-            }
-            setOnLongClickListener {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("Wesal AI", text))
-                Toast.makeText(this@AiChatActivity, "تم النسخ ✓", Toast.LENGTH_SHORT).show()
-                true
-            }
-        }
-        b.aiMessages.addView(tv)
-        if (animate) UiKit.animateEntrance(tv, fromEnd = true)
-        scrollDown()
-        return tv
-    }
-
-    private fun addTypingBubble(): View {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundResource(R.drawable.bg_bubble_in)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = Gravity.START
-                topMargin = dp(8)
-            }
-        }
-        val label = TextView(this).apply {
-            text = "بيفكّر"
-            textSize = 13f
-            setTextColor(ContextCompat.getColor(this@AiChatActivity, R.color.text_secondary))
-        }
-        val dots = TypingDotsView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(14)).apply { marginStart = dp(6) }
-        }
-        row.addView(label)
-        row.addView(dots)
-        dots.start()
-        b.aiMessages.addView(row)
-        scrollDown()
-        return row
     }
 
     private fun showAiSettings() {
@@ -247,8 +281,10 @@ class AiChatActivity : AppCompatActivity() {
             .setNeutralButton("🗑️ مسح المحادثة") { _, _ ->
                 history.clear()
                 store.saveAiHistory(history)
-                b.aiMessages.removeAllViews()
-                addBubble("ai", "بدأنا من جديد ✨ اسألني أي حاجة.", animate = true)
+                rows.clear()
+                animatedRows.clear()
+                adapter.notifyDataSetChanged()
+                addRow(AiRow.Ai("بدأنا من جديد ✨ اسأل صاحبك أي حاجة."))
             }
             .setNegativeButton("إغلاق", null)
             .show()
@@ -281,10 +317,6 @@ class AiChatActivity : AppCompatActivity() {
             }
             .setNegativeButton("إلغاء", null)
             .show()
-    }
-
-    private fun scrollDown() {
-        b.aiScroll.post { b.aiScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()

@@ -28,6 +28,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 sealed class ChatRow {
+    /** Local-only AI answer shown inside the chat. Never sent, never persisted. */
+    data class AiNote(val noteId: Long, val text: String, val isTyping: Boolean, val createdAtMs: Long) : ChatRow()
+
     data object E2eHeader : ChatRow()
     data class DateHeader(val dayKey: String, val label: String) : ChatRow()
     data class Msg(
@@ -51,8 +54,12 @@ class MessagesAdapter(
     private val onRetryClick: (ChatMessage) -> Unit,
     private val onSwipeReply: (ChatMessage) -> Unit = {},
     private val onPollVote: (ChatMessage, String) -> Unit = { _, _ -> },
-    private val onDoubleTapReact: (ChatMessage) -> Unit = {}
+    private val onDoubleTapReact: (ChatMessage) -> Unit = {},
+    private val onAiNoteClick: (ChatRow.AiNote) -> Unit = {}
 ) : ListAdapter<ChatRow, RecyclerView.ViewHolder>(RowDiff) {
+
+    /** AiNote ids whose entrance/typewriter animation already played. */
+    private val animatedAiNotes = HashSet<Long>()
 
     /** Message at an adapter position (for swipe gestures), or null for headers. */
     fun messageAt(position: Int): ChatMessage? =
@@ -77,6 +84,7 @@ class MessagesAdapter(
     }
 
     override fun getItemViewType(position: Int): Int = when (val item = getItem(position)) {
+        is ChatRow.AiNote -> TYPE_AI_NOTE
         is ChatRow.E2eHeader -> TYPE_E2E
         is ChatRow.DateHeader -> TYPE_DATE
         is ChatRow.Msg -> if (item.isMine) TYPE_OUT else TYPE_IN
@@ -85,6 +93,7 @@ class MessagesAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val inflater = LayoutInflater.from(parent.context)
         return when (viewType) {
+            TYPE_AI_NOTE -> AiNoteVH(inflater.inflate(R.layout.item_ai_note, parent, false))
             TYPE_E2E -> SimpleVH(inflater.inflate(R.layout.item_e2e_header, parent, false))
             TYPE_DATE -> DateVH(ItemDateHeaderBinding.inflate(inflater, parent, false))
             TYPE_OUT -> OutVH(ItemMessageOutBinding.inflate(inflater, parent, false))
@@ -94,6 +103,7 @@ class MessagesAdapter(
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val row = getItem(position)) {
+            is ChatRow.AiNote -> (holder as AiNoteVH).bind(row)
             is ChatRow.E2eHeader -> Unit
             is ChatRow.DateHeader -> (holder as DateVH).b.tvDate.text = row.label
             is ChatRow.Msg -> {
@@ -552,6 +562,7 @@ class MessagesAdapter(
         override fun areItemsTheSame(oldItem: ChatRow, newItem: ChatRow): Boolean = when {
             oldItem is ChatRow.E2eHeader && newItem is ChatRow.E2eHeader -> true
             oldItem is ChatRow.DateHeader && newItem is ChatRow.DateHeader -> oldItem.dayKey == newItem.dayKey
+            oldItem is ChatRow.AiNote && newItem is ChatRow.AiNote -> oldItem.noteId == newItem.noteId
             oldItem is ChatRow.Msg && newItem is ChatRow.Msg -> {
                 if (oldItem.message.id > 0L && newItem.message.id > 0L) {
                     oldItem.message.id == newItem.message.id
@@ -566,6 +577,40 @@ class MessagesAdapter(
             oldItem == newItem
     }
 
+    inner class AiNoteVH(view: View) : RecyclerView.ViewHolder(view) {
+        private val card: LinearLayout = view.findViewById(R.id.aiNoteCard)
+        private val tv: TextView = view.findViewById(R.id.tvAiNoteText)
+
+        fun bind(row: ChatRow.AiNote) {
+            itemView.setOnClickListener { onAiNoteClick(row) }
+            if (row.isTyping) {
+                tv.text = "بيفكّر في رد... ✨"
+                UiKit.pop(card)
+                return
+            }
+            if (animatedAiNotes.add(row.noteId)) {
+                // entrance: pop + gentle typewriter reveal (short, cheap, once)
+                UiKit.pop(card)
+                val full = row.text
+                val steps = 14
+                val chunk = maxOf(1, full.length / steps)
+                tv.text = ""
+                var shown = 0
+                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                val tick = object : Runnable {
+                    override fun run() {
+                        shown = minOf(full.length, shown + chunk)
+                        tv.text = full.substring(0, shown)
+                        if (shown < full.length) handler.postDelayed(this, 28L)
+                    }
+                }
+                handler.post(tick)
+            } else {
+                tv.text = row.text
+            }
+        }
+    }
+
     companion object {
         val POLL_EMOJIS: List<String> = listOf("1️⃣", "2️⃣", "3️⃣", "4️⃣")
 
@@ -573,5 +618,6 @@ class MessagesAdapter(
         private const val TYPE_DATE = 1
         private const val TYPE_OUT = 2
         private const val TYPE_IN = 3
+        private const val TYPE_AI_NOTE = 4
     }
 }

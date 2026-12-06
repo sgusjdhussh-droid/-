@@ -78,6 +78,81 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var settingsAvatarViews: Pair<android.widget.ImageView, android.widget.TextView>? = null
+
+    private val profilePhotoPicker = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val saved = withContext(Dispatchers.IO) { saveProfilePhotoFromUri(uri) }
+                if (saved) {
+                    store.bumpProfilePhotoVersion()
+                    refreshSettingsAvatar()
+                    renderStatusRow()
+                    Toast.makeText(this@MainActivity, "تم تعيين صورتك الشخصية ✓", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this@MainActivity, "تعذر حفظ الصورة — جرّب صورة تانية", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    /** Downscales the picked image to a 512px JPEG in filesDir — tiny and fast, no upload anywhere. */
+    private fun saveProfilePhotoFromUri(uri: android.net.Uri): Boolean = try {
+        val original = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+            ?: return false
+        val maxSide = 512
+        val scale = minOf(1f, maxSide.toFloat() / maxOf(original.width, original.height).coerceAtLeast(1))
+        val bmp = if (scale < 1f) {
+            android.graphics.Bitmap.createScaledBitmap(
+                original,
+                (original.width * scale).toInt().coerceAtLeast(1),
+                (original.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else original
+        // center-crop to square for a clean circle
+        val side = minOf(bmp.width, bmp.height)
+        val square = android.graphics.Bitmap.createBitmap(
+            bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side
+        )
+        store.profilePhotoFile().outputStream().use { out ->
+            square.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+        }
+        store.profilePhotoFile().length() > 0
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun refreshSettingsAvatar() {
+        val views = settingsAvatarViews ?: return
+        val (img, letter) = views
+        if (store.hasProfilePhoto()) {
+            val bmp = runCatching { android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath) }.getOrNull()
+            if (bmp != null) {
+                img.setImageBitmap(bmp)
+                img.visibility = View.VISIBLE
+                letter.visibility = View.GONE
+                return
+            }
+        }
+        img.visibility = View.GONE
+        letter.visibility = View.VISIBLE
+    }
+
+    private fun launchProfilePhotoPicker() {
+        runCatching {
+            profilePhotoPicker.launch(
+                androidx.activity.result.PickVisualMediaRequest(
+                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                )
+            )
+        }.onFailure {
+            Toast.makeText(this, "تعذر فتح منتقي الصور", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private val statusVideoPicker = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -1150,6 +1225,7 @@ class MainActivity : AppCompatActivity() {
                     // is still empty, and refreshes previews/unread counts.
                     NotificationHelper.pollUnreadAndNotify(this@MainActivity, store)
                     refreshRoomsUi()
+                    refreshStatuses()
                 } catch (_: Throwable) {
                 }
                 delay(AppConfig.HOME_SYNC_MS)
@@ -1366,7 +1442,12 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- Statuses (stories) ----------
 
-    private fun refreshStatuses() {
+    private var lastStatusRefreshMs = 0L
+
+    private fun refreshStatuses(force: Boolean = false) {
+        val nowMs = System.currentTimeMillis()
+        if (!force && nowMs - lastStatusRefreshMs < 30_000L) return
+        lastStatusRefreshMs = nowMs
         if (!store.isPhoneRegistered()) {
             renderStatusRow()
             return
@@ -1486,6 +1567,25 @@ class MainActivity : AppCompatActivity() {
         }
         UiKit.avatarGradient(avatar, seed)
         frame.addView(avatar)
+        if (isMine && store.hasProfilePhoto()) {
+            val bmp = runCatching {
+                android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath)
+            }.getOrNull()
+            if (bmp != null) {
+                val photo = com.google.android.material.imageview.ShapeableImageView(this).apply {
+                    setImageBitmap(bmp)
+                    scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                    shapeAppearanceModel = shapeAppearanceModel.toBuilder()
+                        .setAllCorners(
+                            com.google.android.material.shape.CornerFamily.ROUNDED,
+                            dp(27).toFloat()
+                        )
+                        .build()
+                    layoutParams = FrameLayout.LayoutParams(dp(54), dp(54), android.view.Gravity.CENTER)
+                }
+                frame.addView(photo)
+            }
+        }
         if (isMine) {
             frame.addView(TextView(this).apply {
                 text = "+"
@@ -1699,7 +1799,7 @@ class MainActivity : AppCompatActivity() {
                 withContext(Dispatchers.Main) {
                     if (res is ApiResult.Success) {
                         Toast.makeText(this@MainActivity, "تم نشر حالتك ✓ هتختفي بعد $hours ساعة", Toast.LENGTH_SHORT).show()
-                        refreshStatuses()
+                        refreshStatuses(force = true)
                     } else {
                         Toast.makeText(this@MainActivity, "تعذر نشر الحالة", Toast.LENGTH_SHORT).show()
                     }
@@ -2360,6 +2460,14 @@ class MainActivity : AppCompatActivity() {
             currentIncomingPair = null
             updateActiveView()
         }
+
+        settingsAvatarViews = sb.imgSettingsAvatar to sb.tvSettingsAvatarLetter
+        sb.tvSettingsAvatarLetter.text =
+            store.getDisplayName().trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
+        UiKit.avatarGradient(sb.tvSettingsAvatarLetter, store.getMyPhoneHash().ifBlank { "me" })
+        refreshSettingsAvatar()
+        sb.btnChangeAvatar.setOnClickListener { launchProfilePhotoPicker() }
+        sb.imgSettingsAvatar.setOnClickListener { launchProfilePhotoPicker() }
 
         sb.etDisplayName.setText(store.getDisplayName())
         sb.swLiveBg.isChecked = store.isLiveBgEnabled()

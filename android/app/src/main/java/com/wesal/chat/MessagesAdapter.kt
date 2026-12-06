@@ -155,6 +155,7 @@ class MessagesAdapter(
 
     inner class InVH(val b: ItemMessageInBinding) : RecyclerView.ViewHolder(b.root) {
         fun bind(row: ChatRow.Msg) {
+            val m = row.message
             val ctx = b.root.context
             bindCommon(
                 row = row,

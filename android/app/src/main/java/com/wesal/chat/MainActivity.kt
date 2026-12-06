@@ -3074,7 +3074,7 @@ class MainActivity : AppCompatActivity() {
             notifyUpdateAvailable(info)
             MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle("🎉 في تحديث جديد لوصال v${info.version}")
-                .setMessage("نزل إصدار أجمد وأسرع! دوس «تحميل التحديث» ونزّله على طول، وثبّته فوق النسخة الحالية من غير ما يمسح أي حاجة.")
+                .setMessage("نزل إصدار أجمد وأسرع! دوس «تحميل التحديث» ووصال هيتحقق الأول من سلامة الملف وتوافقه مع النسخة المثبتة قبل ما يفتح المثبّت.")
                 .setPositiveButton("⬇️ حدّث دلوقتي") { _, _ -> startInAppUpdate(info) }
                 .setNegativeButton("لاحقًا", null)
                 .show()
@@ -3109,23 +3109,58 @@ class MainActivity : AppCompatActivity() {
         }
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle("⬇️ بيحدّث وصال v${info.version}...")
-            .setMessage("بينزّل التحديث جوّه التطبيق — أما يخلص هيفتحلك التثبيت ودوس «تثبيت» وهيتبدّل فوق القديم من غير ما يمسح حاجة.")
+            .setMessage("بينزّل التحديث جوّه التطبيق وبيتحقق من بصمته وتوقيعه — أما يخلص ويكون متوافقًا هيفتح لك التثبيت.")
             .setView(bar)
             .setCancelable(false)
             .create()
         dialog.show()
         lifecycleScope.launch {
-            val file = AppUpdater.download(this@MainActivity, info.downloadUrl) { pct -> bar.progress = pct }
-            updateDownloading = false
-            dialog.dismiss()
-            if (file != null) {
-                Toast.makeText(this@MainActivity, "نزّل التحديث ✓ دوس «تثبيت» وخلاص", Toast.LENGTH_LONG).show()
-                AppUpdater.install(this@MainActivity, file)
-            } else {
-                Toast.makeText(this@MainActivity, "التحميل جوه التطبيق فشل — هيفتحلك صفحة التحميل", Toast.LENGTH_LONG).show()
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.downloadUrl)))
-                } catch (_: Throwable) {
+            when (val result = AppUpdater.download(this@MainActivity, info) { pct -> bar.progress = pct }) {
+                is AppUpdater.DownloadResult.Success -> {
+                    updateDownloading = false
+                    dialog.dismiss()
+                    when (val installResult = AppUpdater.install(this@MainActivity, result.file)) {
+                        is AppUpdater.InstallResult.Started -> {
+                            Toast.makeText(this@MainActivity, "نزّل التحديث وتم التحقق منه ✓ دوس «تثبيت» وخلاص", Toast.LENGTH_LONG).show()
+                        }
+                        is AppUpdater.InstallResult.Failure -> {
+                            MaterialAlertDialogBuilder(this@MainActivity)
+                                .setTitle("⚠️ تعذر بدء تثبيت التحديث")
+                                .setMessage(installResult.message)
+                                .setPositiveButton("فتح صفحة التحميل") { _, _ ->
+                                    try {
+                                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.downloadUrl)))
+                                    } catch (_: Throwable) {
+                                    }
+                                }
+                                .setNegativeButton("تمام", null)
+                                .show()
+                        }
+                    }
+                }
+                is AppUpdater.DownloadResult.Failure -> {
+                    updateDownloading = false
+                    dialog.dismiss()
+                    val title = when (result.kind) {
+                        AppUpdater.FailureKind.SIGNATURE_MISMATCH -> "⚠️ التحديث مش متوافق مع النسخة المثبتة"
+                        AppUpdater.FailureKind.VERSION_NOT_NEWER -> "ℹ️ مفيش نسخة أحدث للتثبيت"
+                        AppUpdater.FailureKind.INVALID_APK -> "⚠️ ملف التحديث مش سليم"
+                        AppUpdater.FailureKind.NETWORK -> "⚠️ التحميل مكمّلش"
+                        AppUpdater.FailureKind.INSTALLER -> "⚠️ تعذر بدء التثبيت"
+                    }
+                    val builder = MaterialAlertDialogBuilder(this@MainActivity)
+                        .setTitle(title)
+                        .setMessage(result.message)
+                        .setNegativeButton("تمام", null)
+                    if (result.kind != AppUpdater.FailureKind.SIGNATURE_MISMATCH &&
+                        result.kind != AppUpdater.FailureKind.VERSION_NOT_NEWER
+                    ) {
+                        builder.setPositiveButton("إعادة المحاولة") { _, _ ->
+                            pendingUpdate = null
+                            startInAppUpdate(info)
+                        }
+                    }
+                    builder.show()
                 }
             }
         }

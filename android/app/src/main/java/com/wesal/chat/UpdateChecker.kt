@@ -12,7 +12,13 @@ import java.net.URL
  */
 object UpdateChecker {
 
-    data class UpdateInfo(val version: String, val downloadUrl: String, val notes: String)
+    data class UpdateInfo(
+        val version: String,
+        val downloadUrl: String,
+        val notes: String,
+        val expectedSize: Long = -1L,
+        val expectedSha256: String = ""
+    )
 
     private const val LATEST_URL = "https://api.github.com/repos/sgusjdhussh-droid/-/releases/latest"
 
@@ -34,19 +40,29 @@ object UpdateChecker {
             val latest = tag.removePrefix("wesal-v").removePrefix("v").trim()
             if (latest.isBlank() || !isNewer(latest, currentVersion)) return@runCatching null
             var apkUrl = ""
+            var expectedSize = -1L
+            var expectedDigest = ""
             val assets = obj.optJSONArray("assets")
             if (assets != null) {
                 for (i in 0 until assets.length()) {
                     val a = assets.optJSONObject(i) ?: continue
                     if (a.optString("name").endsWith(".apk")) {
                         apkUrl = a.optString("browser_download_url")
+                        expectedSize = a.optLong("size", -1L)
+                        expectedDigest = a.optString("digest", "")
                         break
                     }
                 }
             }
             if (apkUrl.isBlank()) apkUrl = obj.optString("html_url")
             if (apkUrl.isBlank()) return@runCatching null
-            UpdateInfo(latest, apkUrl, obj.optString("body", "").take(500))
+            UpdateInfo(
+                version = latest,
+                downloadUrl = apkUrl,
+                notes = obj.optString("body", "").take(500),
+                expectedSize = expectedSize,
+                expectedSha256 = expectedDigest
+            )
         }.getOrNull()
     }
 

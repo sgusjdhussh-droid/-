@@ -17,10 +17,105 @@ import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
 object MediaHelper {
 
     data class CompressedImage(val base64: String, val mime: String, val byteSize: Int)
+
+    data class SoundClip(val base64: String, val mime: String, val durationSec: Int)
+
+    /** Max downloadable sound size: keeps the encrypted payload under the server limit. */
+    const val MAX_SOUND_BYTES: Int = 360_000
+
+    /** Only direct HTTPS audio links are accepted (cleartext traffic is disabled app-wide). */
+    fun isHttpsSoundUrl(raw: String): Boolean {
+        val u = raw.trim()
+        if (!u.startsWith("https://", ignoreCase = true)) return false
+        if (u.length < 12 || u.contains(' ') || u.contains('\n')) return false
+        val host = u.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore(':')
+        return host.contains('.') && !host.startsWith(".") && !host.endsWith(".")
+    }
+
+    /** Best-effort audio MIME from the URL extension or the server content type. */
+    fun soundMimeFor(url: String, contentType: String?): String? {
+        val ct = contentType?.substringBefore(';')?.trim()?.lowercase()
+        if (ct != null && ct.startsWith("audio/")) return ct
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        return when {
+            path.endsWith(".mp3") -> "audio/mpeg"
+            path.endsWith(".ogg") || path.endsWith(".oga") -> "audio/ogg"
+            path.endsWith(".m4a") -> "audio/mp4"
+            path.endsWith(".aac") -> "audio/aac"
+            path.endsWith(".wav") -> "audio/wav"
+            path.endsWith(".opus") -> "audio/opus"
+            path.endsWith(".webm") -> "audio/webm"
+            else -> null
+        }
+    }
+
+    /**
+     * Downloads a short sound clip from a direct HTTPS link (blocking — call on IO).
+     * Returns null on any failure (bad link, too large, not audio).
+     */
+    fun downloadSound(context: Context, rawUrl: String): SoundClip? {
+        if (!isHttpsSoundUrl(rawUrl)) return null
+        val url = rawUrl.trim()
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 10_000
+                readTimeout = 20_000
+                setRequestProperty("User-Agent", "Wesal-Android")
+            }
+            if (conn.responseCode !in 200..299) return null
+            if (conn.contentLength > MAX_SOUND_BYTES) return null
+            val mime = soundMimeFor(url, conn.contentType) ?: return null
+            val bytes = conn.inputStream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > MAX_SOUND_BYTES) return null
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+            if (bytes.isEmpty()) return null
+            val durationSec = try {
+                val tmp = File.createTempFile("wesal_sound", ".bin", context.cacheDir)
+                try {
+                    tmp.writeBytes(bytes)
+                    val mmr = android.media.MediaMetadataRetriever()
+                    try {
+                        mmr.setDataSource(tmp.absolutePath)
+                        (mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                            ?.toLongOrNull() ?: 0L).div(1000L).toInt()
+                    } finally {
+                        mmr.release()
+                    }
+                } finally {
+                    tmp.delete()
+                }
+            } catch (_: Throwable) {
+                0
+            }
+            SoundClip(
+                base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
+                mime = mime,
+                durationSec = durationSec
+            )
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
 
     /** Reads an image URI, fixes EXIF rotation, downscales & compresses JPEG under MAX_IMAGE_BYTES. */
     fun compressImageUri(context: Context, uri: Uri): CompressedImage? {

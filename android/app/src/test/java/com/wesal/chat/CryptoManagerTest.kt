@@ -182,6 +182,21 @@ class CryptoManagerTest {
     }
 
     @Test
+    fun internetSoundUrlValidationAndMimeDetection() {
+        assertTrue(MediaHelper.isHttpsSoundUrl("https://example.com/sound.mp3"))
+        assertTrue(MediaHelper.isHttpsSoundUrl("  https://cdn.site.net/a/b.ogg?x=1  "))
+        assertTrue(!MediaHelper.isHttpsSoundUrl("http://example.com/sound.mp3"))
+        assertTrue(!MediaHelper.isHttpsSoundUrl("sound.mp3"))
+        assertTrue(!MediaHelper.isHttpsSoundUrl("https://localhost/s.mp3"))
+
+        assertEquals("audio/mpeg", MediaHelper.soundMimeFor("https://x.com/a.mp3", null))
+        assertEquals("audio/ogg", MediaHelper.soundMimeFor("https://x.com/a.oga", null))
+        assertEquals("audio/mp4", MediaHelper.soundMimeFor("https://x.com/a.m4a?dl=1", "text/html"))
+        assertEquals("audio/wav", MediaHelper.soundMimeFor("https://x.com/a", "audio/wav; charset=binary"))
+        assertEquals(null, MediaHelper.soundMimeFor("https://x.com/a.txt", "text/plain"))
+    }
+
+    @Test
     fun groupSecretWrappingRoundTripBetweenPhones() {
         val creator = CryptoManager.generateEcdhKeyPair()
         val member = CryptoManager.generateEcdhKeyPair()

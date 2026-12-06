@@ -12,6 +12,8 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
@@ -544,7 +546,105 @@ class ChatActivity : AppCompatActivity() {
             dialog.dismiss()
             launchPhotoPicker("sticker")
         }
+        sb.btnSoundFromUrl.setOnClickListener {
+            dialog.dismiss()
+            showSoundUrlDialog()
+        }
+
+        val phrases = listOf(
+            "يا معلم 😎", "حبيبي ❤️", "صباح الفل 🌸", "أحلى مسا 🌙", "منور ✨", "يا برنس 👑",
+            "تسلم 🙏", "جدع 💪", "على رأسي 🎩", "معلش 🤷", "إيه ده؟! 😳", "يا خسارة 😞",
+            "وحشتني 🥺", "علطول 🚀", "كده كده 😏", "يا هلا 👋", "تمام التمام ✅", "على الله 🤲",
+            "لا مؤاخذة 🙈", "عيب عليك 😤", "سلام يا صاحبي 🤝", "نورتنا 🎉", "يا سلام! 😍", "برافو عليك 👏",
+            "ربنا يخليك 🌹", "حاضر يا فندم 🫡", "من عيوني 👀", "قلبي ❤️‍🔥", "يا نهار أبيض! 🤍", "خليك فريش 😎",
+            "أهو كده الكلام 👍", "معاك حق 💯", "ربنا يستر 😅", "يا فرحة ما تمت 😂", "في السليم 👌", "حبيبي يا صاحبي 🫶"
+        )
+        val chipWidth = ((resources.displayMetrics.widthPixels - (56 * resources.displayMetrics.density).toInt()) / 2)
+            .coerceAtLeast((120 * resources.displayMetrics.density).toInt())
+        for (phrase in phrases) {
+            val chip = TextView(this).apply {
+                text = phrase
+                textSize = 15f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = android.view.Gravity.CENTER
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_primary))
+                setBackgroundResource(R.drawable.bg_sticker_chip)
+                layoutParams = android.widget.GridLayout.LayoutParams().apply {
+                    width = chipWidth
+                    height = (52 * resources.displayMetrics.density).toInt()
+                    setMargins(4, 4, 4, 4)
+                }
+                setOnClickListener {
+                    dialog.dismiss()
+                    sendStickerEmoji(phrase)
+                }
+            }
+            sb.egyptGrid.addView(chip)
+        }
         dialog.show()
+    }
+
+    /** Asks for a direct HTTPS audio link, downloads the clip and sends it as a voice message. */
+    private fun showSoundUrlDialog() {
+        val input = EditText(this).apply {
+            hint = "https://example.com/sound.mp3"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+            addView(TextView(this@ChatActivity).apply {
+                text = "رابط صوت مباشر HTTPS (mp3/ogg/m4a) — مقطع قصير لحد ~30 ثانية، وهيتبعت مشفّر كرسالة صوتية 🎤"
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🎵 صوت من الإنترنت")
+            .setView(container)
+            .setPositiveButton("إرسال 🎤") { _, _ ->
+                val url = input.text?.toString()?.trim().orEmpty()
+                if (!MediaHelper.isHttpsSoundUrl(url)) {
+                    Toast.makeText(this, "الرابط لازم يبدأ بـ https ويكون رابط صوت مباشر", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                downloadAndSendSound(url)
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun downloadAndSendSound(url: String) {
+        Toast.makeText(this, "جاري تحميل الصوت... ⬇️", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val clip = withContext(Dispatchers.IO) { MediaHelper.downloadSound(this@ChatActivity, url) }
+            if (clip == null) {
+                Toast.makeText(
+                    this@ChatActivity,
+                    "تعذر تحميل الصوت — اتأكد إنه رابط مباشر قصير (mp3) ويبدأ بـ https",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@launch
+            }
+            clearReply()
+            dispatchOptimisticMessage(
+                ChatMessage(
+                    id = 0L, rev = 0L,
+                    clientMsgId = UUID.randomUUID().toString(),
+                    senderDeviceId = deviceId,
+                    msgType = "voice",
+                    mediaBase64 = clip.base64,
+                    mediaMime = clip.mime,
+                    durationSec = clip.durationSec,
+                    createdAtMs = System.currentTimeMillis(),
+                    sendState = SendState.SENDING
+                )
+            )
+        }
     }
 
     private fun sendStickerEmoji(emoji: String) {

@@ -343,12 +343,23 @@ class MessagesAdapter(
             tvBody.visibility = View.VISIBLE
             tvBody.setTypeface(null, Typeface.NORMAL)
             tvBody.setTextColor(normalTextColor)
+            val isPhraseSticker = m.msgType == "sticker" && m.mediaBase64.isEmpty() && m.text.trim().length > 2
             tvBody.textSize = when {
+                isPhraseSticker -> 20f
                 m.msgType == "sticker" && m.mediaBase64.isEmpty() -> 58f
                 m.msgType == "text" && m.reply == null && isShortEmojiOnly(m.text) -> 32f
                 else -> 15.5f
             }
-            if (m.msgType == "sticker" && m.mediaBase64.isEmpty()) {
+            if (isPhraseSticker) {
+                bubble.setBackgroundResource(R.drawable.bg_sticker_phrase)
+                bubble.setPadding((18 * density).toInt(), (12 * density).toInt(), (18 * density).toInt(), (10 * density).toInt())
+                tvBody.setTypeface(null, Typeface.BOLD)
+                tvBody.setTextColor(0xFFFFFFFF.toInt())
+                tvTime.setTextColor(0xFFE9E2FF.toInt())
+            } else {
+                tvTime.setTextColor(metaTextColor)
+            }
+            if (m.msgType == "sticker" && m.mediaBase64.isEmpty() && !isPhraseSticker) {
                 bubble.background = null
                 bubble.minimumWidth = 0
                 bubble.setPadding(0, 0, 0, 0)

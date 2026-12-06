@@ -2800,7 +2800,19 @@ class MainActivity : AppCompatActivity() {
         UiKit.avatarGradient(sb.tvSettingsAvatarLetter, store.getMyPhoneHash().ifBlank { "me" })
         refreshSettingsAvatar()
         sb.btnChangeAvatar.setOnClickListener { launchProfilePhotoPicker() }
-        sb.imgSettingsAvatar.setOnClickListener { launchProfilePhotoPicker() }
+        sb.imgSettingsAvatar.setOnClickListener {
+            if (store.hasProfilePhoto()) {
+                startActivity(
+                    Intent(this, ProfilePhotoActivity::class.java)
+                        .putExtra(ProfilePhotoActivity.EXTRA_PATH, store.profilePhotoFile().absolutePath)
+                        .putExtra(ProfilePhotoActivity.EXTRA_NAME, store.getDisplayName().ifBlank { "صورتك الشخصية" })
+                        .putExtra(ProfilePhotoActivity.EXTRA_SUB, "صورتك الشخصية — محمية من لقطات الشاشة 🔒")
+                        .putExtra(ProfilePhotoActivity.EXTRA_MINE, true)
+                )
+            } else {
+                launchProfilePhotoPicker()
+            }
+        }
 
         sb.etDisplayName.setText(store.getDisplayName())
         sb.swLiveBg.isChecked = store.isLiveBgEnabled()

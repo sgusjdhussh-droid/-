@@ -2739,6 +2739,13 @@ class ChatActivity : AppCompatActivity() {
             if (room.blockedMe) append("\n\n⚠️ هذا الاتصال حظرك")
         }
         val dlg = MaterialAlertDialogBuilder(this).setView(pb.root).create()
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        dlg.setOnShowListener {
+            dlg.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        dlg.setOnDismissListener {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
         pb.btnProfileClose.setOnClickListener { dlg.dismiss() }
         if (room.isGroup) {
             pb.tvProfileMeta.setOnClickListener {
@@ -2752,8 +2759,55 @@ class ChatActivity : AppCompatActivity() {
             }
             pb.imgProfileAvatar.setOnClickListener(pick)
             pb.tvProfileAvatar.setOnClickListener(pick)
+            // Long-press the group photo to view it big (in the secure viewer)
+            val viewBig = View.OnLongClickListener {
+                if (profileBmp != null) {
+                    dlg.dismiss()
+                    openSecureProfilePhoto(profileBmp, room.effectiveTitle(), "👥 صورة الجروب")
+                }
+                true
+            }
+            pb.imgProfileAvatar.setOnLongClickListener(viewBig)
+            pb.tvProfileAvatar.setOnLongClickListener(viewBig)
+            pb.tvProfileMeta.append("\n👁️ اضغط مطولًا على الصورة لعرضها مكبرة")
+        } else {
+            pb.tvProfileMeta.append("\n\n👁️ اضغط على الصورة لعرضها مكبرة — الشاشة محمية من لقطات الشاشة 🔒")
+            val viewBig = View.OnClickListener {
+                if (profileBmp != null) {
+                    dlg.dismiss()
+                    openSecureProfilePhoto(
+                        profileBmp,
+                        room.effectiveTitle(),
+                        pb.tvProfileSub.text.toString()
+                    )
+                }
+            }
+            pb.imgProfileAvatar.setOnClickListener(viewBig)
+            pb.tvProfileAvatar.setOnClickListener(viewBig)
         }
         dlg.show()
+    }
+
+    /** Opens a profile/group photo in the screenshot-proof full-screen viewer. */
+    private fun openSecureProfilePhoto(bmp: android.graphics.Bitmap, name: String, sub: String) {
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                try {
+                    val f = File(cacheDir, "profile_view.jpg")
+                    f.outputStream().use { out -> bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out) }
+                    f
+                } catch (_: Throwable) {
+                    null
+                }
+            } ?: return@launch
+            startActivity(
+                Intent(this@ChatActivity, ProfilePhotoActivity::class.java)
+                    .putExtra(ProfilePhotoActivity.EXTRA_PATH, file.absolutePath)
+                    .putExtra(ProfilePhotoActivity.EXTRA_NAME, name)
+                    .putExtra(ProfilePhotoActivity.EXTRA_SUB, sub)
+                    .putExtra(ProfilePhotoActivity.EXTRA_MINE, false)
+            )
+        }
     }
 
     private fun showShareCodeDialog() {

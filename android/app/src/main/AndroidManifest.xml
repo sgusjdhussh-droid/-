@@ -60,6 +60,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".ProfilePhotoActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
             android:name=".CameraActivity"
             android:exported="false"
             android:screenOrientation="portrait" />

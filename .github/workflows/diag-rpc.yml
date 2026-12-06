@@ -22,3 +22,9 @@ jobs:
         run: |
           python3 scripts/diag_rpc.py | tee /tmp/diag.txt
           cat /tmp/diag_summary.md >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PYEOF'
+          lines = open('/tmp/diag.txt', errors='ignore').read().splitlines()
+          msg = '%0A'.join(lines)
+          msg = msg.replace('%', '%25').replace('\r', '%0D')
+          print('::error title=RPC diagnostic results::' + msg[:60000])
+          PYEOF

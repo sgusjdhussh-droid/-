@@ -12,3 +12,4 @@ android/app/*.keystore
 # Downloaded / built APKs kept locally out of git history
 Wesal-*.apk
 apk/
+__pycache__/

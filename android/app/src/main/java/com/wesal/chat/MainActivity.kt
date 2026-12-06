@@ -3135,11 +3135,6 @@ class MainActivity : AppCompatActivity() {
         if (url.isNotBlank()) startInAppUpdate(UpdateChecker.UpdateInfo(ver, url, ""))
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-    }
-
     private fun notifyUpdateAvailable(info: UpdateChecker.UpdateInfo) {
         try {
             val intent = Intent(this, MainActivity::class.java).apply {

@@ -40,7 +40,7 @@ object SupabaseApi {
                     if (!resp.isSuccessful) {
                         return@withContext ApiResult.Error(
                             "http_${resp.code}",
-                            "تعذر الاتصال بالسيرفر (${resp.code})"
+                            describeHttpError(resp.code, raw)
                         )
                     }
                     val obj = JSONObject(raw)
@@ -56,6 +56,22 @@ object SupabaseApi {
                 ApiResult.Error("parse", e.message ?: "حدث خطأ غير متوقع")
             }
         }
+
+    /** Turns a PostgREST error body into a short, human-readable reason. */
+    fun describeHttpError(httpCode: Int, rawBody: String): String {
+        var detail = ""
+        try {
+            val o = JSONObject(rawBody)
+            detail = sequenceOf(
+                o.optString("message", ""),
+                o.optString("hint", ""),
+                o.optString("details", "")
+            ).firstOrNull { it.isNotBlank() && it != "null" }.orEmpty()
+        } catch (_: Throwable) {
+        }
+        val base = "تعذر الاتصال بالسيرفر ($httpCode)"
+        return if (detail.isBlank()) base else "$base — ${detail.take(140)}"
+    }
 
     fun mapArabicError(code: String): String = when (code) {
         "room_already_exists" -> "الكود ده مستخدم قبل كده — اختر كود تاني أو اضغط «تغيير ↻»"

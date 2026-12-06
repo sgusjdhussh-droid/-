@@ -66,6 +66,7 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnUnlock"
+            style="@style/Widget.Wesal.Button.Primary"
         android:layout_width="match_parent"
         android:layout_height="54dp"
         android:layout_marginTop="18dp"

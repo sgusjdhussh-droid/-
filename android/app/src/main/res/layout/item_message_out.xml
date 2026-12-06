@@ -95,8 +95,8 @@
 
             <ImageButton
                 android:id="@+id/btnPlayVoice"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:background="@drawable/bg_voice_btn"
                 android:contentDescription="تشغيل الصوت"
                 android:padding="8dp"

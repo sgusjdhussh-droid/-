@@ -106,6 +106,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnConfirmJoin"
+            style="@style/Widget.Wesal.Button.Primary"
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:layout_marginTop="18dp"

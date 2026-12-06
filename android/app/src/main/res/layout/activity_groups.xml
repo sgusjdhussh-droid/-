@@ -19,11 +19,8 @@
 
         <ImageButton
             android:id="@+id/btnGroupsBack"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            style="@style/Widget.Wesal.IconButton"
             android:contentDescription="رجوع"
-            android:padding="10dp"
             android:src="@drawable/ic_back" />
 
         <TextView
@@ -36,18 +33,15 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Creation is the primary action on this screen, so it stays above the list. -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnCreateGroupTop"
+        style="@style/Widget.Wesal.Button.Primary"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
+        android:layout_height="54dp"
         android:layout_marginHorizontal="16dp"
         android:layout_marginBottom="10dp"
-        android:text="👥 إنشاء مجموعة جديدة"
-        android:textColor="@color/brand_on_primary"
-        android:textSize="15sp"
-        android:textStyle="bold"
-        app:backgroundTint="@color/brand_primary"
-        app:cornerRadius="14dp" />
+        android:text="👥 إنشاء مجموعة جديدة" />
 
     <TextView
         android:id="@+id/tvGroupsEmpty"

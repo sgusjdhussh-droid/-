@@ -18,11 +18,8 @@
 
         <ImageButton
             android:id="@+id/btnNotifBack"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            style="@style/Widget.Wesal.IconButton"
             android:contentDescription="رجوع"
-            android:padding="10dp"
             android:src="@drawable/ic_back" />
 
         <TextView

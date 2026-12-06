@@ -76,26 +76,16 @@
             android:src="@drawable/ic_add"
             android:visibility="gone" />
 
-        <ImageButton
-            android:id="@+id/btnPeople"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:layout_marginEnd="10dp"
-            android:background="@drawable/bg_icon_circle"
-            android:contentDescription="كل الأشخاص المسجلين"
-            android:elevation="1dp"
-            android:padding="9dp"
-            android:src="@drawable/ic_group" />
-
+        <!-- Primary feature action first; utility actions follow it. -->
         <ImageButton
             android:id="@+id/btnAi"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:layout_marginEnd="10dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="8dp"
             android:background="@drawable/bg_circle_brand"
             android:contentDescription="Wesal AI"
             android:elevation="2dp"
-            android:padding="9dp"
+            android:padding="10dp"
             android:src="@drawable/ic_ai" />
 
         <ImageButton
@@ -111,18 +101,14 @@
             android:visibility="gone" />
 
         <FrameLayout
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:layout_marginEnd="10dp">
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="8dp">
 
             <ImageButton
                 android:id="@+id/btnBell"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
-                android:background="@drawable/bg_icon_circle"
+                style="@style/Widget.Wesal.IconButton.Circle"
                 android:contentDescription="الإشعارات"
-                android:elevation="1dp"
-                android:padding="10dp"
                 android:src="@drawable/ic_bell" />
 
             <TextView
@@ -140,12 +126,8 @@
 
         <ImageButton
             android:id="@+id/btnSettings"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="@drawable/bg_icon_circle"
+            style="@style/Widget.Wesal.IconButton.Circle"
             android:contentDescription="الإعدادات"
-            android:elevation="1dp"
-            android:padding="9dp"
             android:src="@drawable/ic_sliders" />
     </LinearLayout>
 
@@ -398,98 +380,13 @@
             android:orientation="vertical"
             android:visibility="gone">
 
-            <!-- Statuses (stories) -->
-            <HorizontalScrollView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="12dp"
-                android:paddingTop="12dp"
-                android:scrollbars="none">
-
-                <LinearLayout
-                    android:id="@+id/statusList"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal" />
-            </HorizontalScrollView>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPeopleHome"
-                android:layout_width="match_parent"
-                android:layout_height="50dp"
-                android:layout_marginHorizontal="14dp"
-                android:layout_marginTop="4dp"
-                android:layout_marginBottom="8dp"
-                android:text="👥 كل الأشخاص المسجلين — راسل أي حد على طول ✉️"
-                android:textColor="@color/brand_on_primary"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                app:backgroundTint="@color/brand_primary"
-                app:cornerRadius="14dp" />
-
-            <!-- Quick Actions (visible entry points live in the bottom nav) -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:visibility="gone"
-                android:paddingHorizontal="14dp"
-                android:paddingTop="12dp"
-                android:paddingBottom="8dp">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnAddByPhone"
-                    android:layout_width="0dp"
-                    android:layout_height="50dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1.25"
-                    android:text="+ محادثة برقم هاتف"
-                    android:textColor="@color/brand_on_primary"
-                    android:textSize="13.5sp"
-                    android:textStyle="bold"
-                    app:backgroundTint="@color/brand_primary"
-                    app:cornerRadius="14dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnOpenContacts"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="50dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:text="📇 جهات الاتصال"
-                    android:textColor="@color/brand_primary"
-                    android:textSize="13sp"
-                    android:textStyle="bold"
-                    app:cornerRadius="14dp"
-                    app:strokeColor="@color/brand_primary"
-                    app:strokeWidth="1.5dp" />
-            </LinearLayout>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnCreateGroupHome"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:layout_marginHorizontal="14dp"
-                android:layout_marginBottom="6dp"
-                android:text="👥 إنشاء مجموعة مع أصدقائك"
-                android:visibility="gone"
-                android:textColor="@color/brand_primary"
-                android:textSize="13.5sp"
-                android:textStyle="bold"
-                app:cornerRadius="13dp"
-                app:icon="@drawable/ic_group"
-                app:strokeColor="@color/brand_primary"
-                app:strokeWidth="1.5dp" />
-
-            <!-- Room search -->
+            <!-- 1) Search first: the fastest way back to an existing chat. -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="54dp"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="10dp"
-                android:layout_marginBottom="10dp"
+                android:layout_marginBottom="2dp"
                 android:background="@drawable/bg_search_pill"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -508,7 +405,7 @@
                     android:layout_marginStart="10dp"
                     android:layout_weight="1"
                     android:background="@null"
-                    android:hint="ابحث"
+                    android:hint="ابحث في محادثاتك..."
                     android:imeOptions="actionSearch"
                     android:inputType="text"
                     android:maxLines="1"
@@ -516,6 +413,61 @@
                     android:textColorHint="@color/text_secondary"
                     android:textSize="14.5sp" />
             </LinearLayout>
+
+            <!-- 2) Statuses: glanceable content, directly under search. -->
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="12dp"
+                android:paddingTop="8dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/statusList"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <!-- 3) Start-a-chat actions: people directory first, contacts second. -->
+            <TextView
+                style="@style/Widget.Wesal.SectionTitle"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:text="ابدأ محادثة" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="14dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="10dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPeopleHome"
+                    style="@style/Widget.Wesal.Button.Primary"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1.25"
+                    android:text="👥 كل الأشخاص" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOpenContacts"
+                    style="@style/Widget.Wesal.Button.Secondary"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:text="📇 جهات الاتصال" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/Widget.Wesal.SectionTitle"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginBottom="2dp"
+                android:text="محادثاتك" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -674,7 +626,7 @@
                 android:clipToPadding="false"
                 android:paddingTop="6dp"
                 android:paddingBottom="24dp" />
-            <!-- Bottom navigation (reference design): أصدقاء | محادثة جديدة | مجموعة -->
+            <!-- Bottom navigation: chats | friends | new chat | groups | discover -->
             <FrameLayout
                 android:id="@+id/bottomNav"
                 android:layout_width="match_parent"
@@ -685,7 +637,7 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="64dp"
+                    android:layout_height="68dp"
                     android:layout_gravity="bottom"
                     android:background="@drawable/bg_floating_nav"
                     android:elevation="6dp"
@@ -693,57 +645,78 @@
                     android:orientation="horizontal"
                     android:paddingHorizontal="10dp">
 
+                    <!-- RTL order: current section, people, create, groups, discover. -->
                     <LinearLayout
-                        android:id="@+id/navFriends"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
+                        android:id="@+id/navChats"
+                        style="@style/Widget.Wesal.BottomNavItem"
+                        android:layout_marginEnd="2dp"
                         android:layout_weight="1"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:gravity="center"
-                        android:orientation="vertical">
+                        android:background="@drawable/bg_nav_active">
 
                         <ImageView
-                            android:layout_width="26dp"
-                            android:layout_height="26dp"
-                            android:contentDescription="أصدقاء"
-                            android:src="@drawable/ic_group" />
+                            android:layout_width="25dp"
+                            android:layout_height="25dp"
+                            android:contentDescription="المحادثات"
+                            android:src="@drawable/ic_chat_nav" />
 
                         <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:text="أصدقاء"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="12.5sp" />
+                            style="@style/Widget.Wesal.BottomNavLabel"
+                            android:text="المحادثات"
+                            android:textColor="@color/brand_primary"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/navFriends"
+                        style="@style/Widget.Wesal.BottomNavItem"
+                        android:layout_weight="1">
+
+                        <ImageView
+                            android:layout_width="25dp"
+                            android:layout_height="25dp"
+                            android:contentDescription="الأصدقاء"
+                            android:src="@drawable/ic_contacts" />
+
+                        <TextView
+                            style="@style/Widget.Wesal.BottomNavLabel"
+                            android:text="الأصدقاء" />
                     </LinearLayout>
 
                     <Space
                         android:layout_width="0dp"
                         android:layout_height="1dp"
-                        android:layout_weight="1" />
+                        android:layout_weight="1.15" />
 
                     <LinearLayout
                         android:id="@+id/navGroups"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:gravity="center"
-                        android:orientation="vertical">
+                        style="@style/Widget.Wesal.BottomNavItem"
+                        android:layout_weight="1">
 
                         <ImageView
-                            android:layout_width="26dp"
-                            android:layout_height="26dp"
-                            android:contentDescription="مجموعة"
+                            android:layout_width="25dp"
+                            android:layout_height="25dp"
+                            android:contentDescription="المجموعات"
                             android:src="@drawable/ic_group" />
 
                         <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:text="مجموعة"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="12.5sp" />
+                            style="@style/Widget.Wesal.BottomNavLabel"
+                            android:text="المجموعات" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/navDiscover"
+                        style="@style/Widget.Wesal.BottomNavItem"
+                        android:layout_weight="1">
+
+                        <ImageView
+                            android:layout_width="25dp"
+                            android:layout_height="25dp"
+                            android:contentDescription="اكتشف الأشخاص"
+                            android:src="@drawable/ic_discover" />
+
+                        <TextView
+                            style="@style/Widget.Wesal.BottomNavLabel"
+                            android:text="اكتشف" />
                     </LinearLayout>
                 </LinearLayout>
 

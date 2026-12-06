@@ -33,6 +33,7 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnMakeSticker"
+            style="@style/Widget.Wesal.Button.Primary"
         android:layout_width="match_parent"
         android:layout_height="50dp"
         android:layout_marginTop="12dp"
@@ -50,7 +51,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnGifPick"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/Widget.Wesal.Button.Secondary"
             android:layout_width="0dp"
             android:layout_height="50dp"
             android:layout_marginEnd="5dp"
@@ -64,7 +65,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnGifUrl"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/Widget.Wesal.Button.Secondary"
             android:layout_width="0dp"
             android:layout_height="50dp"
             android:layout_marginStart="5dp"
@@ -79,7 +80,7 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnSoundFromUrl"
-        style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/Widget.Wesal.Button.Secondary"
         android:layout_width="match_parent"
         android:layout_height="50dp"
         android:layout_marginTop="10dp"

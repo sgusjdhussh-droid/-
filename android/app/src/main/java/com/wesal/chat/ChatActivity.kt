@@ -276,33 +276,33 @@ class ChatActivity : AppCompatActivity() {
             overridePendingTransition(R.anim.activity_close_enter, R.anim.activity_close_exit)
         }
         val isPhoneDm = room.isPhoneDm()
-        b.btnShareCode.visibility = if (isPhoneDm || room.isAutoPaired()) View.GONE else View.VISIBLE
-        b.btnShareCode.setOnClickListener { showShareCodeDialog() }
         b.headerTitleBox.setOnClickListener { showShareCodeDialog() }
         b.btnMore.setOnClickListener { anchor ->
             val menu = PopupMenu(this, anchor)
             val isAutoPaired = room.isAutoPaired()
+            // Menu order follows frequency and risk: info/tools first,
+            // privacy and management next, destructive actions last.
+            // Search is intentionally not repeated here; it has a header button.
             menu.menu.add(0, 1, 0, if (isPhoneDm) "👤 معلومات الاتصال" else if (isAutoPaired) "🔒 معلومات التشفير" else "🔐 كود المحادثة والمشاركة")
-            menu.menu.add(0, 2, 1, "🔍 بحث في الرسائل")
-            menu.menu.add(0, 3, 2, "🗑️ حذف الدردشة نهائيًا (من السيرفر)")
-            menu.menu.add(0, 4, 3, "🚪 مغادرة وحذف المحادثة")
+            menu.menu.add(0, 10, 1, "⭐ الرسائل المفضلة")
+            menu.menu.add(0, 8, 2, "🤖 لخّص ما فاتني (AI)")
+            menu.menu.add(0, 9, 3, "🎨 خلفية وثيم المحادثة")
             val disappearText = when (room.disappearingHours) {
                 24 -> "⏳ رسائل ذاتية الاختفاء: ٢٤ ساعة ✓"
                 24 * 7 -> "⏳ رسائل ذاتية الاختفاء: ٧ أيام ✓"
                 else -> "⏳ رسائل ذاتية الاختفاء: إيقاف"
             }
-            menu.menu.add(0, 6, 5, disappearText)
-            menu.menu.add(0, 8, 7, "🤖 لخّص ما فاتني (AI)")
-            menu.menu.add(0, 9, 8, "🎨 خلفية وثيم المحادثة")
-            menu.menu.add(0, 10, 9, "⭐ الرسائل المفضلة")
-            menu.menu.add(0, 11, 10, if (store.isChatLocked(room.roomHash)) "🔓 فك قفل المحادثة" else "🔒 قفل المحادثة برمز سري")
+            menu.menu.add(0, 6, 4, disappearText)
+            menu.menu.add(0, 11, 5, if (store.isChatLocked(room.roomHash)) "🔓 فك قفل المحادثة" else "🔒 قفل المحادثة برمز سري")
             if (isPhoneDm) {
                 val blockText = if (room.iBlocked) "🔓 إلغاء الحظر" else "🔒 حظر الاتصال"
-                menu.menu.add(0, 5, 4, blockText)
+                menu.menu.add(0, 5, 6, blockText)
             }
             if (room.isGroup) {
-                menu.menu.add(0, 12, 11, "👥 إدارة أعضاء الجروب والمشرفين")
+                menu.menu.add(0, 12, 7, "👥 إدارة أعضاء الجروب والمشرفين")
             }
+            menu.menu.add(0, 3, 8, "🗑️ حذف الدردشة نهائيًا (من السيرفر)")
+            menu.menu.add(0, 4, 9, "🚪 مغادرة وحذف المحادثة")
             menu.setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> showShareCodeDialog()
@@ -645,25 +645,43 @@ class ChatActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(22))
         }
+        root.addView(TextView(this).apply {
+            text = "إرفاق أو إنشاء"
+            textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_primary))
+        })
+        root.addView(TextView(this).apply {
+            text = "الوسائط الأول، وبعدها أدوات إنشاء المحتوى"
+            textSize = 12.5f
+            setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(4))
+        })
         fun option(emoji: String, label: String, action: () -> Unit) {
             root.addView(TextView(this).apply {
                 text = "$emoji   $label"
                 textSize = 15.5f
                 setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_primary))
-                setPadding(dp(6), dp(14), dp(6), dp(14))
+                setBackgroundResource(R.drawable.bg_card)
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                layoutParams = LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(56)
+                ).apply { topMargin = dp(8) }
                 setOnClickListener {
                     sheet.dismiss()
                     action()
                 }
             })
         }
-        option("🖼️", "صورة من المعرض") { launchPhotoPicker("image") }
+        // Capture and pick media first, then content-creation tools.
         option("📸", "تصوير بكاميرا وصال") { launchAppCamera() }
+        option("🖼️", "صورة من المعرض") { launchPhotoPicker("image") }
         option("🎞️", "GIF مضحكة") {
             GifPicker.show(this) { bytes -> sendGifBytes(bytes) }
         }
-        option("📊", "استطلاع رأي (اختيار واحد أو متعدد)") { showPollDialog() }
-        option("🎵", "صوت من رابط مباشر") { showSoundUrlDialog() }
+        option("📊", "إنشاء استطلاع رأي (اختيار واحد أو متعدد)") { showPollDialog() }
+        option("🎵", "إرسال صوت من رابط مباشر") { showSoundUrlDialog() }
         sheet.setContentView(root)
         sheet.show()
     }

@@ -98,15 +98,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <ImageButton
-            android:id="@+id/btnShareCode"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="مشاركة الكود"
-            android:padding="8dp"
-            android:src="@drawable/ic_share" />
-
+        <!-- Search stays visible; share/info lives in the menu and on the title tap. -->
         <ImageButton
             android:id="@+id/btnSearch"
             android:layout_width="48dp"
@@ -161,11 +153,8 @@
 
         <ImageButton
             android:id="@+id/btnCloseSearch"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            style="@style/Widget.Wesal.IconButton"
             android:contentDescription="إغلاق البحث"
-            android:padding="6dp"
             android:src="@drawable/ic_close" />
     </LinearLayout>
 
@@ -414,11 +403,8 @@
 
         <ImageButton
             android:id="@+id/btnCancelReply"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            style="@style/Widget.Wesal.IconButton"
             android:contentDescription="إلغاء الرد"
-            android:padding="5dp"
             android:src="@drawable/ic_close" />
     </LinearLayout>
 
@@ -465,11 +451,8 @@
 
         <ImageButton
             android:id="@+id/btnUnpin"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            style="@style/Widget.Wesal.IconButton"
             android:contentDescription="إلغاء التثبيت"
-            android:padding="6dp"
             android:src="@drawable/ic_close" />
     </LinearLayout>
 
@@ -542,8 +525,8 @@
 
                 <ImageButton
                     android:id="@+id/btnSticker"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="استيكرات"
                     android:padding="8dp"
@@ -551,10 +534,10 @@
 
                 <ImageButton
                     android:id="@+id/btnAttachImage"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="إرسال صورة"
+                    android:contentDescription="إرفاق صورة أو GIF أو استطلاع أو صوت"
                     android:padding="8dp"
                     android:src="@drawable/ic_image" />
             </LinearLayout>
@@ -636,7 +619,7 @@
                 android:id="@+id/btnCancelRec"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="44dp"
                 android:minWidth="0dp"
                 android:paddingHorizontal="10dp"
                 android:text="🗑️ حذف"
@@ -645,8 +628,8 @@
 
             <ImageButton
                 android:id="@+id/btnSendRec"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="4dp"
                 android:background="@drawable/bg_circle_brand"
                 android:contentDescription="إرسال التسجيل"

@@ -354,9 +354,6 @@ class MainActivity : AppCompatActivity() {
             WesalApp.applySavedTheme(next)
             recreate()
         }
-        b.btnPeople.setOnClickListener {
-            startActivity(Intent(this, DiscoverActivity::class.java))
-        }
         b.btnSettings.setOnClickListener { showSettingsSheet() }
         b.btnBell.setOnClickListener {
             startActivity(Intent(this, NotificationsActivity::class.java))
@@ -752,19 +749,24 @@ class MainActivity : AppCompatActivity() {
         b.btnPeopleHome.setOnClickListener {
             startActivity(Intent(this, DiscoverActivity::class.java))
         }
-        b.btnAddByPhone.setOnClickListener { showAddFriendSheet() }
-        b.btnCreateGroupHome.setOnClickListener { showCreateGroupSheet() }
         b.btnAi.setOnClickListener {
             startActivity(Intent(this, AiChatActivity::class.java))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
-        // Bottom nav (reference design) — same actions as the legacy quick buttons
+        // Bottom navigation order: chats (current) | friends | new chat | groups | discover.
+        b.navChats.setOnClickListener {
+            b.rvRooms.scrollToPosition(0)
+        }
         b.navFriends.setOnClickListener {
             startActivity(Intent(this, FriendsActivity::class.java))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
         b.navGroups.setOnClickListener {
             startActivity(Intent(this, GroupsActivity::class.java))
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
+        b.navDiscover.setOnClickListener {
+            startActivity(Intent(this, DiscoverActivity::class.java))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
         b.navNewChat.setOnClickListener { showAddFriendSheet() }

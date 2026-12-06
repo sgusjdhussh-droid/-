@@ -47,6 +47,7 @@ class ImageViewerActivity : AppCompatActivity() {
             }
             if (bmp != null) {
                 b.zoomImageView.setImageBitmap(bmp)
+                Motion.heroIn(b.zoomImageView)
                 b.zoomImageView.post { b.zoomImageView.fitToScreen() }
             } else {
                 Toast.makeText(this@ImageViewerActivity, "تعذر فتح الصورة", Toast.LENGTH_SHORT).show()

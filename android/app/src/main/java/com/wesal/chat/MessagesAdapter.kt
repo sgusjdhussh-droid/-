@@ -50,6 +50,7 @@ class MessagesAdapter(
     private val onLongPress: (ChatMessage) -> Unit,
     private val onImageClick: (ChatMessage) -> Unit,
     private val onVoiceToggle: (ChatMessage) -> Unit,
+    private val onVoiceSpeed: (ChatMessage) -> Unit = {},
     private val onReplyClick: (Long) -> Unit,
     private val onRetryClick: (ChatMessage) -> Unit,
     private val onSwipeReply: (ChatMessage) -> Unit = {},
@@ -80,6 +81,10 @@ class MessagesAdapter(
 
     /** My own device/account id, used to highlight my poll vote. */
     var myDeviceId: String = ""
+
+    /** Current voice playback-speed label shown on voice bubbles (1× / 1.5× / 2×). */
+    var voiceSpeedLabel: String = "1×"
+    private val shakenKeys = HashSet<String>()
 
     /** Set to true by the host after the first render: only messages arriving afterwards animate in. */
     var animateNewMessages: Boolean = false
@@ -132,7 +137,9 @@ class MessagesAdapter(
                 val isNew = seenMsgKeys.add(key)
                 if (isNew && animateNewMessages) {
                     if (seenMsgKeys.size > 3000) seenMsgKeys.clear()
-                    UiKit.animateEntrance(holder.itemView, fromEnd = true)
+                    // Motion tokens: mine pops from the bottom edge (spring),
+                    // theirs fades/slides in quietly.
+                    if (row.isMine) Motion.popOut(holder.itemView) else Motion.slideIn(holder.itemView)
                 }
             }
         }
@@ -161,6 +168,7 @@ class MessagesAdapter(
                 btnPlayVoice = b.btnPlayVoice,
                 pbVoice = b.pbVoice,
                 tvVoiceDuration = b.tvVoiceDuration,
+                tvVoiceSpeed = b.tvVoiceSpeed,
                 tvBody = b.tvBody,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
@@ -215,6 +223,8 @@ class MessagesAdapter(
             if (m.sendState == SendState.FAILED) {
                 b.tvRetry.visibility = View.VISIBLE
                 b.tvRetry.setOnClickListener { onRetryClick(m) }
+                if (shakenKeys.add(m.clientMsgId.ifBlank { "id:${m.id}" })) Motion.shake(b.bubble)
+                if (shakenKeys.size > 500) shakenKeys.clear()
             } else {
                 b.tvRetry.visibility = View.GONE
                 b.tvRetry.setOnClickListener(null)
@@ -238,6 +248,7 @@ class MessagesAdapter(
                 btnPlayVoice = b.btnPlayVoice,
                 pbVoice = b.pbVoice,
                 tvVoiceDuration = b.tvVoiceDuration,
+                tvVoiceSpeed = b.tvVoiceSpeed,
                 tvBody = b.tvBody,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
@@ -266,6 +277,7 @@ class MessagesAdapter(
         btnPlayVoice: ImageButton,
         pbVoice: WaveformView,
         tvVoiceDuration: TextView,
+        tvVoiceSpeed: TextView,
         tvBody: TextView,
         tvTime: TextView,
         tvReactions: TextView,
@@ -452,9 +464,12 @@ class MessagesAdapter(
             }
             tvVoiceDuration.text = durText
             btnPlayVoice.setOnClickListener { onVoiceToggle(m) }
+            tvVoiceSpeed.text = voiceSpeedLabel
+            tvVoiceSpeed.setOnClickListener { onVoiceSpeed(m) }
         } else {
             voiceBox.visibility = View.GONE
             btnPlayVoice.setOnClickListener(null)
+            tvVoiceSpeed.setOnClickListener(null)
         }
 
         // Text body
@@ -562,10 +577,12 @@ class MessagesAdapter(
         }
 
         bubble.setOnLongClickListener {
+            Motion.breathe(bubble)
             onLongPress(m)
             true
         }
         tvBody.setOnLongClickListener {
+            Motion.breathe(bubble)
             onLongPress(m)
             true
         }

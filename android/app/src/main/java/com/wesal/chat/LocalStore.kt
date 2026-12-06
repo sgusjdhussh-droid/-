@@ -90,6 +90,13 @@ class LocalStore(context: Context) {
         bumpProfilePhotoVersion()
     }
 
+    /** Voice playback speed: 0=1×, 1=1.5×, 2=2×. */
+    fun getVoiceSpeedIndex(): Int = prefs.getInt(KEY_VOICE_SPEED, 0).coerceIn(0, 2)
+
+    fun setVoiceSpeedIndex(index: Int) {
+        prefs.edit().putInt(KEY_VOICE_SPEED, index.coerceIn(0, 2)).apply()
+    }
+
     fun getAbout(): String = prefs.getString(KEY_ABOUT, "متاح على وصال 💬")?.trim().orEmpty().ifBlank { "متاح على وصال 💬" }
 
     fun setAbout(about: String) {
@@ -755,6 +762,7 @@ class LocalStore(context: Context) {
         private const val KEY_AI_API_KEY = "ai_api_key"
         private const val KEY_AI_HISTORY = "ai_chat_history"
         private const val KEY_PROFILE_PHOTO_VER = "profile_photo_ver"
+        private const val KEY_VOICE_SPEED = "voice_speed_idx"
         private const val KEY_MY_GIFS = "my_gif_stickers_v1"
         private const val KEY_AVATARS = "public_avatars_v1"
         private const val KEY_AI_NAME = "ai_buddy_name"

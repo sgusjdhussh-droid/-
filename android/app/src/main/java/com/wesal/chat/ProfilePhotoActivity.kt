@@ -71,6 +71,7 @@ class ProfilePhotoActivity : AppCompatActivity() {
             val bmp = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(f.absolutePath) }
             if (bmp != null) {
                 b.zoomProfilePhoto.setImageBitmap(bmp)
+                Motion.heroIn(b.zoomProfilePhoto)
                 b.zoomProfilePhoto.post { b.zoomProfilePhoto.fitToScreen() }
             } else {
                 Toast.makeText(this@ProfilePhotoActivity, "تعذر فتح الصورة", Toast.LENGTH_SHORT).show()

@@ -147,6 +147,7 @@ class ChatActivity : AppCompatActivity() {
 
         b = ActivityChatBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.enterScreen(b.root)
 
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = !store.isDarkMode()
@@ -448,6 +449,7 @@ class ChatActivity : AppCompatActivity() {
             onLongPress = { msg -> showMessageActionsSheet(msg) },
             onImageClick = { msg -> openImageViewer(msg) },
             onVoiceToggle = { msg -> toggleVoicePlayback(msg) },
+            onVoiceSpeed = { msg -> cycleVoiceSpeed(msg) },
             onReplyClick = { targetId -> jumpToMessage(targetId) },
             onRetryClick = { msg -> retryFailedMessage(msg) },
             onSwipeReply = { msg -> startReply(msg) },
@@ -456,6 +458,7 @@ class ChatActivity : AppCompatActivity() {
             onAiNoteClick = { note -> if (!note.isTyping) copyText(note.text, "تم نسخ رد الذكاء ✓") }
         )
         adapter.myDeviceId = deviceId
+        adapter.voiceSpeedLabel = voiceSpeedLabel()
         attachSwipeToReply()
         b.rvMessages.layoutManager = layoutManager
         b.rvMessages.adapter = adapter
@@ -2150,6 +2153,7 @@ class ChatActivity : AppCompatActivity() {
                     start()
                 }
                 mediaPlayer = mp
+                applyVoiceSpeed()
                 playingClientMsgId = key
                 playingProgress = 0
                 playingSec = 0
@@ -2170,6 +2174,36 @@ class ChatActivity : AppCompatActivity() {
                 Toast.makeText(this@ChatActivity, "صيغة الصوت غير مدعومة على هذا الجهاز", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    // --- Voice playback speed (1× / 1.5× / 2×, one tap cycles) ---
+
+    private val voiceSpeedValues = floatArrayOf(1.0f, 1.5f, 2.0f)
+
+    private fun voiceSpeedLabel(): String = when (store.getVoiceSpeedIndex()) {
+        1 -> "1.5×"
+        2 -> "2×"
+        else -> "1×"
+    }
+
+    private fun applyVoiceSpeed() {
+        val mp = mediaPlayer ?: return
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            try {
+                mp.playbackParams = mp.playbackParams.setSpeed(voiceSpeedValues[store.getVoiceSpeedIndex()])
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun cycleVoiceSpeed(msg: ChatMessage) {
+        val next = (store.getVoiceSpeedIndex() + 1) % voiceSpeedValues.size
+        store.setVoiceSpeedIndex(next)
+        adapter.voiceSpeedLabel = voiceSpeedLabel()
+        val playingKey = msg.clientMsgId.ifEmpty { "id_${msg.id}" }
+        if (playingClientMsgId == playingKey) applyVoiceSpeed()
+        Toast.makeText(this, "⏩ سرعة تشغيل الصوت: ${voiceSpeedLabel()}", Toast.LENGTH_SHORT).show()
+        renderMessages(scrollToEnd = false)
     }
 
     private fun stopVoicePlayback() {

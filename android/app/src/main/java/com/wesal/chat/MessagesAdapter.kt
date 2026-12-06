@@ -297,7 +297,31 @@ class MessagesAdapter(
         )
 
         tvTime.text = TimeFormatter.formatTime(m.createdAtMs) +
+            (if (m.forwarded) " • ↪️ مُعادة توجيهها" else "") +
             (if (m.edited) " • معدّلة" else "") + if (m.disappearSec > 0) " ⏳" else ""
+
+        if (m.systemEvent.isNotBlank()) {
+            replyBox.visibility = View.GONE
+            tvSenderName?.visibility = View.GONE
+            ivPhoto.visibility = View.GONE
+            voiceBox.visibility = View.GONE
+            tvReactions.visibility = View.GONE
+            pollBox.visibility = View.GONE
+            tvBody.visibility = View.VISIBLE
+            tvBody.textSize = 13.5f
+            tvBody.setTypeface(null, Typeface.ITALIC)
+            tvBody.setTextColor(metaTextColor)
+            bubble.setBackgroundResource(R.drawable.bg_date_pill)
+            tvBody.text = when (m.systemEvent) {
+                "screenshot" -> if (m.senderDeviceId == myDeviceId) {
+                    "📸 أخذت لقطة شاشة — ووصل تنبيه للطرف الآخر"
+                } else {
+                    "📸 الطرف الآخر أخذ لقطة شاشة من المحادثة"
+                }
+                else -> "🔔 تنبيه"
+            }
+            return
+        }
 
         if (m.isDeleted) {
             replyBox.visibility = View.GONE

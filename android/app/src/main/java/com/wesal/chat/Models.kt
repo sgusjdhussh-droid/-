@@ -158,11 +158,14 @@ data class ChatMessage(
     val reply: ReplyRef? = null,
     val reactions: Map<String, String> = emptyMap(),
     val isDeleted: Boolean = false,
+    val forwarded: Boolean = false,
+    val systemEvent: String = "",
     val createdAtMs: Long = System.currentTimeMillis(),
     val sendState: SendState = SendState.SENT,
     val decryptFailed: Boolean = false
 ) {
     fun summaryPreview(): String = when {
+        systemEvent == "screenshot" -> "📸 تنبيه: لقطة شاشة من المحادثة"
         isDeleted -> "🚫 رسالة محذوفة"
         decryptFailed -> "🔒 رسالة مشفّرة"
         msgType == "sticker" -> if (mediaBase64.isNotEmpty()) "✨ استيكر" else "✨ ${text.ifBlank { "استيكر" }}"
@@ -179,6 +182,8 @@ data class ChatMessage(
         if (durationSec > 0) put("d", durationSec)
         if (disappearSec > 0) put("x", disappearSec)
         if (edited) put("e", 1)
+        if (forwarded) put("fwd", 1)
+        if (systemEvent.isNotEmpty()) put("sys", systemEvent)
         if (pollQuestion.isNotBlank()) {
             put("poll", JSONObject().apply {
                 put("q", pollQuestion)
@@ -211,6 +216,8 @@ data class ChatMessage(
         reactions.forEach { (k, v) -> rxObj.put(k, v) }
         put("reactions", rxObj)
         put("isDeleted", isDeleted)
+        put("forwarded", forwarded)
+        put("systemEvent", systemEvent)
         put("createdAtMs", createdAtMs)
         put("sendState", sendState.name)
         put("decryptFailed", decryptFailed)
@@ -251,6 +258,8 @@ data class ChatMessage(
                 reply = ReplyRef.fromJson(o.optJSONObject("reply")),
                 reactions = rxMap,
                 isDeleted = o.optBoolean("isDeleted", false),
+                forwarded = o.optBoolean("forwarded", false),
+                systemEvent = o.optString("systemEvent", ""),
                 createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
                 sendState = state,
                 decryptFailed = o.optBoolean("decryptFailed", false)

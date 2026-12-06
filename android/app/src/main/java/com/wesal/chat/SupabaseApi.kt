@@ -1244,6 +1244,8 @@ object SupabaseApi {
                 durationSec = p.optInt("d", 0),
                 disappearSec = p.optInt("x", 0),
                 edited = p.optInt("e", 0) == 1,
+                forwarded = p.optInt("fwd", 0) == 1,
+                systemEvent = p.optString("sys", ""),
                 pollQuestion = p.optJSONObject("poll")?.optString("q", "").orEmpty(),
                 pollOptions = buildList {
                     val arr = p.optJSONObject("poll")?.optJSONArray("o")

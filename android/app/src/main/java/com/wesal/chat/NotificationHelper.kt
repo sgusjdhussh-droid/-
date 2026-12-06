@@ -229,7 +229,9 @@ object NotificationHelper {
                             val plain = CryptoManager.decryptString(dm.latestPayloadEnc, key)
                             if (plain != null) {
                                 try {
-                                    JSONObject(plain).optString("t", plain).ifBlank { "رسالة جديدة" }
+                                    val pObj = JSONObject(plain)
+                                    if (pObj.optString("sys") == "screenshot") "📸 تنبيه: حد أخذ لقطة شاشة من المحادثة"
+                                    else pObj.optString("t", plain).ifBlank { "رسالة جديدة" }
                                 } catch (_: Throwable) {
                                     plain
                                 }

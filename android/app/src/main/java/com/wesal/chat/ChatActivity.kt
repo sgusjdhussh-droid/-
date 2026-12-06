@@ -202,6 +202,7 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        registerScreenshotWatch()
         WesalApp.guardWithLock(this)
         WesalApp.activeRoomHash = room.roomHash
         NotificationHelper.cancelRoomNotification(this, room.roomHash)
@@ -211,6 +212,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        unregisterScreenshotWatch()
         store.setDraft(room.roomHash, b.etMessage.text?.toString().orEmpty())
         if (isCurrentlyTyping) {
             isCurrentlyTyping = false
@@ -1493,6 +1495,10 @@ class ChatActivity : AppCompatActivity() {
             dlg.dismiss()
             startReply(msg)
         }
+        sb.actForward.setOnClickListener {
+            dlg.dismiss()
+            showForwardSheet(msg)
+        }
         sb.actStar.text = if (store.isStarred(room.roomHash, msg.clientMsgId)) "⭐   إلغاء التفضيل" else "⭐   تفضيل الرسالة"
         sb.actStar.setOnClickListener {
             dlg.dismiss()
@@ -2546,6 +2552,154 @@ class ChatActivity : AppCompatActivity() {
             }
             .setNegativeButton("إغلاق", null)
             .show()
+    }
+
+    // ------- forward (WhatsApp-style, to any chat) -------
+
+    private fun showForwardSheet(msg: ChatMessage) {
+        val targets = store.getRooms()
+            .filter { it.roomHash != room.roomHash }
+            .sortedByDescending { maxOf(it.lastMessageAt, it.createdAt) }
+        if (targets.isEmpty()) {
+            Toast.makeText(this, "مفيش محادثات تانية توجّه لها", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = targets.map { t ->
+            val custom = if (!t.isGroup) store.getCustomName(t.partnerPhoneHash) else ""
+            (if (t.isGroup) "👥 " else "👤 ") + custom.ifBlank { t.effectiveTitle() }
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("↪️ إعادة توجيه إلى...")
+            .setItems(labels) { _, which -> forwardMessage(msg, targets[which]) }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun forwardMessage(msg: ChatMessage, target: SavedRoom) {
+        lifecycleScope.launch {
+            val forwarded = ChatMessage(
+                id = 0L,
+                rev = 0L,
+                clientMsgId = UUID.randomUUID().toString(),
+                senderDeviceId = deviceId,
+                msgType = msg.msgType,
+                text = msg.text,
+                mediaBase64 = msg.mediaBase64,
+                mediaMime = msg.mediaMime,
+                durationSec = msg.durationSec,
+                forwarded = true,
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+            val encrypted = withContext(Dispatchers.Default) {
+                val key = CryptoManager.deriveAesKey(target.normalizedSecret, target.roomHash)
+                CryptoManager.encryptString(forwarded.toPayloadJson(), key)
+            }
+            when (SupabaseApi.sendMessage(target.roomHash, deviceId, forwarded.clientMsgId, forwarded.msgType, encrypted)) {
+                is ApiResult.Success -> Toast.makeText(
+                    this@ChatActivity,
+                    "تمت إعادة التوجيه إلى «${target.effectiveTitle()}» ↪️",
+                    Toast.LENGTH_SHORT
+                ).show()
+                is ApiResult.Error -> Toast.makeText(
+                    this@ChatActivity,
+                    "تعذرت إعادة التوجيه — ممكن الجروب للمشرفين فقط أو مفيش نت",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    // ------- screenshot detection (privacy heads-up to the partner) -------
+
+    private var lastScreenshotEventMs: Long = 0L
+    private var screenshotCallback: Any? = null
+    private var screenshotObserver: android.database.ContentObserver? = null
+    private var lastSeenScreenshotKey: String = ""
+
+    private fun onScreenshotDetected() {
+        val now = System.currentTimeMillis()
+        if (now - lastScreenshotEventMs < 10_000L) return
+        lastScreenshotEventMs = now
+        Toast.makeText(this, "📸 أخذت لقطة شاشة — صاحبك هيوصله تنبيه", Toast.LENGTH_SHORT).show()
+        val msg = ChatMessage(
+            id = 0L,
+            rev = 0L,
+            clientMsgId = UUID.randomUUID().toString(),
+            senderDeviceId = deviceId,
+            msgType = "text",
+            systemEvent = "screenshot",
+            createdAtMs = now,
+            sendState = SendState.SENDING
+        )
+        dispatchOptimisticMessage(msg)
+    }
+
+    private fun registerScreenshotWatch() {
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            try {
+                val cb = object : android.app.Activity.ScreenCaptureCallback {
+                    override fun onScreenCaptured() = onScreenshotDetected()
+                }
+                registerScreenCaptureCallback(mainExecutor, cb)
+                screenshotCallback = cb
+            } catch (_: Throwable) {
+            }
+        } else {
+            try {
+                val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean, uri: android.net.Uri?) {
+                        super.onChange(selfChange, uri)
+                        checkLatestScreenshot()
+                    }
+                }
+                contentResolver.registerContentObserver(
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer
+                )
+                screenshotObserver = observer
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun checkLatestScreenshot() {
+        try {
+            val uri = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val projection = arrayOf(
+                android.provider.MediaStore.Images.Media._ID,
+                android.provider.MediaStore.Images.Media.DISPLAY_NAME,
+                android.provider.MediaStore.Images.Media.DATE_ADDED
+            )
+            contentResolver.query(uri, projection, null, null, "${android.provider.MediaStore.Images.Media.DATE_ADDED} DESC")?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val name = cursor.getString(1).orEmpty()
+                    val addedSec = cursor.getLong(2)
+                    val key = cursor.getLong(0).toString() + ":" + name
+                    val fresh = System.currentTimeMillis() / 1000 - addedSec <= 8
+                    if (fresh && name.contains("screenshot", ignoreCase = true) && key != lastSeenScreenshotKey) {
+                        lastSeenScreenshotKey = key
+                        onScreenshotDetected()
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun unregisterScreenshotWatch() {
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            try {
+                (screenshotCallback as? android.app.Activity.ScreenCaptureCallback)?.let {
+                    unregisterScreenCaptureCallback(it)
+                }
+            } catch (_: Throwable) {
+            }
+            screenshotCallback = null
+        }
+        screenshotObserver?.let {
+            try { contentResolver.unregisterContentObserver(it) } catch (_: Throwable) {}
+        }
+        screenshotObserver = null
     }
 
     private fun showBigProfile() {

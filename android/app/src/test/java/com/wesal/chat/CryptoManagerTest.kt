@@ -237,6 +237,14 @@ class CryptoManagerTest {
     }
 
     @Test
+    fun localAiFriendIntents() {
+        assertTrue(LocalAi.respond("أنا زهقان").contains("ازهق"))
+        assertTrue(LocalAi.respond("شجعني").contains("خطوة صغيرة"))
+        assertTrue(LocalAi.respond("أنا مخنوق").contains("سلامتك"))
+        assertTrue(AiHelper.SYSTEM_PROMPT.contains("احمد محمد")) // maker identity, set in the friend persona
+    }
+
+    @Test
     fun internetSoundUrlValidationAndMimeDetection() {
         assertTrue(MediaHelper.isHttpsSoundUrl("https://example.com/sound.mp3"))
         assertTrue(MediaHelper.isHttpsSoundUrl("  https://cdn.site.net/a/b.ogg?x=1  "))

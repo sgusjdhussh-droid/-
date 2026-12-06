@@ -92,9 +92,9 @@ jobs:
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_PATH"
           "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | head -n 15
-          cp "$APK_PATH" ../Wesal-v1.12.0.apk
+          cp "$APK_PATH" ../Wesal-v1.13.0.apk
           cd ..
-          sha256sum Wesal-v1.12.0.apk | tee Wesal-v1.12.0.apk.sha256
+          sha256sum Wesal-v1.13.0.apk | tee Wesal-v1.13.0.apk.sha256
 
       - name: Live Supabase REST RPC smoke test
         run: |
@@ -103,23 +103,26 @@ jobs:
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Wesal-v1.12.0-apk
+          name: Wesal-v1.13.0-apk
           path: |
-            Wesal-v1.12.0.apk
-            Wesal-v1.12.0.apk.sha256
+            Wesal-v1.13.0.apk
+            Wesal-v1.13.0.apk.sha256
           retention-days: 90
 
       - name: Publish public GitHub Release for direct Android download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="wesal-v1.12.0"
-          SIZE=$(du -h Wesal-v1.12.0.apk | cut -f1)
-          SHA=$(cut -d' ' -f1 Wesal-v1.12.0.apk.sha256)
+          TAG="wesal-v1.13.0"
+          SIZE=$(du -h Wesal-v1.13.0.apk | cut -f1)
+          SHA=$(cut -d' ' -f1 Wesal-v1.13.0.apk.sha256)
           cat > release-notes.md <<EOF
-          تطبيق **وصال (Wesal) v1.12.0** — حسابك برقم هاتفك الشخصي! 📱🔒
+          تطبيق **وصال (Wesal) v1.13.0** — حسابك برقم هاتفك الشخصي! 📱🔒
 
-          **الجديد في v1.12.0:**
+          **الجديد في v1.13.0:**
+          - 🔔 **رد من الإشعارات:** لما توصلك رسالة تقدر ترد عليها من الإشعار نفسه من غير ما تفتح التطبيق — بيتبعت بنفس التشفير العادي.
+          - 🤖 **Wesal AI باختيار جديد:** Mistral وبعده Llama 3.3 (من غير OpenAI خالص) مع المساعد المحلي — أخف وأسرع وبيرد دايماً، وبقى أفهم لما تكون زهقان أو محتاج تشجيع.
+          - 🎙️ **أنيميشن أثناء التسجيل الصوتي:** موجة حية بتتحرك وانت بتسجل.
           - 👥 **أصدقاء / اكتشف / مجموعات:** شاشات مستقلة من الشريط السفلي — اكتشف كل اللي على وصال، ابعت طلب صداقة، وراسل أي حد على طول من غير ما يستنى القبول. المجموعات: جروباتك وإنشاء جروب (أنت المشرف).
           - 📊 الحالة بقت اجتماعية: مفيش زرار X — قائمة ⋮ منظمة، لايكات ❤️، عدد المشاهدات ومين شاف حالتك، رد على الحالة من جوه المشاهدة، وكتابة كلام على الصورة/الفيديو قبل النشر.
           - 🎬 الاستيكرات بقت GIF وأصوات بس (من غير عبارات مكتوبة): GIF من المعرض أو برابط أو من «استيكراتي»، وصوت من الإنترنت. وشيلنا الاستطلاعات، والسحب للرد بقى قصير وبحد أقصى في اتجاه واحد.
@@ -165,15 +168,15 @@ jobs:
           - ⚡ الربط التلقائي القريب بدون أكواد (v1.1.0) ما زال متاحاً كخيار إضافي من الإعدادات.
           - الحجم: ${SIZE} | SHA-256: \`${SHA}\`
 
-          **ملاحظة التحديث:** ثبّت \`Wesal-v1.12.0.apk\` فوق النسخة الحالية على الجهازين، وسجّل كل واحد برقم هاتفه الشخصي، وابدأوا المراسلة فوراً.
+          **ملاحظة التحديث:** ثبّت \`Wesal-v1.13.0.apk\` فوق النسخة الحالية على الجهازين، وسجّل كل واحد برقم هاتفه الشخصي، وابدأوا المراسلة فوراً.
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Wesal-v1.12.0.apk Wesal-v1.12.0.apk.sha256 --clobber
-            gh release edit "$TAG" --title "وصال (Wesal) v1.12.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
+            gh release upload "$TAG" Wesal-v1.13.0.apk Wesal-v1.13.0.apk.sha256 --clobber
+            gh release edit "$TAG" --title "وصال (Wesal) v1.13.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
           else
-            gh release create "$TAG" Wesal-v1.12.0.apk Wesal-v1.12.0.apk.sha256 \
+            gh release create "$TAG" Wesal-v1.13.0.apk Wesal-v1.13.0.apk.sha256 \
               --target "${{ github.sha }}" \
-              --title "وصال (Wesal) v1.12.0 — حساب برقم الهاتف APK" \
+              --title "وصال (Wesal) v1.13.0 — حساب برقم الهاتف APK" \
               --notes-file release-notes.md \
               --latest
           fi

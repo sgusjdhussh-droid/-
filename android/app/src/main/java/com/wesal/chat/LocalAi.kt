@@ -228,6 +228,15 @@ object LocalAi {
             lower.contains("عامل ايه") || lower.contains("عامل إيه") || lower.contains("ازيك") || lower.contains("إزيك") || lower.contains("اخبارك") ->
                 return "تمام والحمد لله 😊 انت عامل إيه؟ أقدر أساعدك في إيه النهارده؟"
 
+            lower.contains("زهقان") || lower.contains("ممل") || lower.contains("اعمل ايه") || lower.contains("أعمل إيه") ->
+                return "ازهق؟ تعالى نفك الزهق 😄 جرّب: اسمع أغنية بتحبها، كلّم صاحب، امشِ 10 دقايق، أو احكيلي حاجة وأنا ألخّصهالك أو نلعب سؤال وجواب. تحب إيه؟"
+
+            lower.contains("تعبان") || lower.contains("مخنوق") || lower.contains("زعلان") || lower.contains("مضايق") ->
+                return "سلامتك يا صاحبي ❤️ خد نفس عميق... أنا جنبك، احكيلي اللي مضايقك بكلماتك وأنا أسمعك وأساعدك ترتبه."
+
+            lower.contains("حكمة") || lower.contains("قولي حاجة حلوة") || lower.contains("حاجه حلوه") || lower.contains("شجعني") ->
+                return "✨ «اللي جاي أحلى بإذن الله — خطوة صغيرة كل يوم بتعمل فرق كبير.» انت قدها يا صاحبي 💪"
+
             lower.contains("نكتة") || lower.contains("نکته") ->
                 return "مرة واحد راح للدكتور قاله: يا دكتور أنا بنسى بسرعة! قاله: من إمتى؟ قاله: إمتى إيه؟ 😂"
 

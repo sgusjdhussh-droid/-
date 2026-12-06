@@ -587,14 +587,20 @@
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
-            <TextView
+            <com.wesal.chat.RecordingWaveView
+                android:id="@+id/recWave"
                 android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
-                android:layout_weight="1"
-                android:text="جاري التسجيل... (حد أقصى 45ث)"
+                android:text="بيسجل..."
                 android:textColor="@color/text_secondary"
-                android:textSize="12.5sp" />
+                android:textSize="12sp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnCancelRec"

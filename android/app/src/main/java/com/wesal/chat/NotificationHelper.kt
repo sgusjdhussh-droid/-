@@ -125,6 +125,26 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        // Quick reply straight from the notification — no need to open the app.
+        val replyIntent = Intent(context, NotificationReplyReceiver::class.java).apply {
+            action = NotificationReplyReceiver.ACTION_REPLY
+            putExtra(NotificationReplyReceiver.EXTRA_ROOM_HASH, room.roomHash)
+            putExtra(NotificationReplyReceiver.EXTRA_NOTIF_ID, notifId)
+        }
+        val replyPi = PendingIntent.getBroadcast(
+            context,
+            notifId + 777,
+            replyIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        )
+        val remoteInput = androidx.core.app.RemoteInput.Builder(NotificationReplyReceiver.KEY_REPLY_TEXT)
+            .setLabel("اكتب ردك هنا...")
+            .build()
+        val replyAction = NotificationCompat.Action.Builder(R.drawable.ic_reply, "رد سريع ✍️", replyPi)
+            .addRemoteInput(remoteInput)
+            .setAllowGeneratedReplies(true)
+            .build()
+
         val subtitle = if (unreadCount > 1) "$senderTitle ($unreadCount رسائل جديدة)" else senderTitle
         val notif = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)
@@ -137,6 +157,7 @@ object NotificationHelper {
             .setAutoCancel(true)
             .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
             .setContentIntent(pi)
+            .addAction(replyAction)
             .build()
 
         try {

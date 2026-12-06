@@ -11,8 +11,8 @@ import java.net.URLEncoder
 /**
  * Wesal AI — smart, free, and always on.
  *
- * No API key is required. In free mode we try several free online services in
- * order (Pollinations with two models, then DuckDuckGo AI), and if the network
+ * No API key is required and no OpenAI is used anywhere. In free mode we try
+ * Mistral (via Pollinations), then Meta Llama 3.3 (via DuckDuckGo AI), and if the network
  * or a service fails we fall back to the on-device [LocalAi], so the assistant
  * answers every time — offline and unlimited. If the user adds their own free
  * Gemini/Groq/OpenAI key it takes priority, with the same fallbacks behind it.
@@ -79,18 +79,14 @@ object AiHelper {
                 runCatching {
                     askOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", key, "llama-3.3-70b-versatile", messages)
                 }.getOrNull()
-            provider == PROVIDER_OPENAI && key.isNotBlank() ->
-                runCatching {
-                    askOpenAiCompatible("https://api.openai.com/v1/chat/completions", key, "gpt-4o-mini", messages)
-                }.getOrNull()
             else -> null
         }
         if (!keyAnswer.isNullOrBlank()) return@withContext ApiResult.Success(keyAnswer.trim())
 
-        // 2) free online chain (no key): LLM7 -> Pollinations -> DuckDuckGo AI
+        // 2) free online chain (no key, no OpenAI): Mistral -> Llama 3.3 -> local.
+        // Kept short on purpose: two fast attempts, then the always-on local brain.
         val freeAnswer: String? =
-            runCatching { askLlm7(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
-                ?: runCatching { askPollinations(messages, "openai") }.getOrNull()?.takeIf { it.isNotBlank() }
+            runCatching { askPollinations(messages, "mistral") }.getOrNull()?.takeIf { it.isNotBlank() }
                 ?: runCatching { askDuckDuckGo(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
         if (!freeAnswer.isNullOrBlank()) return@withContext ApiResult.Success(freeAnswer.trim())
 
@@ -172,16 +168,6 @@ object AiHelper {
 
     // ---------------- free online providers (no key) ----------------
 
-    /** LLM7 (free tier, no key required) — OpenAI-compatible chat completions. */
-    private fun askLlm7(messages: List<Pair<String, String>>): String {
-        val body = JSONObject().apply {
-            put("model", "gpt-4.1-nano")
-            put("messages", messagesJson(messages))
-        }
-        val raw = httpPostJson("https://api.llm7.io/v1/chat/completions", body, readTimeoutMs = 22_000)
-        return extractOpenAiText(raw)
-    }
-
     private fun askPollinations(messages: List<Pair<String, String>>, model: String): String {
         val body = JSONObject().apply {
             put("model", model)
@@ -236,7 +222,7 @@ object AiHelper {
         }
 
         val body = JSONObject().apply {
-            put("model", "gpt-4o-mini")
+            put("model", "meta-llama/Llama-3.3-70B-Instruct-Turbo")
             put("messages", messagesJson(messages.filter { it.first != "system" }.ifEmpty { messages }))
         }
         var conn: HttpURLConnection? = null

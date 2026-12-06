@@ -902,6 +902,7 @@ class ChatActivity : AppCompatActivity() {
         isRecording = true
         b.composerNormal.visibility = View.GONE
         b.composerRecording.visibility = View.VISIBLE
+        b.recWave.start()
         b.tvRecTimer.text = "0:00"
 
         recTimerJob?.cancel()
@@ -922,6 +923,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun cancelVoiceRecording() {
+        b.recWave.stop()
         recTimerJob?.cancel()
         voiceRecorder?.cancel()
         voiceRecorder = null
@@ -931,6 +933,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun finishAndSendVoiceRecording() {
+        b.recWave.stop()
         recTimerJob?.cancel()
         val rec = voiceRecorder ?: return
         isRecording = false

@@ -178,8 +178,7 @@ class AiChatActivity : AppCompatActivity() {
         b.tvAiProvider.text = when (store.getAiProvider()) {
             AiHelper.PROVIDER_GEMINI -> "Gemini بمفتاحك الخاص 🔑"
             AiHelper.PROVIDER_GROQ -> "Groq بمفتاحك الخاص 🔑"
-            AiHelper.PROVIDER_OPENAI -> "OpenAI بمفتاحك الخاص 🔑"
-            else -> "مجاني ✨ أونلاين + محلي بدون إنترنت"
+            else -> "مجاني ✨ Mistral + Llama + محلي"
         }
     }
 
@@ -259,14 +258,13 @@ class AiChatActivity : AppCompatActivity() {
 
     private fun showAiSettings() {
         val providers = arrayOf(
-            "✨ مجاني بالكامل (من غير مفتاح) — أونلاين + محلي",
+            "✨ مجاني بالكامل (من غير مفتاح) — Mistral + Llama + محلي",
             "🔑 Google Gemini (مفتاح مجاني من AI Studio)",
-            "🔑 Groq (مفتاح مجاني)",
-            "🔑 OpenAI (مدفوع)"
+            "🔑 Groq (مفتاح مجاني)"
         )
         val values = arrayOf(
             AiHelper.PROVIDER_POLLINATIONS, AiHelper.PROVIDER_GEMINI,
-            AiHelper.PROVIDER_GROQ, AiHelper.PROVIDER_OPENAI
+            AiHelper.PROVIDER_GROQ
         )
         val checked = values.indexOf(store.getAiProvider()).coerceAtLeast(0)
         MaterialAlertDialogBuilder(this)

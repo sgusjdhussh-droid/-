@@ -26,8 +26,8 @@
 
             <ImageButton
                 android:id="@+id/btnAiBack"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="رجوع"
                 android:padding="10dp"
@@ -72,8 +72,8 @@
 
             <ImageButton
                 android:id="@+id/btnAiCall"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="مكالمة صوتية مع الذكاء"
                 android:padding="8dp"
@@ -81,8 +81,8 @@
 
             <ImageButton
                 android:id="@+id/btnAiVoice"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="الردود الصوتية"
                 android:padding="8dp"
@@ -90,8 +90,8 @@
 
             <ImageButton
                 android:id="@+id/btnAiSettings"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="إعدادات الذكاء"
                 android:padding="9dp"
@@ -168,8 +168,8 @@
 
             <ImageButton
                 android:id="@+id/btnAiImage"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_gravity="bottom"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="إرفاق صورة للذكاء"
@@ -178,8 +178,8 @@
 
             <ImageButton
                 android:id="@+id/btnAiMic"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_gravity="bottom"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="رسالة صوتية للذكاء"
@@ -206,8 +206,8 @@
 
             <ImageButton
                 android:id="@+id/btnAiSend"
-                android:layout_width="46dp"
-                android:layout_height="46dp"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
                 android:layout_gravity="bottom"
                 android:background="@drawable/bg_send_3d"
                 android:contentDescription="إرسال"

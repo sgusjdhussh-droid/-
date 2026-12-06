@@ -749,6 +749,9 @@ class MainActivity : AppCompatActivity() {
         b.rvRooms.layoutManager = LinearLayoutManager(this)
         b.rvRooms.adapter = adapter
 
+        b.btnPeopleHome.setOnClickListener {
+            startActivity(Intent(this, DiscoverActivity::class.java))
+        }
         b.btnAddByPhone.setOnClickListener { showAddFriendSheet() }
         b.btnCreateGroupHome.setOnClickListener { showCreateGroupSheet() }
         b.btnAi.setOnClickListener {

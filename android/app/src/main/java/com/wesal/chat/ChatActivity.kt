@@ -649,6 +649,8 @@ class ChatActivity : AppCompatActivity() {
         option("🎞️", "GIF مضحكة") {
             GifPicker.show(this) { bytes -> sendGifBytes(bytes) }
         }
+        option("📊", "استطلاع رأي (اختيار واحد أو متعدد)") { showPollDialog() }
+        option("🎵", "صوت من رابط مباشر") { showSoundUrlDialog() }
         sheet.setContentView(root)
         sheet.show()
     }
@@ -877,21 +879,6 @@ class ChatActivity : AppCompatActivity() {
                 )
             )
         }
-    }
-
-    private fun sendStickerEmoji(emoji: String) {
-        clearReply()
-        dispatchOptimisticMessage(
-            ChatMessage(
-                id = 0L, rev = 0L,
-                clientMsgId = UUID.randomUUID().toString(),
-                senderDeviceId = deviceId,
-                msgType = "sticker",
-                text = emoji,
-                createdAtMs = System.currentTimeMillis(),
-                sendState = SendState.SENDING
-            )
-        )
     }
 
     private fun handleStickerImage(uri: Uri) {

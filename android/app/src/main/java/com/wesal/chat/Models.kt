@@ -467,7 +467,16 @@ data class GroupMember(
     val phoneHash: String,
     val phoneDisplay: String,
     val displayName: String,
-    val isCreator: Boolean
+    val isCreator: Boolean,
+    val role: String = "member" // owner | admin | member
+) {
+    val isAdminLike: Boolean get() = role == "owner" || role == "admin"
+}
+
+/** Group members + group-wide settings returned together. */
+data class GroupInfo(
+    val members: List<GroupMember>,
+    val adminsOnly: Boolean = false
 )
 
 data class ContactMatch(

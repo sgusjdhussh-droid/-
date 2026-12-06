@@ -92,9 +92,9 @@ jobs:
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_PATH"
           "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | head -n 15
-          cp "$APK_PATH" ../Wesal-v1.20.0.apk
+          cp "$APK_PATH" ../Wesal-v1.21.0.apk
           cd ..
-          sha256sum Wesal-v1.20.0.apk | tee Wesal-v1.20.0.apk.sha256
+          sha256sum Wesal-v1.21.0.apk | tee Wesal-v1.21.0.apk.sha256
 
       - name: Live Supabase REST RPC smoke test
         run: |
@@ -103,23 +103,26 @@ jobs:
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Wesal-v1.20.0-apk
+          name: Wesal-v1.21.0-apk
           path: |
-            Wesal-v1.20.0.apk
-            Wesal-v1.20.0.apk.sha256
+            Wesal-v1.21.0.apk
+            Wesal-v1.21.0.apk.sha256
           retention-days: 90
 
       - name: Publish public GitHub Release for direct Android download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="wesal-v1.20.0"
-          SIZE=$(du -h Wesal-v1.20.0.apk | cut -f1)
-          SHA=$(cut -d' ' -f1 Wesal-v1.20.0.apk.sha256)
+          TAG="wesal-v1.21.0"
+          SIZE=$(du -h Wesal-v1.21.0.apk | cut -f1)
+          SHA=$(cut -d' ' -f1 Wesal-v1.21.0.apk.sha256)
           cat > release-notes.md <<EOF
-          تطبيق **وصال (Wesal) v1.20.0** — حسابك برقم هاتفك الشخصي! 📱🔒
+          تطبيق **وصال (Wesal) v1.21.0** — حسابك برقم هاتفك الشخصي! 📱🔒
 
-          **الجديد في v1.20.0:**
+          **الجديد في v1.21.0:**
+          - 👑 **أدوات مشرف الجروب:** افتح بروفايل الجروب واضغط «إدارة الأعضاء» — ترقية مشرفين ⭐، طرد أعضاء 🚪، ووضع «المشرفون فقط يكتبون» (بيتطبق على السيرفر نفسه، والأعضاء بيجيلهم مكان الكتابة مقفول). المالك محمي ومحدش يقدر يلمسه.
+          - 👁 **خصوصية الحالة:** وانت بتنشر اختار مين يشوف: كل أصدقائي / ناس معينة بس / الكل إلا ناس معينة — التشفير بيتبعت للمختارين بس، فاللي بره الجمهور مستحيل يفك الحالة أصلًا.
+          - 🗂 **أرشيف حالاتي:** أي حالة تنشرها بتتحفظ عندك بعد ما تختفي من السيرفر — ضغطة طويلة على صورتك في شريط الحالات وتصفح وكل حالاتك القديمة.
           - 🎨 **خلفيات وثيمات لكل محادثة:** من قايمة المحادثة «خلفية وثيم المحادثة» — 5 خلفيات متدرجة أو صورتك من المعرض، و5 ألوان فقاعات (وصال/أخضر واتساب/محيط/وردي/رصاصي)، كل محادثة بذوقها.
           - 🔒 **قفل محادثة معينة برمز سري:** اقفل أي شات لوحده برمز قفل التطبيق — مش هيفتح غير بيه، والإشعارات بتاعته بتظهر «محادثة مقفلة» من غير محتوى.
           - ⭐ **رسائل مفضلة:** ضغطة طويلة على أي رسالة ← «تفضيل الرسالة» وبتظهر جنبها نجمة، وكل المفضلة متجمعة في «الرسائل المفضلة» وتضغط على أي واحدة تروح لها.
@@ -188,15 +191,15 @@ jobs:
           - ⚡ الربط التلقائي القريب بدون أكواد (v1.1.0) ما زال متاحاً كخيار إضافي من الإعدادات.
           - الحجم: ${SIZE} | SHA-256: \`${SHA}\`
 
-          **ملاحظة التحديث:** ثبّت \`Wesal-v1.20.0.apk\` فوق النسخة الحالية على الجهازين، وسجّل كل واحد برقم هاتفه الشخصي، وابدأوا المراسلة فوراً.
+          **ملاحظة التحديث:** ثبّت \`Wesal-v1.21.0.apk\` فوق النسخة الحالية على الجهازين، وسجّل كل واحد برقم هاتفه الشخصي، وابدأوا المراسلة فوراً.
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Wesal-v1.20.0.apk Wesal-v1.20.0.apk.sha256 --clobber
-            gh release edit "$TAG" --title "وصال (Wesal) v1.20.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
+            gh release upload "$TAG" Wesal-v1.21.0.apk Wesal-v1.21.0.apk.sha256 --clobber
+            gh release edit "$TAG" --title "وصال (Wesal) v1.21.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
           else
-            gh release create "$TAG" Wesal-v1.20.0.apk Wesal-v1.20.0.apk.sha256 \
+            gh release create "$TAG" Wesal-v1.21.0.apk Wesal-v1.21.0.apk.sha256 \
               --target "${{ github.sha }}" \
-              --title "وصال (Wesal) v1.20.0 — حساب برقم الهاتف APK" \
+              --title "وصال (Wesal) v1.21.0 — حساب برقم الهاتف APK" \
               --notes-file release-notes.md \
               --latest
           fi

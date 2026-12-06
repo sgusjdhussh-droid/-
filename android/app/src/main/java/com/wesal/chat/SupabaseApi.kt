@@ -599,7 +599,7 @@ object SupabaseApi {
         roomHash: String,
         myPhoneHash: String,
         authTokenHash: String
-    ): ApiResult<List<GroupMember>> {
+    ): ApiResult<GroupInfo> {
         val body = JSONObject().apply {
             put("p_room_hash", roomHash)
             put("p_phone_hash", myPhoneHash)
@@ -617,12 +617,42 @@ object SupabaseApi {
                             phoneHash = o.optString("phone_hash", ""),
                             phoneDisplay = o.optString("phone_display", ""),
                             displayName = o.optString("display_name", ""),
-                            isCreator = o.optBoolean("is_creator", false)
+                            isCreator = o.optBoolean("is_creator", false),
+                            role = o.optString("role", if (o.optBoolean("is_creator", false)) "owner" else "member")
                         )
                     )
                 }
-                ApiResult.Success(out)
+                ApiResult.Success(GroupInfo(out, res.data.optBoolean("admins_only", false)))
             }
+            is ApiResult.Error -> res
+        }
+    }
+
+    /** Admin action on a group member: kick | promote | demote (server-checked). */
+    suspend fun groupAdminAction(myPhoneHash: String, authTokenHash: String, roomHash: String, targetAccountId: String, action: String): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_room_hash", roomHash)
+            put("p_target_account_id", targetAccountId)
+            put("p_action", action)
+        }
+        return when (val res = callRpc("wesal_group_admin_action", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("ok", false))
+            is ApiResult.Error -> res
+        }
+    }
+
+    /** Toggles "only admins can post" for a group (server-checked + enforced). */
+    suspend fun setGroupAdminsOnly(myPhoneHash: String, authTokenHash: String, roomHash: String, enabled: Boolean): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_room_hash", roomHash)
+            put("p_enabled", enabled)
+        }
+        return when (val res = callRpc("wesal_set_group_admins_only", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("admins_only", enabled))
             is ApiResult.Error -> res
         }
     }

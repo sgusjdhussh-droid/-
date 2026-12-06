@@ -853,13 +853,16 @@ class ChatActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val res = SupabaseApi.groupMembers(room.roomHash, store.getMyPhoneHash(), store.getAuthTokenHash())
             if (res is ApiResult.Success) {
-                groupMembers = res.data
+                groupMembers = res.data.members
+                groupAdminsOnly = res.data.adminsOnly
+                myGroupRole = res.data.members.firstOrNull { it.accountId == deviceId }?.role ?: "member"
+                applyAdminsOnlyGate()
                 if (::adapter.isInitialized) {
-                    adapter.groupSenderNames = res.data.associate { it.accountId to it.displayName }
+                    adapter.groupSenderNames = res.data.members.associate { it.accountId to it.displayName }
                 }
-                if (room.groupMemberCount != res.data.size && res.data.isNotEmpty()) {
-                    room = room.copy(groupMemberCount = res.data.size)
-                    store.updateRoom(room.roomHash) { it.copy(groupMemberCount = res.data.size) }
+                if (room.groupMemberCount != res.data.members.size && res.data.members.isNotEmpty()) {
+                    room = room.copy(groupMemberCount = res.data.members.size)
+                    store.updateRoom(room.roomHash) { it.copy(groupMemberCount = res.data.members.size) }
                 }
                 updateHeaderText()
                 renderMessages(scrollToEnd = false)
@@ -2136,6 +2139,85 @@ class ChatActivity : AppCompatActivity() {
 
     // --- Helpers ---
 
+    private var groupAdminsOnly: Boolean = false
+    private var myGroupRole: String = "member"
+
+    /** When a group is admins-only, regular members get a read-only composer. */
+    private fun applyAdminsOnlyGate() {
+        if (!room.isGroup) return
+        val blocked = groupAdminsOnly && myGroupRole == "member"
+        b.etMessage.isEnabled = !blocked
+        b.btnSendOrMic.isEnabled = !blocked
+        b.btnAttachImage.isEnabled = !blocked
+        b.btnSticker.isEnabled = !blocked
+        if (blocked) {
+            b.etMessage.hint = "👑 المشرفون فقط يكتبون في الجروب ده"
+        }
+    }
+
+    private fun showGroupMembersManager() {
+        val mine = groupMembers.firstOrNull { it.accountId == deviceId }
+        val iAmAdmin = mine?.isAdminLike == true
+        val labels = groupMembers.map { m ->
+            val badge = when (m.role) {
+                "owner" -> "👑 المالك"
+                "admin" -> "⭐ مشرف"
+                else -> "عضو"
+            }
+            "${m.displayName.ifBlank { "عضو" }} — $badge"
+        }.toTypedArray()
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle("👥 أعضاء الجروب (${groupMembers.size})")
+            .setItems(labels) { _, which ->
+                val target = groupMembers.getOrNull(which) ?: return@setItems
+                if (!iAmAdmin || target.role == "owner" || target.accountId == deviceId) return@setItems
+                val actions = arrayOf(
+                    if (target.role == "admin") "⬇️ إلغاء الإشراف" else "⭐ ترقية لمشرف",
+                    "🚪 طرد من الجروب"
+                )
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(target.displayName)
+                    .setItems(actions) { _, a ->
+                        val action = if (a == 0) (if (target.role == "admin") "demote" else "promote") else "kick"
+                        lifecycleScope.launch {
+                            val res = SupabaseApi.groupAdminAction(
+                                store.getMyPhoneHash(), store.getAuthTokenHash(), room.roomHash, target.accountId, action
+                            )
+                            if (res is ApiResult.Success && res.data) {
+                                Toast.makeText(this@ChatActivity, "تمام ✓", Toast.LENGTH_SHORT).show()
+                                loadGroupMembers()
+                            } else {
+                                Toast.makeText(this@ChatActivity, "تعذر تنفيذ الإجراء", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+            .setNegativeButton("إغلاق", null)
+        if (iAmAdmin) {
+            builder.setNeutralButton(if (groupAdminsOnly) "🔊 فتح الكلام للكل" else "🔇 المشرفون فقط") { _, _ ->
+                lifecycleScope.launch {
+                    val res = SupabaseApi.setGroupAdminsOnly(
+                        store.getMyPhoneHash(), store.getAuthTokenHash(), room.roomHash, !groupAdminsOnly
+                    )
+                    if (res is ApiResult.Success) {
+                        groupAdminsOnly = res.data
+                        applyAdminsOnlyGate()
+                        Toast.makeText(
+                            this@ChatActivity,
+                            if (groupAdminsOnly) "بقى المشرفون فقط يتكلموا 👑" else "الكلام بقى مفتوح للكل 🔊",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        Toast.makeText(this@ChatActivity, "تعذر تغيير الإعداد", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+        builder.show()
+    }
+
     private var groupPhotoTargetRoom: String = ""
 
     private val groupPhotoPicker = registerForActivityResult(
@@ -2443,6 +2525,7 @@ class ChatActivity : AppCompatActivity() {
         }
         if (room.isGroup) {
             pb.tvProfileMeta.append("\n\n📷 اضغط على الصورة لتغيير صورة الجروب")
+            pb.tvProfileMeta.append("\n👥 اضغط هنا لإدارة الأعضاء")
         }
         pb.tvProfileName.text = room.effectiveTitle()
         pb.tvProfileSub.text = when {
@@ -2464,6 +2547,10 @@ class ChatActivity : AppCompatActivity() {
         val dlg = MaterialAlertDialogBuilder(this).setView(pb.root).create()
         pb.btnProfileClose.setOnClickListener { dlg.dismiss() }
         if (room.isGroup) {
+            pb.tvProfileMeta.setOnClickListener {
+                dlg.dismiss()
+                showGroupMembersManager()
+            }
             val pick = View.OnClickListener {
                 groupPhotoTargetRoom = room.roomHash
                 groupPhotoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))

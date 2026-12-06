@@ -463,6 +463,50 @@ class LocalStore(context: Context) {
         } catch (_: Throwable) {}
     }
 
+    // --- Status privacy audience: mode all|only|except + hash set ---
+    fun getStatusAudience(): Pair<String, Set<String>> {
+        val mode = prefs.getString(KEY_STATUS_AUDIENCE_MODE, "all").orEmpty().ifBlank { "all" }
+        val set = try {
+            val arr = org.json.JSONArray(prefs.getString(KEY_STATUS_AUDIENCE_SET, "[]"))
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        } catch (_: Throwable) { emptySet() }
+        return mode to set
+    }
+
+    fun setStatusAudience(mode: String, hashes: Set<String>) {
+        val arr = org.json.JSONArray()
+        for (h in hashes) arr.put(h)
+        prefs.edit().putString(KEY_STATUS_AUDIENCE_MODE, mode).putString(KEY_STATUS_AUDIENCE_SET, arr.toString()).apply()
+    }
+
+    // --- My status archive (local history of what I posted) ---
+    fun addStatusArchive(kind: String, text: String, createdAtMs: Long) {
+        try {
+            val arr = org.json.JSONArray(prefs.getString(KEY_STATUS_ARCHIVE, "[]"))
+            arr.put(org.json.JSONObject().apply {
+                put("kind", kind)
+                put("text", text.take(500))
+                put("at", createdAtMs)
+            })
+            while (arr.length() > 60) arr.remove(0)
+            prefs.edit().putString(KEY_STATUS_ARCHIVE, arr.toString()).apply()
+        } catch (_: Throwable) {}
+    }
+
+    fun getStatusArchive(): List<Triple<String, String, Long>> {
+        return try {
+            val arr = org.json.JSONArray(prefs.getString(KEY_STATUS_ARCHIVE, "[]"))
+            (0 until arr.length()).map {
+                val o = arr.optJSONObject(it)
+                Triple(o?.optString("kind", "text").orEmpty(), o?.optString("text", "").orEmpty(), o?.optLong("at", 0L) ?: 0L)
+            }.reversed()
+        } catch (_: Throwable) { emptyList() }
+    }
+
+    fun clearStatusArchive() {
+        prefs.edit().remove(KEY_STATUS_ARCHIVE).apply()
+    }
+
     fun getAiProvider(): String = prefs.getString(KEY_AI_PROVIDER, AiHelper.PROVIDER_POLLINATIONS).orEmpty()
         .ifBlank { AiHelper.PROVIDER_POLLINATIONS }
 
@@ -719,6 +763,9 @@ class LocalStore(context: Context) {
         private const val KEY_LOCKED_CHATS = "locked_chats_v1"
         private const val KEY_CHAT_THEMES = "chat_themes_v1"
         private const val KEY_STARRED = "starred_messages_v1"
+        private const val KEY_STATUS_AUDIENCE_MODE = "status_audience_mode"
+        private const val KEY_STATUS_AUDIENCE_SET = "status_audience_set"
+        private const val KEY_STATUS_ARCHIVE = "status_archive_v1"
         private const val KEY_AUTO_OPEN = "auto_open_chat"
         private const val KEY_PENDING_PRIV = "pending_ecdh_priv"
         private const val KEY_PENDING_PUB = "pending_ecdh_pub"

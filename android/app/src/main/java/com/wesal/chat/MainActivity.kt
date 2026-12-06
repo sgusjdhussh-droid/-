@@ -1862,7 +1862,7 @@ class MainActivity : AppCompatActivity() {
                 if (text.isBlank()) {
                     Toast.makeText(this, "اكتب حاجة الأول", Toast.LENGTH_SHORT).show()
                 } else {
-                    askStatusDuration(StatusContent(kind = "text", text = text))
+                    askStatusAudience(StatusContent(kind = "text", text = text))
                 }
             }
             .setNegativeButton("إلغاء", null)
@@ -1947,6 +1947,60 @@ class MainActivity : AppCompatActivity() {
                 askStatusDuration(if (caption.isBlank()) content else content.copy(text = caption))
             }
             .setNegativeButton("من غير كلام") { _, _ -> askStatusDuration(content) }
+            .show()
+    }
+
+    /** Who can see this status? Keys are only wrapped for the chosen audience. */
+    private fun askStatusAudience(content: StatusContent) {
+        val (mode, _) = store.getStatusAudience()
+        val items = arrayOf(
+            "🌍 كل أصدقائي" + if (mode == "all") " ✓" else "",
+            "👥 ناس معينة بس..." + if (mode == "only") " ✓" else "",
+            "🚫 الكل إلا ناس معينة..." + if (mode == "except") " ✓" else ""
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("👁 مين يشوف الحالة؟")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
+                        store.setStatusAudience("all", emptySet())
+                        askStatusDuration(content)
+                    }
+                    1 -> pickStatusAudiencePeople(content, "only")
+                    2 -> pickStatusAudiencePeople(content, "except")
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun pickStatusAudiencePeople(content: StatusContent, mode: String) {
+        // candidate friends: my DM partners (hash -> display name)
+        val people = LinkedHashMap<String, String>()
+        for (room in store.getRooms()) {
+            if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && !room.blockedMe) {
+                people[room.partnerPhoneHash] = store.getCustomName(room.partnerPhoneHash).ifBlank { room.effectiveTitle() }
+            }
+        }
+        if (people.isEmpty()) {
+            Toast.makeText(this, "مفيش أصدقاء لسه تختار منهم", Toast.LENGTH_SHORT).show()
+            store.setStatusAudience("all", emptySet())
+            askStatusDuration(content)
+            return
+        }
+        val hashes = people.keys.toList()
+        val names = people.values.toTypedArray()
+        val (_, current) = store.getStatusAudience()
+        val checked = BooleanArray(hashes.size) { current.contains(hashes[it]) }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (mode == "only") "👥 مين يشوف؟" else "🚫 مين مييشوفش؟")
+            .setMultiChoiceItems(names, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton("تمام") { _, _ ->
+                val selected = hashes.filterIndexed { i, _ -> checked[i] }.toSet()
+                store.setStatusAudience(mode, selected)
+                askStatusDuration(content)
+            }
+            .setNegativeButton("إلغاء", null)
             .show()
     }
 

@@ -42,6 +42,10 @@ jobs:
           CODE=$?
           tail -n 60 /tmp/test.log
           if [ $CODE -ne 0 ]; then
+            echo "### Kotlin/unit test failure log (tail)" >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 160 /tmp/test.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
             python3 -c "
           import re
           lines=open('/tmp/test.log',errors='ignore').read().splitlines()

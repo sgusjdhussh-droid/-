@@ -25,6 +25,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Report keystore secret presence (value never printed)
+        run: |
+          if [ -n "${{ secrets.WESAL_KEYSTORE_BASE64 }}" ]; then
+            echo "KEYSTORE_SECRET_STATE=keystore-secret-present" >> "$GITHUB_ENV"
+            echo present > /tmp/keystore-secret-state.txt
+          else
+            echo "KEYSTORE_SECRET_STATE=keystore-secret-missing" >> "$GITHUB_ENV"
+            echo missing > /tmp/keystore-secret-state.txt
+          fi
+
+      - name: Upload keystore secret state
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.KEYSTORE_SECRET_STATE }}
+          path: /tmp/keystore-secret-state.txt
+
       - name: Download both release APKs
         env:
           GH_TOKEN: ${{ github.token }}

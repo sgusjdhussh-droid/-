@@ -400,14 +400,14 @@ class LocalStore(context: Context) {
 
         fun avatarColorFor(seed: String): Int {
             val palette = intArrayOf(
-                0xFF00897B.toInt(),
-                0xFF1E88E5.toInt(),
-                0xFF8E24AA.toInt(),
-                0xFFD81B60.toInt(),
-                0xFF3949AB.toInt(),
-                0xFF00ACC1.toInt(),
-                0xFFF4511E.toInt(),
-                0xFF43A047.toInt()
+                0xFF7C3AED.toInt(),
+                0xFF6366F1.toInt(),
+                0xFFA855F7.toInt(),
+                0xFFD946EF.toInt(),
+                0xFF8B5CF6.toInt(),
+                0xFF6D28D9.toInt(),
+                0xFF9333EA.toInt(),
+                0xFF5B5BD6.toInt()
             )
             val idx = (seed.hashCode() and 0x7FFFFFFF) % palette.size
             return palette[idx]

@@ -14,12 +14,12 @@
         android:pathData="M35,38 L61,38 C67.08,38 72,42.92 72,49 L72,62 C72,68.08 67.08,73 61,73 L44,73 L33,81 L37,73 L35,73 C28.92,73 24,68.08 24,62 L24,49 C24,42.92 28.92,38 35,38 Z" />
     <!-- Three dots inside front bubble -->
     <path
-        android:fillColor="#008069"
+        android:fillColor="#6D28D9"
         android:pathData="M37.5,55.5 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
     <path
-        android:fillColor="#008069"
+        android:fillColor="#6D28D9"
         android:pathData="M48,55.5 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
     <path
-        android:fillColor="#008069"
+        android:fillColor="#6D28D9"
         android:pathData="M58.5,55.5 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
 </vector>

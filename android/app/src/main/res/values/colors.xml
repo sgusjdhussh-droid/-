@@ -1,37 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Light theme palette -->
-    <color name="brand_primary">#008069</color>
-    <color name="brand_primary_dark">#006452</color>
-    <color name="brand_primary_soft">#D9F2EC</color>
+    <!-- Premium violet identity — light -->
+    <color name="brand_primary">#6D28D9</color>
+    <color name="brand_primary_dark">#4C1D95</color>
+    <color name="brand_accent">#A855F7</color>
+    <color name="brand_gradient_start">#7C3AED</color>
+    <color name="brand_gradient_end">#C026D3</color>
+    <color name="brand_primary_soft">#EDE9FE</color>
     <color name="brand_on_primary">#FFFFFF</color>
 
-    <color name="bg_app">#F5F7F8</color>
-    <color name="bg_chat">#EFEAE2</color>
+    <color name="bg_app">#F6F4FB</color>
+    <color name="bg_chat">#F2EFF9</color>
+    <color name="bg_chat_start">#F7F4FC</color>
+    <color name="bg_chat_end">#EEE9F8</color>
     <color name="bg_surface">#FFFFFF</color>
-    <color name="bg_surface_elevated">#F0F2F5</color>
+    <color name="bg_surface_elevated">#F1EDF9</color>
     <color name="bg_input">#FFFFFF</color>
-    <color name="bg_pill">#E4ECE9</color>
-    <color name="bg_banner">#E6F4F1</color>
+    <color name="bg_pill">#EAE4F6</color>
+    <color name="bg_banner">#F0EAFB</color>
 
-    <color name="divider">#E0E6E9</color>
+    <color name="divider">#E4DEF2</color>
 
-    <color name="bubble_out">#D9FDD3</color>
+    <color name="bubble_out_start">#7C3AED</color>
+    <color name="bubble_out_end">#9333EA</color>
+    <color name="bubble_out">#7C3AED</color>
     <color name="bubble_in">#FFFFFF</color>
-    <color name="bubble_reply_bg">#18000000</color>
+    <color name="bubble_reply_bg">#1A000000</color>
     <color name="bubble_reaction_bg">#FFFFFF</color>
-    <color name="bubble_highlight">#4000A884</color>
+    <color name="bubble_highlight">#407C3AED</color>
 
-    <color name="text_primary">#111B21</color>
-    <color name="text_secondary">#667781</color>
-    <color name="text_on_bubble_out">#111B21</color>
-    <color name="text_on_bubble_out_meta">#4F6D59</color>
-    <color name="text_on_bubble_in">#111B21</color>
-    <color name="text_on_bubble_in_meta">#667781</color>
+    <color name="text_primary">#1D1830</color>
+    <color name="text_secondary">#6F6884</color>
+    <color name="text_on_bubble_out">#FFFFFF</color>
+    <color name="text_on_bubble_out_meta">#E4DBFB</color>
+    <color name="text_on_bubble_in">#1D1830</color>
+    <color name="text_on_bubble_in_meta">#6F6884</color>
 
-    <color name="status_online">#1FA855</color>
-    <color name="status_typing">#008069</color>
-    <color name="status_read">#34B7F1</color>
+    <color name="status_online">#22B573</color>
+    <color name="status_typing">#7C3AED</color>
+    <color name="status_read">#DDD0FF</color>
     <color name="status_warn">#D97706</color>
     <color name="bg_warn">#FEF3C7</color>
     <color name="status_danger">#DC2626</color>

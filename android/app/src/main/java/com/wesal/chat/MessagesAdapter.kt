@@ -54,6 +54,10 @@ class MessagesAdapter(
     /** accountId -> display name, used to label senders inside group chats. */
     var groupSenderNames: Map<String, String> = emptyMap()
 
+    /** Set to true by the host after the first render: only messages arriving afterwards animate in. */
+    var animateNewMessages: Boolean = false
+    private val seenMsgKeys = HashSet<String>()
+
     private val bitmapCache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
@@ -81,6 +85,12 @@ class MessagesAdapter(
             is ChatRow.Msg -> {
                 if (holder is OutVH) holder.bind(row)
                 else if (holder is InVH) holder.bind(row)
+                val key = row.message.clientMsgId.ifBlank { "id:${row.message.id}" }
+                val isNew = seenMsgKeys.add(key)
+                if (isNew && animateNewMessages) {
+                    if (seenMsgKeys.size > 3000) seenMsgKeys.clear()
+                    UiKit.animateEntrance(holder.itemView, fromEnd = true)
+                }
             }
         }
     }

@@ -1,6 +1,5 @@
 package com.wesal.chat
 
-import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -13,6 +12,8 @@ class RoomsAdapter(
     private val onClick: (SavedRoom) -> Unit,
     private val onLongClick: (SavedRoom) -> Unit
 ) : ListAdapter<SavedRoom, RoomsAdapter.RoomVH>(Diff) {
+
+    private val seenRooms = HashSet<String>()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RoomVH {
         val binding = ItemRoomBinding.inflate(LayoutInflater.from(parent.context), parent, false)
@@ -27,8 +28,10 @@ class RoomsAdapter(
         fun bind(room: SavedRoom) {
             b.tvTitle.text = room.effectiveTitle()
             b.tvAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
-            val bg = (b.tvAvatar.background.mutate() as? GradientDrawable)
-            bg?.setColor(LocalStore.avatarColorFor(room.roomHash))
+            UiKit.avatarGradient(b.tvAvatar, room.roomHash)
+            if (seenRooms.add(room.roomHash)) {
+                UiKit.animateEntrance(b.root)
+            }
 
             b.viewOnline.visibility = if (room.partnerOnline) View.VISIBLE else View.GONE
 

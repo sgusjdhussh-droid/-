@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.drawable.GradientDrawable
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
@@ -81,6 +80,9 @@ class ChatActivity : AppCompatActivity() {
     private var voiceRecorder: MediaHelper.VoiceRecorder? = null
     private var isRecording: Boolean = false
     private var recTimerJob: Job? = null
+    private var didFirstRender: Boolean = false
+    private var typingDotsJob: Job? = null
+    private var lastSendModeHasText: Boolean? = null
 
     // Voice playback
     private var mediaPlayer: MediaPlayer? = null
@@ -230,6 +232,7 @@ class ChatActivity : AppCompatActivity() {
                 )
             }
             finish()
+            overridePendingTransition(R.anim.activity_close_enter, R.anim.activity_close_exit)
         }
         val isPhoneDm = room.isPhoneDm()
         b.btnShareCode.visibility = if (isPhoneDm || room.isAutoPaired()) View.GONE else View.VISIBLE
@@ -260,11 +263,29 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /** Animated "typing..." dots while the partner types; stops when the strip hides. */
+    private fun updateTypingDots(active: Boolean) {
+        if (!active || !UiKit.animationsEnabled(this)) {
+            typingDotsJob?.cancel()
+            typingDotsJob = null
+            return
+        }
+        if (typingDotsJob?.isActive == true) return
+        val base = "${room.effectiveTitle()} يكتب الآن"
+        typingDotsJob = lifecycleScope.launch {
+            var dots = 0
+            while (isActive) {
+                b.tvTypingLabel.text = base + ".".repeat(dots)
+                dots = (dots + 1) % 4
+                delay(450L)
+            }
+        }
+    }
+
     private fun updateHeaderText() {
         b.tvPartnerName.text = room.effectiveTitle()
         b.tvPartnerAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
-        (b.tvPartnerAvatar.background.mutate() as? GradientDrawable)
-            ?.setColor(LocalStore.avatarColorFor(room.roomHash))
+        UiKit.avatarGradient(b.tvPartnerAvatar, room.roomHash)
 
         if (room.iBlocked || room.blockedMe) {
             b.viewOnlineDot.visibility = View.GONE
@@ -282,6 +303,7 @@ class ChatActivity : AppCompatActivity() {
             b.typingStrip.visibility = View.GONE
             b.waitingBanner.visibility = View.GONE
             b.tvOfflineBar.visibility = if (consecutiveFailures >= 2) View.VISIBLE else View.GONE
+            updateTypingDots(false)
             return
         }
 
@@ -320,6 +342,7 @@ class ChatActivity : AppCompatActivity() {
             }
         }
 
+        updateTypingDots(b.typingStrip.visibility == View.VISIBLE)
         b.waitingBanner.visibility = if (!room.isAutoPaired() && memberCount < 2 && ps == null) View.VISIBLE else View.GONE
         b.tvOfflineBar.visibility = if (consecutiveFailures >= 2) View.VISIBLE else View.GONE
     }
@@ -433,6 +456,10 @@ class ChatActivity : AppCompatActivity() {
         val hasText = !b.etMessage.text.isNullOrBlank()
         b.btnSendOrMic.setImageResource(if (hasText) R.drawable.ic_send else R.drawable.ic_mic)
         b.btnSendOrMic.contentDescription = if (hasText) "إرسال" else "تسجيل صوتي"
+        if (lastSendModeHasText != null && lastSendModeHasText != hasText) {
+            UiKit.pop(b.btnSendOrMic)
+        }
+        lastSendModeHasText = hasText
     }
 
     private fun setupSearch() {
@@ -983,6 +1010,10 @@ class ChatActivity : AppCompatActivity() {
         }
 
         adapter.submitList(rows) {
+            if (!didFirstRender) {
+                didFirstRender = true
+                adapter.animateNewMessages = true
+            }
             if (scrollToEnd && rows.isNotEmpty()) {
                 scrollToBottom(smooth = false)
             }
@@ -1318,8 +1349,7 @@ class ChatActivity : AppCompatActivity() {
     private fun showBigProfile() {
         val pb = DialogProfileBinding.inflate(layoutInflater)
         pb.tvProfileAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
-        (pb.tvProfileAvatar.background.mutate() as? GradientDrawable)
-            ?.setColor(LocalStore.avatarColorFor(room.roomHash))
+        UiKit.avatarGradient(pb.tvProfileAvatar, room.roomHash)
         pb.tvProfileName.text = room.effectiveTitle()
         pb.tvProfileSub.text = when {
             room.isGroup -> "👥 مجموعة • ${if (room.groupMemberCount > 0) room.groupMemberCount else groupMembers.size} عضو"

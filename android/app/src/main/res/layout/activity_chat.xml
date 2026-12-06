@@ -4,7 +4,7 @@
     android:id="@+id/rootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_chat"
+    android:background="@drawable/bg_chat_gradient"
     android:layoutDirection="rtl"
     android:orientation="vertical">
 
@@ -415,7 +415,7 @@
         android:id="@+id/composerWrapper"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/bg_chat"
+        android:background="@android:color/transparent"
         android:paddingHorizontal="8dp"
         android:paddingTop="6dp"
         android:paddingBottom="8dp">

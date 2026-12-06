@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
@@ -58,6 +57,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var b: ActivityMainBinding
     private lateinit var store: LocalStore
     private lateinit var adapter: RoomsAdapter
+    private var allRooms: List<SavedRoom> = emptyList()
+    private var roomQuery: String = ""
 
     private var homePollJob: Job? = null
     private var pairPollJob: Job? = null
@@ -503,6 +504,14 @@ class MainActivity : AppCompatActivity() {
 
         b.btnAddByPhone.setOnClickListener { showAddFriendSheet() }
         b.btnCreateGroupHome.setOnClickListener { showCreateGroupSheet() }
+        b.etRoomSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                roomQuery = s?.toString().orEmpty()
+                applyRoomFilter()
+            }
+        })
         b.btnOpenContacts.setOnClickListener { showContactsSheet() }
         b.btnEmptyInvite.setOnClickListener {
             val invite = CryptoManager.buildAppInviteMessage(store.getDisplayName(), store.getMyPhoneE164())
@@ -589,7 +598,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshRoomsUi() {
         val rooms = store.getRooms()
-        if (::adapter.isInitialized) adapter.submitList(rooms)
+        if (::adapter.isInitialized) {
+            allRooms = rooms
+            applyRoomFilter()
+        }
         b.emptyChatsBox.visibility = if (rooms.isEmpty()) View.VISIBLE else View.GONE
         b.rvRooms.visibility = if (rooms.isEmpty()) View.GONE else View.VISIBLE
         if (store.isPhoneRegistered()) {
@@ -716,8 +728,7 @@ class MainActivity : AppCompatActivity() {
                 b.radarCard.visibility = View.GONE
                 b.incomingKnockCard.visibility = View.VISIBLE
                 b.tvKnockAvatar.text = hb.guestName.trim().firstOrNull()?.uppercase() ?: "ض"
-                (b.tvKnockAvatar.background.mutate() as? GradientDrawable)
-                    ?.setColor(LocalStore.avatarColorFor(hb.guestDeviceId.ifEmpty { hb.guestName }))
+                UiKit.avatarGradient(b.tvKnockAvatar, hb.guestDeviceId.ifEmpty { hb.guestName })
                 b.tvKnockName.text = "${hb.guestName} عايز يبدأ المحادثة معاك"
                 b.btnApproveKnock.isEnabled = true
                 b.btnApproveKnock.text = "قبول وبدء الشات الآن ✓"
@@ -1268,7 +1279,7 @@ class MainActivity : AppCompatActivity() {
     private fun bindContactAvatar(view: View, name: String, seed: String) {
         val tv = view.findViewById<TextView>(R.id.tvContactAvatar) ?: return
         tv.text = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
-        (tv.background.mutate() as? GradientDrawable)?.setColor(LocalStore.avatarColorFor(seed))
+        UiKit.avatarGradient(tv, seed)
     }
 
     private fun groupCandidates(): List<PhoneUser> {
@@ -1325,7 +1336,7 @@ class MainActivity : AppCompatActivity() {
             view.findViewById<TextView>(R.id.tvMemberPhone).text = CryptoManager.formatPhonePretty(user.phoneDisplay)
             val avatar = view.findViewById<TextView>(R.id.tvMemberAvatar)
             avatar.text = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
-            (avatar.background.mutate() as? GradientDrawable)?.setColor(LocalStore.avatarColorFor(user.phoneHash))
+            UiKit.avatarGradient(avatar, user.phoneHash)
             view.setOnClickListener {
                 cb.isChecked = !cb.isChecked
                 if (cb.isChecked) selected.add(user.phoneHash) else selected.remove(user.phoneHash)
@@ -1926,10 +1937,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Home room search: filters the already-loaded local list (no backend involved). */
+    private fun applyRoomFilter() {
+        if (!::adapter.isInitialized) return
+        val q = roomQuery.trim()
+        val filtered = if (q.isBlank()) allRooms else allRooms.filter {
+            it.effectiveTitle().contains(q, ignoreCase = true) ||
+                it.lastPreview.contains(q, ignoreCase = true) ||
+                it.partnerPhoneDisplay.contains(q)
+        }
+        adapter.submitList(filtered)
+    }
+
     private fun openChat(roomHash: String) {
         startActivity(
             Intent(this, ChatActivity::class.java).putExtra(ChatActivity.EXTRA_ROOM_HASH, roomHash)
         )
+        overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

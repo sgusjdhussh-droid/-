@@ -11,11 +11,12 @@ import java.net.URLEncoder
 /**
  * Wesal AI — smart, free, and always on.
  *
- * Linked to Google: the primary provider is Google Gemini (the user's own free
- * AI Studio key). When no Gemini key is set — or Gemini is unreachable — we fall
- * back to the free no-key chain (Mistral via Pollinations, then Meta Llama 3.3
- * via DuckDuckGo AI) and finally the on-device [LocalAi], so the assistant
- * answers every time and never hangs. No OpenAI is used anywhere.
+ * Keyless by default: the user never enters any API key. The free chain is
+ * LLM7's anonymous lane (gpt-oss / turbo models, "unused" key), then the
+ * keyless Pollinations endpoint, then Meta Llama 3.3 via DuckDuckGo AI, and
+ * finally the on-device [LocalAi] — so the assistant answers every time and
+ * never hangs. Google Gemini / Groq stay available as an optional upgrade
+ * with the user's own free key. No OpenAI is used anywhere.
  *
  * Privacy rule (unchanged): the AI NEVER reads chats on its own; it only
  * processes text the user explicitly types, pastes, or confirms to summarize.
@@ -83,10 +84,12 @@ object AiHelper {
         }
         if (!keyAnswer.isNullOrBlank()) return@withContext ApiResult.Success(keyAnswer.trim())
 
-        // 2) free online chain (no key, no OpenAI): Mistral -> Llama 3.3 -> local.
-        // Hard ceiling: never let the user stare at "typing" for more than ~25s.
+        // 2) free online chain — NO key at all: LLM7 anonymous -> Pollinations
+        // keyless -> DuckDuckGo Llama 3.3 -> local. Hard ceiling ~25s so the
+        // user never stares at "typing" forever.
         val freeAnswer: String? = kotlinx.coroutines.withTimeoutOrNull(25_000L) {
-            runCatching { askPollinations(messages, "mistral") }.getOrNull()?.takeIf { it.isNotBlank() }
+            runCatching { askLlm7(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: runCatching { askPollinations(messages, "gpt-oss-20b") }.getOrNull()?.takeIf { it.isNotBlank() }
                 ?: runCatching { askDuckDuckGo(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
         }
         if (!freeAnswer.isNullOrBlank()) return@withContext ApiResult.Success(freeAnswer.trim())
@@ -169,13 +172,50 @@ object AiHelper {
 
     // ---------------- free online providers (no key) ----------------
 
+    /**
+     * LLM7 anonymous lane — genuinely keyless (the documented anonymous key is
+     * the literal string "unused"). Tries the verified free turbo models, then
+     * the "default" selector. Any failure throws so the chain moves on.
+     */
+    private fun askLlm7(messages: List<Pair<String, String>>): String {
+        var lastError: Throwable? = null
+        for (model in listOf("gpt-oss:20b", "default")) {
+            try {
+                val body = JSONObject().apply {
+                    put("model", model)
+                    put("messages", messagesJson(messages))
+                    put("max_tokens", 900)
+                }
+                val out = extractOpenAiText(
+                    httpPostJson(
+                        "https://api.llm7.io/v1/chat/completions",
+                        body,
+                        mapOf("Authorization" to "Bearer unused"),
+                        readTimeoutMs = 13_000
+                    )
+                )
+                if (out.isNotBlank()) return out
+            } catch (e: Throwable) {
+                lastError = e
+            }
+        }
+        throw RuntimeException("llm7 failed", lastError)
+    }
+
     private fun askPollinations(messages: List<Pair<String, String>>, model: String): String {
         val body = JSONObject().apply {
             put("model", model)
             put("messages", messagesJson(messages))
             put("private", true)
         }
-        return extractOpenAiText(httpPostJson("https://text.pollinations.ai/", body, readTimeoutMs = 16_000))
+        // OpenAI-compatible keyless endpoint; legacy root endpoint as fallback.
+        return runCatching {
+            extractOpenAiText(
+                httpPostJson("https://text.pollinations.ai/openai/chat/completions", body, readTimeoutMs = 14_000)
+            )
+        }.getOrElse {
+            extractOpenAiText(httpPostJson("https://text.pollinations.ai/", body, readTimeoutMs = 10_000))
+        }
     }
 
     /**

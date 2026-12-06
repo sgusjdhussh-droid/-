@@ -347,8 +347,8 @@ class LocalStore(context: Context) {
     }
 
     // --- Wesal AI (free by default; optional own API key) ---
-    fun getAiProvider(): String = prefs.getString(KEY_AI_PROVIDER, AiHelper.PROVIDER_GEMINI).orEmpty()
-        .ifBlank { AiHelper.PROVIDER_GEMINI }
+    fun getAiProvider(): String = prefs.getString(KEY_AI_PROVIDER, AiHelper.PROVIDER_POLLINATIONS).orEmpty()
+        .ifBlank { AiHelper.PROVIDER_POLLINATIONS }
 
     fun setAiProvider(provider: String) {
         prefs.edit().putString(KEY_AI_PROVIDER, provider).apply()

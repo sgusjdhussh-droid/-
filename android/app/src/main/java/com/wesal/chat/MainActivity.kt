@@ -340,7 +340,7 @@ class MainActivity : AppCompatActivity() {
                             unreadCount = dm.unreadCount,
                             partnerOnline = dm.partnerOnline
                         )
-                        store.saveRoom(savedRoom)
+                        store.upsertRoom(savedRoom)
                     }
                 }
                 withContext(Dispatchers.Main) {
@@ -1081,7 +1081,7 @@ class MainActivity : AppCompatActivity() {
                         blockedMe = partner.blockedMe,
                         partnerOnline = partner.isOnline
                     )
-                    store.saveRoom(savedRoom)
+                    store.upsertRoom(savedRoom)
                     withContext(Dispatchers.Main) { openChat(finalRoomHash) }
                 }
                 is ApiResult.Error -> withContext(Dispatchers.Main) {

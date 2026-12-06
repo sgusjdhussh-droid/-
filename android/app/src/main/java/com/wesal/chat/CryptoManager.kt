@@ -436,12 +436,13 @@ object CryptoManager {
      * shared messages, invites) and returns it as canonical E.164, or null.
      */
     fun extractPhoneCandidate(text: String, defaultCountryDial: String = "20"): String? {
-        normalizePhoneE164(text, defaultCountryDial)?.let { return it }
+        // Search digit runs first: whole-text normalization would glue a
+        // country dial onto an already-international number buried in text.
         val candidates = Regex("""\+?[0-9][0-9\s\-()]{6,}[0-9]""").findAll(normalizeDigits(text))
         for (m in candidates) {
             normalizePhoneE164(m.value, defaultCountryDial)?.let { return it }
         }
-        return null
+        return normalizePhoneE164(text, defaultCountryDial)
     }
 
     fun sha256Hex(input: String): String {

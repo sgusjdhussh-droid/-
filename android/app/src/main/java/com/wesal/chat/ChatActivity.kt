@@ -328,8 +328,9 @@ class ChatActivity : AppCompatActivity() {
             if (room.isGroup) {
                 menu.menu.add(0, 12, 8, "👥 إدارة أعضاء الجروب والمشرفين")
             }
-            menu.menu.add(0, 3, 9, "🗑️ حذف الدردشة نهائيًا (من السيرفر)")
-            menu.menu.add(0, 4, 10, "🚪 مغادرة وحذف المحادثة")
+            menu.menu.add(0, 14, 9, "📄 تصدير المحادثة كنص")
+            menu.menu.add(0, 3, 10, "🗑️ حذف الدردشة نهائيًا (من السيرفر)")
+            menu.menu.add(0, 4, 11, "🚪 مغادرة وحذف المحادثة")
             menu.setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> showShareCodeDialog()
@@ -344,6 +345,7 @@ class ChatActivity : AppCompatActivity() {
                     11 -> toggleChatLock()
                     12 -> showGroupMembersManager()
                     13 -> if (store.isAiCompanionEnabled(room.roomHash)) confirmStopAiCompanion() else confirmStartAiCompanion()
+                    14 -> confirmExportChat()
                 }
                 true
             }
@@ -644,7 +646,8 @@ class ChatActivity : AppCompatActivity() {
                 renderMessages(scrollToEnd = false)
                 if (searchQuery.isNotEmpty()) {
                     val matches = messages.count {
-                        !it.isDeleted && it.text.contains(searchQuery, ignoreCase = true)
+                        !it.isDeleted && (it.text.contains(searchQuery, ignoreCase = true) ||
+                            (it.msgType == "file" && it.fileName.contains(searchQuery, ignoreCase = true)))
                     }
                     b.tvSearchCount.text = "$matches نتيجة"
                 } else {
@@ -2134,7 +2137,10 @@ class ChatActivity : AppCompatActivity() {
             !(it.disappearSec > 0 && it.id > 0L && nowMs - it.createdAtMs > it.disappearSec * 1000L)
         }
         val visible = if (searchQuery.isNotBlank()) {
-            alive.filter { !it.isDeleted && it.text.contains(searchQuery, ignoreCase = true) }
+            alive.filter {
+                !it.isDeleted && (it.text.contains(searchQuery, ignoreCase = true) ||
+                    (it.msgType == "file" && it.fileName.contains(searchQuery, ignoreCase = true)))
+            }
         } else {
             alive
         }
@@ -2211,6 +2217,85 @@ class ChatActivity : AppCompatActivity() {
                 highlightedMsgId = -1L
                 renderMessages(scrollToEnd = false)
             }
+        }
+    }
+
+    // --- Export chat as a plain-text file (local, user-initiated) ---
+
+    private fun confirmExportChat() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("📄 تصدير المحادثة كنص")
+            .setMessage("هنعمل ملف نصي (.txt) فيه رسائل المحادثة المحمّلة حاليًا على جهازك بصيغة مقروءة، وتقدر تشاركه أو تحفظه من قائمة المشاركة. خد بالك: الملف هيكون نص صريح مش مشفر — شاركه بس مع اللي تثق فيهم.")
+            .setPositiveButton("تصدير 📄") { _, _ -> doExportChat() }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun doExportChat() {
+        Toast.makeText(this, "جاري تجهيز ملف المحادثة… 📄", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) { buildChatExportFile() }
+            if (file == null) {
+                Toast.makeText(this@ChatActivity, "تعذر عمل ملف التصدير", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            try {
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    this@ChatActivity, packageName + ".fileprovider", file
+                )
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "محادثة وصال — ${room.effectiveTitle()}")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(intent, "تصدير المحادثة عبر…"))
+            } catch (_: Throwable) {
+                Toast.makeText(this@ChatActivity, "تعذرت مشاركة ملف التصدير", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun buildChatExportFile(): java.io.File? {
+        return try {
+            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+            val sorted = messages
+                .filter { !it.isDeleted && !it.decryptFailed }
+                .sortedBy { it.createdAtMs }
+            val partnerTitle = room.effectiveTitle()
+            val sb = StringBuilder()
+            sb.appendLine("محادثة وصال — $partnerTitle")
+            sb.appendLine("اتصدّرت: ${fmt.format(java.util.Date())}")
+            sb.appendLine("عدد الرسائل: ${sorted.size}")
+            sb.appendLine("----------------------------------------")
+            for (m in sorted) {
+                if (m.systemEvent.isNotBlank()) {
+                    sb.appendLine("— ${m.systemEvent} —")
+                    continue
+                }
+                val who = when {
+                    m.senderDeviceId == deviceId -> "أنت"
+                    m.isAi -> "وصال AI 🤖"
+                    room.isGroup -> "عضو"
+                    else -> partnerTitle
+                }
+                val body = when {
+                    m.pollQuestion.isNotBlank() -> "📊 استطلاع: ${m.pollQuestion}"
+                    m.msgType == "image" -> "📷 صورة" + if (m.text.isNotBlank()) " — ${m.text}" else ""
+                    m.msgType == "voice" -> "🎤 رسالة صوتية (${m.durationSec} ثانية)"
+                    m.msgType == "file" -> "📎 ملف: ${m.fileName.ifBlank { "ملف" }} (${FileStorage.formatSize(m.fileSize)})"
+                    m.msgType == "sticker" -> "🏷️ ستيكر"
+                    else -> m.text
+                }
+                val editedMark = if (m.edited) " (معدّلة)" else ""
+                sb.appendLine("[${fmt.format(java.util.Date(m.createdAtMs))}] $who: $body$editedMark")
+            }
+            val dir = java.io.File(cacheDir, "chat_exports").apply { mkdirs() }
+            val out = java.io.File(dir, "wesal-chat-${room.roomHash.take(8)}.txt")
+            out.writeText(sb.toString(), Charsets.UTF_8)
+            out
+        } catch (_: Throwable) {
+            null
         }
     }
 

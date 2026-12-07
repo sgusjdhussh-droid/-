@@ -91,35 +91,98 @@ object AiHelper {
     }
 
     /**
-     * Text-to-image generation (keyless Pollinations image service, Flux
-     * first then Turbo). Returns real image bytes (JPEG/PNG) or null.
+     * Text-to-image generation via the free AI Horde community grid
+     * (completely different method from the old Pollinations service):
+     * submit an async job with the anonymous key, poll until a volunteer
+     * GPU finishes, then download the produced image (R2 URL or base64).
+     * Proven live; usually takes about a minute. Returns real image
+     * bytes (JPEG/PNG/WebP) or null.
      */
     suspend fun generateImage(prompt: String): ByteArray? = withContext(Dispatchers.IO) {
-        val clean = prompt.trim().take(400)
+        val clean = prompt.trim().take(600)
         if (clean.isBlank()) return@withContext null
-        val enc = try {
-            java.net.URLEncoder.encode(clean, "UTF-8")
-        } catch (_: Throwable) {
-            return@withContext null
+        val headers = mapOf("apikey" to "0000000000", "Client-Agent" to "WesalApp:1.53:android")
+        val jobId = runCatching {
+            val body = JSONObject().apply {
+                put("prompt", clean)
+                put("params", JSONObject().apply {
+                    put("width", 512)
+                    put("height", 512)
+                    put("steps", 20)
+                    put("n", 1)
+                })
+                put("models", JSONArray().put("stable_diffusion"))
+                put("nsfw", false)
+                put("censor_nsfw", true)
+                put("trusted_workers", false)
+            }
+            val raw = httpPostJson(
+                "https://stablehorde.net/api/v2/generate/async", body, headers, readTimeoutMs = 30_000
+            )
+            JSONObject(raw).optString("id", "")
+        }.getOrNull()
+        if (jobId.isNullOrBlank()) return@withContext null
+
+        val deadline = System.currentTimeMillis() + 175_000L
+        var done = false
+        while (System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(5_000L)
+            val check = runCatching {
+                JSONObject(httpGetJson("https://stablehorde.net/api/v2/generate/check/$jobId", headers))
+            }.getOrNull() ?: continue
+            if (check.optBoolean("faulted", false)) return@withContext null
+            if (check.optBoolean("done", false)) {
+                done = true
+                break
+            }
         }
-        val seed = (clean.hashCode() and 0x7fffffff) % 100_000
-        val urls = listOf(
-            "https://image.pollinations.ai/prompt/$enc?width=1024&height=1024&seed=$seed&nologo=true&model=flux",
-            "https://image.pollinations.ai/prompt/$enc?width=768&height=768&seed=${seed + 7}&nologo=true&model=flux"
-        )
-        for (url in urls) {
-            val bytes = runCatching { httpGetBytes(url, 90_000) }.getOrNull()
-            if (bytes != null && bytes.size > 8_000 && isImageBytes(bytes)) return@withContext bytes
+        if (!done) return@withContext null
+
+        val imgRef = runCatching {
+            val raw = httpGetJson("https://stablehorde.net/api/v2/generate/status/$jobId", headers)
+            val gens = JSONObject(raw).optJSONArray("generations")
+            if (gens == null || gens.length() == 0) ""
+            else gens.getJSONObject(0).optString("img", "")
+        }.getOrNull()
+        if (imgRef.isNullOrBlank()) return@withContext null
+
+        val bytes = runCatching {
+            if (imgRef.startsWith("http")) httpGetBytes(imgRef, 60_000)
+            else android.util.Base64.decode(imgRef, android.util.Base64.DEFAULT)
+        }.getOrNull()
+        if (bytes != null && bytes.size > 8_000 && isImageBytes(bytes)) bytes else null
+    }
+
+    private fun httpGetJson(url: String, headers: Map<String, String>): String {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 12_000
+                readTimeout = 30_000
+                setRequestProperty("User-Agent", "WesalApp/1.53 Android")
+                for ((k, v) in headers) setRequestProperty(k, v)
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw RuntimeException("HTTP $code")
+            return text
+        } finally {
+            conn?.disconnect()
         }
-        null
     }
 
     private fun isImageBytes(bytes: ByteArray): Boolean {
-        if (bytes.size < 4) return false
+        if (bytes.size < 12) return false
         val jpeg = bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
         val png = bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
             bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
-        return jpeg || png
+        val webp = bytes[0] == 0x52.toByte() && bytes[1] == 0x49.toByte() &&
+            bytes[2] == 0x46.toByte() && bytes[3] == 0x46.toByte() &&
+            bytes[8] == 0x57.toByte() && bytes[9] == 0x45.toByte() &&
+            bytes[10] == 0x42.toByte() && bytes[11] == 0x50.toByte()
+        return jpeg || png || webp
     }
 
     private fun httpGetBytes(url: String, timeoutMs: Int): ByteArray {

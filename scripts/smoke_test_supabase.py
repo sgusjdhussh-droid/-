@@ -443,6 +443,37 @@ def test_rls_blocked() -> None:
     print("RLS_BLOCKED_DIRECT_TABLE_ACCESS_OK")
 
 
+def test_file_chunks_flow() -> None:
+    """Files travel as encrypted-blob chunks in Postgres (v1.53+ method)."""
+    import base64 as _b64
+    import os as _os
+    room = "b" * 64
+    msg = str(uuid.uuid4())
+    blob = _os.urandom(600_000)
+    ch = 256 * 1024
+    rows = [{"room_hash": room, "msg_id": msg, "idx": i // ch,
+             "data": _b64.b64encode(blob[i:i + ch]).decode()} for i in range(0, len(blob), ch)]
+    headers = {"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}", "Content-Type": "application/json"}
+    req = urllib.request.Request(
+        f"{BASE_URL}/rest/v1/wesal_file_chunks",
+        data=json.dumps(rows).encode(),
+        headers={**headers, "Prefer": "resolution=merge-duplicates"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        assert resp.status in (200, 201), f"chunk insert HTTP {resp.status}"
+    q = f"?room_hash=eq.{room}&msg_id=eq.{msg}&select=data&order=idx.asc"
+    req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{q}", headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        got_rows = json.loads(resp.read())
+    got = b"".join(_b64.b64decode(r["data"]) for r in got_rows)
+    assert got == blob, "chunk roundtrip mismatch"
+    req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{q}", headers=headers, method="DELETE")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        assert resp.status in (200, 204), f"chunk delete HTTP {resp.status}"
+    print("FILE_CHUNKS_ROUNDTRIP_OK")
+
+
 def main() -> None:
     test_messaging_flow()
     test_auto_pairing_flow()
@@ -453,6 +484,7 @@ def main() -> None:
     test_edit_message_flow()
     test_social_discover_flow()
     test_rls_blocked()
+    test_file_chunks_flow()
 
 
 if __name__ == "__main__":

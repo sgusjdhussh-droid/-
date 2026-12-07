@@ -783,6 +783,17 @@ class MainActivity : AppCompatActivity() {
                 applyRoomFilter()
             }
         })
+        b.btnArchivedEntry.setOnClickListener {
+            showingArchivedRooms = !showingArchivedRooms
+            lastRoomsUiSnapshot = null
+            refreshRoomsUi()
+        }
+        // Home search opens the global (rooms + messages) search screen.
+        b.etRoomSearch.focusable = false
+        b.etRoomSearch.setOnClickListener {
+            startActivity(Intent(this, GlobalSearchActivity::class.java))
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
         b.btnOpenContacts.setOnClickListener { showContactsSheet() }
         b.btnEmptyInvite.setOnClickListener {
             val invite = CryptoManager.buildAppInviteMessage(store.getDisplayName(), store.getMyPhoneE164())
@@ -868,9 +879,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var lastRoomsUiSnapshot: List<SavedRoom>? = null
+    private var showingArchivedRooms = false
 
     private fun refreshRoomsUi() {
         val rooms = store.getRooms()
+        val archivedCount = rooms.count { it.archived }
+        if (archivedCount > 0 || showingArchivedRooms) {
+            b.btnArchivedEntry.visibility = View.VISIBLE
+            b.btnArchivedEntry.text = if (showingArchivedRooms) {
+                "← الرجوع إلى كل المحادثات"
+            } else {
+                "📥 المحادثات المؤرشفة ($archivedCount)"
+            }
+        } else {
+            b.btnArchivedEntry.visibility = View.GONE
+        }
         // The 8s home poll re-parsed and re-diffed the whole rooms list
         // even when nothing had changed — skip the UI work entirely then.
         if (rooms == lastRoomsUiSnapshot && ::adapter.isInitialized) {
@@ -1401,12 +1424,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun toggleArchiveRoom(room: SavedRoom) {
+        val nowArchived = !room.archived
+        store.updateRoom(room.roomHash) { it.copy(archived = nowArchived) }
+        lastRoomsUiSnapshot = null
+        refreshRoomsUi()
+        Toast.makeText(
+            this,
+            if (nowArchived) "اتأرشفت 📥 — هتلاقيها في «المحادثات المؤرشفة»" else "رجعت لقائمة المحادثات 📤",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
     private fun showRoomOptionsDialog(room: SavedRoom) {
         if (!room.isGroup && room.partnerPhoneHash.isNotBlank()) {
             val custom = store.getCustomName(room.partnerPhoneHash)
             MaterialAlertDialogBuilder(this)
                 .setTitle(room.effectiveTitle())
-                .setItems(arrayOf("✏️ تسمية الصديق باسم من عندي", "🙈 إخفاء المحادثة والصديق", if (store.isChatLocked(room.roomHash)) "🔓 فك قفل المحادثة" else "🔒 قفل المحادثة برمز سري", "🔐 معلومات التشفير", "🚪 مغادرة وحذف المحادثة")) { _, which ->
+                .setItems(arrayOf("✏️ تسمية الصديق باسم من عندي", "🙈 إخفاء المحادثة والصديق", if (store.isChatLocked(room.roomHash)) "🔓 فك قفل المحادثة" else "🔒 قفل المحادثة برمز سري", "🔐 معلومات التشفير", if (room.archived) "📤 إلغاء أرشفة المحادثة" else "📥 أرشفة المحادثة", "🚪 مغادرة وحذف المحادثة")) { _, which ->
                     when (which) {
                         0 -> promptRenameFriend(room, custom)
                         1 -> {
@@ -1421,26 +1456,31 @@ class MainActivity : AppCompatActivity() {
                             Toast.makeText(this, if (nowLocked) "المحادثة بقت مقفلة 🔒" else "اتفتح القفل 🔓", Toast.LENGTH_SHORT).show()
                         }
                         3 -> showAutoPairedInfoDialog(room)
-                        4 -> confirmLeaveRoom(room)
+                        4 -> toggleArchiveRoom(room)
+                        5 -> confirmLeaveRoom(room)
                     }
                 }
                 .show()
         } else if (room.isAutoPaired()) {
             MaterialAlertDialogBuilder(this)
                 .setTitle(room.effectiveTitle())
-                .setItems(arrayOf("🔒 معلومات التشفير", "🚪 مغادرة وحذف المحادثة")) { _, which ->
-                    if (which == 0) showAutoPairedInfoDialog(room)
-                    else confirmLeaveRoom(room)
+                .setItems(arrayOf("🔒 معلومات التشفير", if (room.archived) "📤 إلغاء أرشفة المحادثة" else "📥 أرشفة المحادثة", "🚪 مغادرة وحذف المحادثة")) { _, which ->
+                    when (which) {
+                        0 -> showAutoPairedInfoDialog(room)
+                        1 -> toggleArchiveRoom(room)
+                        else -> confirmLeaveRoom(room)
+                    }
                 }
                 .show()
         } else {
             MaterialAlertDialogBuilder(this)
                 .setTitle(room.effectiveTitle())
-                .setItems(arrayOf("عرض / نسخ كود المحادثة", "مشاركة الدعوة", "مغادرة وحذف المحادثة")) { _, which ->
+                .setItems(arrayOf("عرض / نسخ كود المحادثة", "مشاركة الدعوة", if (room.archived) "📤 إلغاء أرشفة المحادثة" else "📥 أرشفة المحادثة", "مغادرة وحذف المحادثة")) { _, which ->
                     when (which) {
                         0 -> showLegacyShareDialog(room)
                         1 -> shareInvite(room)
-                        2 -> confirmLeaveRoom(room)
+                        2 -> toggleArchiveRoom(room)
+                        3 -> confirmLeaveRoom(room)
                     }
                 }
                 .show()
@@ -3357,6 +3397,7 @@ class MainActivity : AppCompatActivity() {
         // hidden friends stay out of the list (behind the secret PIN), and my
         // own nicknames for friends win over their profile names.
         val visible = allRooms
+            .filter { it.archived == showingArchivedRooms }
             .filter { it.isGroup || it.partnerPhoneHash.isBlank() || !store.isHiddenContact(it.partnerPhoneHash) }
             .map { room ->
                 val custom = if (!room.isGroup) store.getCustomName(room.partnerPhoneHash) else ""

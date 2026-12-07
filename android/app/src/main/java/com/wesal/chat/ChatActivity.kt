@@ -214,6 +214,10 @@ class ChatActivity : AppCompatActivity() {
             messages.clear()
             messages.addAll(cached)
             renderMessages(scrollToEnd = true)
+            val highlightId = intent.getLongExtra(EXTRA_HIGHLIGHT_MSG_ID, 0L)
+            if (highlightId > 0L) {
+                b.rvMessages.postDelayed({ jumpToMessage(highlightId) }, 450L)
+            }
             // Messages that were mid-send when the app died would otherwise
             // sit at "sending" forever: retry them once (the server dedupes
             // by client id, so this can never send a message twice).
@@ -4005,6 +4009,7 @@ class ChatActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ROOM_HASH = "extra_room_hash"
+        const val EXTRA_HIGHLIGHT_MSG_ID = "extra_highlight_msg_id"
         const val EXTRA_DRAFT_TEXT = "extra_draft_text"
     }
 }

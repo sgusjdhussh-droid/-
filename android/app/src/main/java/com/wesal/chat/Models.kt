@@ -31,6 +31,7 @@ data class SavedRoom(
     val disappearingHours: Int = 0,
     val pinnedMsgId: Long = 0L,
     val pinnedPreview: String = "",
+    val archived: Boolean = false,
     val partnerAvatarVer: Long = 0L,
     val createdAt: Long = System.currentTimeMillis()
 ) {
@@ -79,6 +80,7 @@ data class SavedRoom(
         put("lastMsgRead", lastMsgRead)
         put("disappearingHours", disappearingHours)
         put("pinnedMsgId", pinnedMsgId)
+        put("archived", archived)
         put("partnerAvatarVer", partnerAvatarVer)
         put("pinnedPreview", pinnedPreview)
         put("createdAt", createdAt)
@@ -113,6 +115,7 @@ data class SavedRoom(
             lastMsgRead = o.optBoolean("lastMsgRead", false),
             disappearingHours = o.optInt("disappearingHours", 0),
             pinnedMsgId = o.optLong("pinnedMsgId", 0L),
+            archived = o.optBoolean("archived", false),
             partnerAvatarVer = o.optLong("partnerAvatarVer", 0L),
             pinnedPreview = o.optString("pinnedPreview", ""),
             createdAt = o.optLong("createdAt", System.currentTimeMillis())

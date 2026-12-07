@@ -664,9 +664,9 @@ class AiChatActivity : AppCompatActivity() {
     /** Voice style for spoken replies and the voice call (pitch-shaped model voice). */
     private fun promptAiVoiceStyle() {
         val labels = arrayOf(
-            "🎙️ الطبيعي — صوت نموذج AI",
-            "👩 صوت بنت — نموذج AI",
-            "👨 صوت راجل — نموذج AI"
+            "🎙️ مصري طبيعي — صوت راجل (شاكر)",
+            "👩 مصري — صوت بنت (سلمى)",
+            "👨 مصري أعمق — راجل هادي (شاكر)"
         )
         MaterialAlertDialogBuilder(this)
             .setTitle("🔊 صوت الردود والمكالمة")

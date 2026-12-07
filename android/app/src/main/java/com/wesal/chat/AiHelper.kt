@@ -545,6 +545,10 @@ object AiHelper {
     suspend fun synthesizeSpeech(text: String, voiceStyle: Int = 0): ByteArray? = withContext(Dispatchers.IO) {
         val clean = cleanForSpeech(text)
         if (clean.isBlank()) return@withContext null
+        // 1) real Egyptian neural voices straight from the device (Edge ar-EG)
+        val byEdge = runCatching { EdgeTts.synthesize(clean, voiceStyle) }.getOrNull()
+        if (byEdge != null && byEdge.size > 500) return@withContext byEdge
+        // 2) server model voices (Gemini via wesal-voice), 3) legacy ai-chat TTS
         val byVoiceFn = runCatching {
             val body = JSONObject()
                 .put("text", clean.take(450))

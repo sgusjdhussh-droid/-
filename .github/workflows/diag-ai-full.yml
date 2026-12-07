@@ -1,0 +1,24 @@
+name: Full AI live battery
+
+on:
+  push:
+    branches:
+      - 'arena/73910536-repo'
+    paths:
+      - 'scripts/diag_ai_full.py'
+      - '.github/workflows/diag-ai-full.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run full AI battery
+        run: |
+          python3 scripts/diag_ai_full.py | tee /tmp/ai.txt || true
+          grep -E "^AITEST" /tmp/ai.txt | while IFS= read -r line; do echo "::error title=ai::$line"; done

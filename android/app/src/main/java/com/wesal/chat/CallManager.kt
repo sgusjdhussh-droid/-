@@ -23,14 +23,30 @@ object CallManager {
         fun onCallState(state: State, reason: String)
     }
 
-    /** Media engine hook (M2: WebRTC). M1 runs signalling-only. */
-    interface Engine {
-        fun onOutgoingOffer(callId: String): String // returns SDP
-        fun onIncomingOffer(callId: String, sdp: String)
-        fun onAnswer(callId: String, sdp: String)
-        fun onRemoteIce(callId: String, candidates: JSONArray)
+    /** Callbacks the media engine uses to drive this state machine. */
+    interface EngineCallback {
+        fun onLocalOffer(callId: String, sdp: String)
+        fun onLocalAnswer(callId: String, sdp: String)
+        fun onLocalIce(callId: String, candidates: JSONArray)
         fun onConnected(callId: String)
-        fun teardown(callId: String)
+        fun onIceFailed(callId: String)
+        fun onStats(callId: String, stats: CallStats)
+    }
+
+    /**
+     * The frozen media-engine contract (M2a). CallManager never changes
+     * for an engine again; implementations fill this in behind it.
+     */
+    interface Engine {
+        var callback: EngineCallback?
+        fun createOffer(callId: String)
+        fun handleOffer(callId: String, sdp: String)
+        fun handleAnswer(callId: String, sdp: String)
+        fun addIce(callId: String, candidates: JSONArray)
+        fun setMuted(muted: Boolean)
+        fun setSpeaker(on: Boolean)
+        fun stats(): CallStats
+        fun dispose(callId: String)
     }
 
     @Volatile
@@ -49,7 +65,7 @@ object CallManager {
         private set
 
     /** Set by the hosting ChatActivity: encrypts + uploads one signal. */
-    var transport: ((roomHash: String, callJson: String) -> Unit)? = null
+    var transport: ((roomHash: String, callJson: String, isPing: Boolean) -> Unit)? = null
 
     /** Set by CallActivity while it is on screen. */
     var listener: Listener? = null
@@ -61,6 +77,53 @@ object CallManager {
     private var endedDurationMs: Long = 0L
 
     var engine: Engine? = null
+        set(value) {
+            field = value
+            value?.callback = engineBridge
+        }
+
+    /** Latest quality snapshot from the engine (UI reads this). */
+    @Volatile
+    var latestStats: CallStats? = null
+        private set
+
+    private var remoteOfferSdp: String = ""
+
+    private val engineBridge = object : EngineCallback {
+        override fun onLocalOffer(cid: String, sdp: String) {
+            if (cid != callId) return
+            if (!SdpValidator.isValid(sdp)) {
+                finishLocal("failed")
+                return
+            }
+            signal("offer") { it.put("sdp", sdp) }
+            setState(State.RINGING)
+            armRingTimeout()
+        }
+
+        override fun onLocalAnswer(cid: String, sdp: String) {
+            if (cid != callId) return
+            signal("answer") { it.put("sdp", sdp) }
+            setState(State.CONNECTING)
+        }
+
+        override fun onLocalIce(cid: String, candidates: JSONArray) {
+            if (cid != callId) return
+            signal("ice") { it.put("candidates", candidates) }
+        }
+
+        override fun onConnected(cid: String) {
+            if (cid == callId) onEngineConnected()
+        }
+
+        override fun onIceFailed(cid: String) {
+            if (cid == callId) onIceFailed()
+        }
+
+        override fun onStats(cid: String, stats: CallStats) {
+            if (cid == callId) latestStats = stats
+        }
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private var ringTimeout: Runnable? = null
@@ -100,7 +163,9 @@ object CallManager {
             put("ts", System.currentTimeMillis())
             extra(this)
         }
-        t(roomHash, call.toString())
+        // Pings ride msg_type='call_ping' server-side (hourly cron
+        // deletes them); everything else is a normal text row.
+        t(roomHash, call.toString(), type == "ping")
     }
 
     private fun armRingTimeout() {
@@ -133,12 +198,18 @@ object CallManager {
         myOfferTs = System.currentTimeMillis()
         callId = "call_" + java.util.UUID.randomUUID().toString()
         setState(State.DIALING)
-        // M1: no media engine yet — the offer carries an empty SDP and
-        // the flow still exercises every state. M2 fills this in.
-        val sdp = engine?.onOutgoingOffer(callId) ?: ""
-        signal("offer") { it.put("sdp", sdp) }
-        setState(State.RINGING)
-        armRingTimeout()
+        val eng = engine
+        if (eng != null) {
+            // The offer signal leaves when the engine produces the SDP
+            // (onLocalOffer -> RINGING + ring timeout).
+            eng.createOffer(callId)
+        } else {
+            // Signalling-only mode (no engine attached): empty SDP, the
+            // flow still exercises every state.
+            signal("offer") { it.put("sdp", "") }
+            setState(State.RINGING)
+            armRingTimeout()
+        }
     }
 
     // ---------------- callee ----------------
@@ -173,7 +244,7 @@ object CallManager {
                     if (incomingTs < myOfferTs) {
                         signal("decline") { it.put("reason", "glare") }
                         suppressNextLog = true
-                        engine?.teardown(callId)
+                        engine?.dispose(callId)
                         disarmRingTimeout()
                         state = State.IDLE
                     } else {
@@ -198,18 +269,19 @@ object CallManager {
                         // Busy replies go to the OFFER's room.
                         val prevRoom = roomHash
                         roomHash = room
-                        t(room, busy.toString())
+                        t(room, busy.toString(), false)
                         roomHash = prevRoom
                         return true
                     }
-                    engine?.teardown(callId)
+                    engine?.dispose(callId)
                 }
                 roomHash = room
                 peerName = fromPeerName
                 isCaller = false
                 reconnectAttempted = false
+                remoteDurationMs = 0L
                 callId = id
-                engine?.onIncomingOffer(id, call.optString("sdp", ""))
+                remoteOfferSdp = call.optString("sdp", "")
                 setState(State.INCOMING)
                 armRingTimeout()
                 return true
@@ -217,7 +289,12 @@ object CallManager {
             "answer" -> {
                 if (id != callId) return true
                 disarmRingTimeout()
-                engine?.onAnswer(id, call.optString("sdp", ""))
+                val answerSdp = call.optString("sdp", "")
+                if (engine != null && !SdpValidator.isValid(answerSdp)) {
+                    finishLocal("failed")
+                    return true
+                }
+                engine?.handleAnswer(id, answerSdp)
                 setState(State.CONNECTING)
                 // M1 has no ICE: treat the answer as connected shortly.
                 // M2 replaces this with the ICE-connected callback.
@@ -234,7 +311,7 @@ object CallManager {
             }
             "ice" -> {
                 if (id == callId) {
-                    engine?.onRemoteIce(id, call.optJSONArray("candidates") ?: JSONArray())
+                    engine?.addIce(id, call.optJSONArray("candidates") ?: JSONArray())
                 }
                 return true
             }
@@ -276,8 +353,18 @@ object CallManager {
         if (state != State.INCOMING) return
         disarmRingTimeout()
         setState(State.ACCEPTING)
-        val sdp = ""
-        signal("answer") { it.put("sdp", sdp) }
+        val eng = engine
+        if (eng != null) {
+            if (!SdpValidator.isValid(remoteOfferSdp)) {
+                signal("failed") { it.put("reason", "sdp_invalid") }
+                finishLocal("failed")
+                return
+            }
+            // The answer signal leaves via onLocalAnswer.
+            eng.handleOffer(callId, remoteOfferSdp)
+            return
+        }
+        signal("answer") { it.put("sdp", "") }
         setState(State.CONNECTING)
         if (engine == null) {
             main.postDelayed({
@@ -311,13 +398,25 @@ object CallManager {
         finishLocal("ended")
     }
 
-    /** ICE failed (M2): one automatic reconnect attempt, then failed. */
+    fun setMuted(muted: Boolean) {
+        engine?.setMuted(muted)
+    }
+
+    fun setSpeaker(on: Boolean) {
+        engine?.setSpeaker(on)
+    }
+
+    /** ICE failed: one automatic reconnect attempt, then failed. */
     fun onIceFailed() {
         if (state != State.CONNECTING && state != State.ACTIVE) return
         if (!reconnectAttempted && isCaller) {
             reconnectAttempted = true
-            val sdp = engine?.onOutgoingOffer(callId) ?: ""
-            signal("offer") { it.put("sdp", sdp) }
+            val eng = engine
+            if (eng != null) {
+                eng.createOffer(callId)
+            } else {
+                signal("offer") { it.put("sdp", "") }
+            }
             setState(State.CONNECTING)
             return
         }
@@ -366,7 +465,7 @@ object CallManager {
     private fun finishLocal(reason: String) {
         disarmRingTimeout()
         stopHeartbeat()
-        engine?.teardown(callId)
+        engine?.dispose(callId)
         val endedCallId = callId
         val wasCaller = isCaller
         // Canonical duration: the "end" payload's number when we have

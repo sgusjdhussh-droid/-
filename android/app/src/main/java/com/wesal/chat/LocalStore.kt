@@ -170,6 +170,18 @@ class LocalStore(context: Context) {
         prefs.edit().putInt(KEY_GROUP_PULSE_MODE, value).apply()
     }
 
+    /** Cached TURN iceServers JSON + fetch time (12 h cache). */
+    fun getTurnCache(): Pair<String, Long> =
+        (prefs.getString("turn_ice_servers", "") ?: "") to
+            prefs.getLong("turn_ice_servers_at", 0L)
+
+    fun setTurnCache(json: String, atMs: Long) {
+        prefs.edit()
+            .putString("turn_ice_servers", json)
+            .putLong("turn_ice_servers_at", atMs)
+            .apply()
+    }
+
     /** Last call's role on this device (for offline log reconciliation). */
     fun setCallRole(roomHash: String, callId: String, isCaller: Boolean) {
         prefs.edit().putString("call_role_$roomHash", "$callId|${if (isCaller) 1 else 0}").apply()

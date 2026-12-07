@@ -46,11 +46,13 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
             muted = !muted
             b.btnCallMute.text = if (muted) "🔇" else "🎙️"
             b.btnCallMute.alpha = if (muted) 0.55f else 1f
+            CallManager.setMuted(muted)
         }
         b.btnCallSpeaker.setOnClickListener {
             speaker = !speaker
             b.btnCallSpeaker.text = if (speaker) "🔊" else "🔈"
             b.btnCallSpeaker.alpha = if (speaker) 1f else 0.75f
+            CallManager.setSpeaker(speaker)
         }
 
         CallManager.listener = this
@@ -172,6 +174,23 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
                 if (since > 0) {
                     val sec = ((System.currentTimeMillis() - since) / 1000).toInt()
                     b.tvCallStatus.text = "%d:%02d".format(sec / 60, sec % 60)
+                }
+                // Live quality from engine stats (M2a-live feeds this;
+                // until then it stays honestly at "measuring").
+                val stats = CallManager.latestStats
+                if (stats != null) {
+                    val (bars, label, color) = when (stats.quality()) {
+                        CallStats.Quality.GOOD -> Triple("▂▄▆", "كويسة", 0xFF8FE388.toInt())
+                        CallStats.Quality.FAIR -> Triple("▂▄▁", "متوسطة", 0xFFF2C14E.toInt())
+                        CallStats.Quality.POOR -> Triple("▂▁▁", "ضعيفة", 0xFFF2784B.toInt())
+                        CallStats.Quality.MEASURING -> Triple("", "قيد القياس…", 0xFFBDB2D9.toInt())
+                    }
+                    b.tvCallQuality.text = if (bars.isEmpty()) {
+                        "جودة الشبكة: $label"
+                    } else {
+                        "$bars جودة الشبكة: $label"
+                    }
+                    b.tvCallQuality.setTextColor(color)
                 }
                 handler.postDelayed(this, 1000L)
             }

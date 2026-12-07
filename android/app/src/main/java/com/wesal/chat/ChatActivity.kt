@@ -3155,14 +3155,14 @@ class ChatActivity : AppCompatActivity() {
 
     /** Wires CallManager's transport + end-of-call logging to this room. */
     private fun setupCallTransport() {
-        CallManager.transport = { targetRoom, callJson ->
+        CallManager.transport = { targetRoom, callJson, isPing ->
             if (targetRoom == room.roomHash) {
                 val msg = ChatMessage(
                     id = 0L,
                     rev = 0L,
                     clientMsgId = java.util.UUID.randomUUID().toString(),
                     senderDeviceId = deviceId,
-                    msgType = "text",
+                    msgType = if (isPing) "call_ping" else "text",
                     callJson = callJson,
                     createdAtMs = System.currentTimeMillis(),
                     sendState = SendState.SENDING

@@ -139,6 +139,14 @@ class LocalStore(context: Context) {
         prefs.edit().putStringSet(key, cur).apply()
     }
 
+    /** Group pulse («النبض الجماعي»): 0=everyone, 1=contacts only,
+     *  2=nobody (mutual: I neither see nor am seen in group stats). */
+    fun getGroupPulseMode(): Int = prefs.getInt(KEY_GROUP_PULSE_MODE, 0)
+
+    fun setGroupPulseMode(value: Int) {
+        prefs.edit().putInt(KEY_GROUP_PULSE_MODE, value).apply()
+    }
+
     /** «الخيط»: show thread badges under root messages (default on). */
     fun isThreadBadgesEnabled(): Boolean = prefs.getBoolean(KEY_THREAD_BADGES, true)
 
@@ -1084,6 +1092,7 @@ class LocalStore(context: Context) {
         private const val KEY_ACCENT = "accent_key"
         private const val KEY_SEND_SOUND = "send_sound_enabled"
         private const val KEY_THREAD_BADGES = "thread_badges_enabled"
+        private const val KEY_GROUP_PULSE_MODE = "group_pulse_mode"
         private const val KEY_DATA_SAVER = "data_saver"
         private const val KEY_SEEN_STATUS_OWNERS = "seen_status_owners"
         private const val KEY_MY_GIFS = "my_gif_stickers_v1"

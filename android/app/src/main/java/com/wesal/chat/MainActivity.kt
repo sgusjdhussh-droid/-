@@ -3331,6 +3331,37 @@ class MainActivity : AppCompatActivity() {
                 .setNeutralButton("إغلاق", null)
                 .show()
         }
+        fun groupPulseLabel(mode: Int): String = when (mode) {
+            1 -> "🌿 النبض الجماعي في الجروبات: جهات اتصالي — اضغط للتغيير"
+            2 -> "🌿 النبض الجماعي في الجروبات: لا أحد — اضغط للتغيير"
+            else -> "🌿 النبض الجماعي في الجروبات: الكل — اضغط للتغيير"
+        }
+        fun refreshGroupPulseButton() {
+            sb.btnGroupPulse.text = groupPulseLabel(store.getGroupPulseMode())
+        }
+        refreshGroupPulseButton()
+        sb.btnGroupPulse.setOnClickListener {
+            val labels = arrayOf(
+                "🌍 الكل — أي عضو في الجروب يشوف الإحصائية",
+                "👥 جهات اتصالي — بس اللي بيني وبينهم صداقة مقبولة",
+                "🚫 لا أحد — متبادل: مش هشوف حضور حد، ومحدش هيشوفني"
+            )
+            MaterialAlertDialogBuilder(this)
+                .setTitle("🌿 النبض الجماعي")
+                .setMessage("في الجروبات (٥–١٠ أعضاء) بيظهر عدد المتاحين واللي بيكتبوا — أرقام بس، من غير أسماء أبدًا. الإعداد ده متبادل وبيتحدث كل ٣٠ ثانية والشات مفتوح بس. عدد مرات الطلب: طلب واحد صغير كل ٣٠ ثانية — تأثيره على البطارية لا يُذكر.")
+                .setSingleChoiceItems(labels, store.getGroupPulseMode()) { dlg, which ->
+                    store.setGroupPulseMode(which)
+                    refreshGroupPulseButton()
+                    dlg.dismiss()
+                    lifecycleScope.launch {
+                        SupabaseApi.setGroupPulseMode(
+                            store.getMyPhoneHash(), store.getAuthTokenHash(), which
+                        )
+                    }
+                }
+                .setNegativeButton("إغلاق", null)
+                .show()
+        }
         sb.btnBackupExport.setOnClickListener {
             dialog.dismiss()
             promptBackupPasswordExport()

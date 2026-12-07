@@ -692,6 +692,47 @@ object SupabaseApi {
         }
     }
 
+    /** Anonymous group pulse: counts only, never identities. */
+    data class GroupPulse(val memberCount: Int, val onlineCount: Int, val typingCount: Int)
+
+    suspend fun groupPulse(
+        roomHash: String,
+        myPhoneHash: String,
+        authTokenHash: String
+    ): ApiResult<GroupPulse> {
+        val body = JSONObject().apply {
+            put("p_room_hash", roomHash)
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+        }
+        return when (val res = callRpc("wesal_group_pulse", body)) {
+            is ApiResult.Success -> ApiResult.Success(
+                GroupPulse(
+                    memberCount = res.data.optInt("member_count", 0),
+                    onlineCount = res.data.optInt("online_count", 0),
+                    typingCount = res.data.optInt("typing_count", 0)
+                )
+            )
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun setGroupPulseMode(
+        myPhoneHash: String,
+        authTokenHash: String,
+        mode: Int
+    ): ApiResult<Unit> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_mode", mode)
+        }
+        return when (val res = callRpc("wesal_set_group_pulse_mode", body)) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> res
+        }
+    }
+
     suspend fun groupMembers(
         roomHash: String,
         myPhoneHash: String,

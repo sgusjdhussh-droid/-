@@ -462,6 +462,57 @@ class ChatActivity : AppCompatActivity() {
         updateHeaderText()
     }
 
+    // ---- «النبض الجماعي»: anonymous counts for small groups (5–10) ----
+
+    private var groupPulseText: String = ""
+    private var groupPulseFetchedAtMs: Long = 0L
+    private var groupPulseFetching = false
+
+    /**
+     * One tiny request per 30 s, only while this group chat is open,
+     * only for 5–10 member groups (smaller would de-anonymize), never
+     * on a dying battery, and zero notifications — the header updates
+     * silently. Mode 2 (nobody) disables it entirely, mutually.
+     */
+    private fun maybeFetchGroupPulse(memberCount: Int) {
+        if (!room.isGroup) return
+        if (store.getGroupPulseMode() == 2) return
+        if (memberCount !in 5..10) return
+        val now = System.currentTimeMillis()
+        if (groupPulseFetching || now - groupPulseFetchedAtMs < 30_000L) return
+        try {
+            val bm = getSystemService(android.content.Context.BATTERY_SERVICE)
+                as? android.os.BatteryManager
+            val capacity = bm?.getIntProperty(
+                android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY
+            ) ?: 100
+            val charging = bm?.isCharging == true
+            if (capacity in 0..19 && !charging) return
+        } catch (_: Throwable) {
+        }
+        groupPulseFetching = true
+        lifecycleScope.launch {
+            try {
+                val res = SupabaseApi.groupPulse(
+                    room.roomHash, store.getMyPhoneHash(), store.getAuthTokenHash()
+                )
+                if (res is ApiResult.Success && res.data.memberCount in 5..10) {
+                    groupPulseText = buildString {
+                        append("🌿 ${res.data.onlineCount} متاح")
+                        if (res.data.typingCount > 0) {
+                            append(" • ✍️ ${res.data.typingCount} بيكتب")
+                        }
+                    }
+                    groupPulseFetchedAtMs = System.currentTimeMillis()
+                    updateHeaderText()
+                }
+            } catch (_: Throwable) {
+            } finally {
+                groupPulseFetching = false
+            }
+        }
+    }
+
     /** One-line presence summary for info screens (always visible there). */
     private fun presenceInfoLine(): String {
         val ps = partnerStatus
@@ -519,7 +570,16 @@ class ChatActivity : AppCompatActivity() {
         if (room.isGroup && partnerStatus?.isTyping != true) {
             b.viewOnlineDot.visibility = View.GONE
             val count = if (room.groupMemberCount > 0) room.groupMemberCount else memberCount
-            b.tvPartnerStatus.text = "👥 مجموعة • $count عضو • مشفّرة 🔒"
+            maybeFetchGroupPulse(count)
+            val pulsePart = if (
+                groupPulseText.isNotBlank() &&
+                System.currentTimeMillis() - groupPulseFetchedAtMs < 45_000L
+            ) {
+                " • $groupPulseText"
+            } else {
+                ""
+            }
+            b.tvPartnerStatus.text = "👥 مجموعة • $count عضو • مشفّرة 🔒$pulsePart"
             b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
             b.typingStrip.visibility = View.GONE
             b.waitingBanner.visibility = View.GONE

@@ -919,6 +919,11 @@ class ChatActivity : AppCompatActivity() {
         Motion.pressable(b.btnAttachImage)
         Motion.pressable(b.btnSticker)
         Motion.pressable(b.btnComposerAi)
+        Motion.pressable(b.btnCall)
+        Motion.pressable(b.btnSearch)
+        Motion.pressable(b.btnMore)
+        Motion.pressable(b.btnScrollBottom)
+        Motion.pressable(b.btnBack)
         b.btnSendOrMic.setOnLongClickListener {
             showScheduleDialog()
             true
@@ -1509,7 +1514,13 @@ class ChatActivity : AppCompatActivity() {
                 )
             }
         }
-        for ((tab, _) in tabs) tab.setOnClickListener { selectTab(tab) }
+        for ((tab, _) in tabs) {
+            Motion.pressable(tab)
+            tab.setOnClickListener {
+                Motion.pop(tab)
+                selectTab(tab)
+            }
+        }
 
         renderBuiltInStickers(sb, dialog)
         renderMySoundStickers(sb, dialog)
@@ -1600,6 +1611,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun stickerCell(sticker: SoundSticker, dialog: BottomSheetDialog, mine: Boolean): View {
+        // (cell gets press feedback below at return)
         val d = resources.displayMetrics.density
         val cell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1648,6 +1660,7 @@ class ChatActivity : AppCompatActivity() {
             dialog.dismiss()
             if (mine) sendCustomSoundSticker(sticker) else sendBuiltInSticker(sticker)
         }
+        Motion.pressable(cell)
         cell.setOnLongClickListener {
             val nowFav = !store.getFavoriteStickerIds().contains(sticker.id)
             store.setFavoriteSticker(sticker.id, nowFav)
@@ -1800,6 +1813,7 @@ class ChatActivity : AppCompatActivity() {
             }
         }
         row.addView(sendBtn)
+        Motion.pressable(row)
         return row
     }
 

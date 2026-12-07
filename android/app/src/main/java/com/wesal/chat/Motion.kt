@@ -148,20 +148,48 @@ object Motion {
 
     /** 3D-feel press: squish on touch-down, spring back on release. Never consumes the click. */
     fun pressable(view: View) {
+        if (view.getTag(R.id.tag_motion_pressable) == true) return
+        view.setTag(R.id.tag_motion_pressable, true)
         view.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     if (enabled(v)) {
-                        v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(90L).start()
+                        v.animate().cancel()
+                        v.animate().scaleX(0.9f).scaleY(0.9f).alpha(0.88f)
+                            .setDuration(90L).setInterpolator(easeInOut()).start()
+                        try {
+                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        } catch (_: Throwable) {
+                        }
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (enabled(v)) {
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(200L).setInterpolator(spring()).start()
+                        v.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                            .setDuration(220L).setInterpolator(spring()).start()
                     }
                 }
             }
             false
+        }
+    }
+
+    /**
+     * Web-style hover/ripple: a soft theme ripple foreground so rows and
+     * cards visibly answer the finger (the CSS :active of Wesal).
+     */
+    fun ripple(view: View, borderless: Boolean = false) {
+        try {
+            val attr = if (borderless) {
+                android.R.attr.selectableItemBackgroundBorderless
+            } else {
+                android.R.attr.selectableItemBackground
+            }
+            val tv = android.util.TypedValue()
+            if (view.context.theme.resolveAttribute(attr, tv, true)) {
+                view.foreground = androidx.core.content.ContextCompat.getDrawable(view.context, tv.resourceId)
+            }
+        } catch (_: Throwable) {
         }
     }
 

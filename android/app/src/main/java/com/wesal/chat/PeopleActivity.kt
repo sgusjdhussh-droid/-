@@ -42,6 +42,8 @@ class PeopleActivity : AppCompatActivity() {
     )
 
     // ---- discover tab state ----
+    /** 0 = everyone, 1 = friends only, 2 = non-friends only. */
+    private var discoverFilter = 0
     private var allUsers: List<DirectoryUser> = emptyList()
     private val busyHashes = HashSet<String>()
     private var discoverLoaded = false
@@ -110,7 +112,17 @@ class PeopleActivity : AppCompatActivity() {
                 }
             }
         }
-        for ((tab, _) in tabs) tab.setOnClickListener { selectTab(tab) }
+        for ((tab, _) in tabs) {
+            Motion.pressable(tab)
+            tab.setOnClickListener {
+                Motion.pop(tab)
+                selectTab(tab)
+            }
+        }
+        Motion.pressable(b.btnHiddenPeople)
+        Motion.pressable(b.btnGrantContacts)
+        Motion.pressable(b.btnRefreshContactsPpl)
+        Motion.pressable(b.btnContactsInvitePpl)
 
         // friends tab
         b.btnHiddenPeople.setOnClickListener { promptHiddenPeople() }
@@ -119,7 +131,27 @@ class PeopleActivity : AppCompatActivity() {
         renderFriends()
         loadRequests()
 
-        // discover tab
+        // discover tab: everyone / friends / non-friends filter buttons
+        val filterChips = listOf(b.fltAll, b.fltFriends, b.fltOthers)
+        fun selectFilter(idx: Int) {
+            discoverFilter = idx
+            for ((i, chip) in filterChips.withIndex()) {
+                val active = i == idx
+                chip.setBackgroundResource(if (active) R.drawable.bg_nav_active else 0)
+                chip.setTextColor(
+                    ContextCompat.getColor(
+                        this,
+                        if (active) R.color.brand_primary else R.color.text_secondary
+                    )
+                )
+                if (active) Motion.pop(chip)
+            }
+            renderDiscover(b.etDiscoverSearch.text?.toString().orEmpty())
+        }
+        for ((i, chip) in filterChips.withIndex()) {
+            Motion.pressable(chip)
+            chip.setOnClickListener { selectFilter(i) }
+        }
         b.rvDiscover.layoutManager = LinearLayoutManager(this)
         b.rvDiscover.adapter = discoverAdapter
         b.etDiscoverSearch.addTextChangedListener(object : TextWatcher {
@@ -351,7 +383,12 @@ class PeopleActivity : AppCompatActivity() {
 
     private fun renderDiscover(query: String) {
         val q = query.trim()
-        val filtered = if (q.isBlank()) allUsers else allUsers.filter {
+        val byRelation = when (discoverFilter) {
+            1 -> allUsers.filter { it.relation == "friends" }
+            2 -> allUsers.filter { it.relation != "friends" }
+            else -> allUsers
+        }
+        val filtered = if (q.isBlank()) byRelation else byRelation.filter {
             it.displayName.contains(q, ignoreCase = true) || it.about.contains(q, ignoreCase = true)
         }
         discoverAdapter.rows = filtered.map { user ->

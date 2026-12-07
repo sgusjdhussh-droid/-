@@ -867,8 +867,18 @@ class MainActivity : AppCompatActivity() {
         maybeAutoSyncContacts()
     }
 
+    private var lastRoomsUiSnapshot: List<SavedRoom>? = null
+
     private fun refreshRoomsUi() {
         val rooms = store.getRooms()
+        // The 8s home poll re-parsed and re-diffed the whole rooms list
+        // even when nothing had changed — skip the UI work entirely then.
+        if (rooms == lastRoomsUiSnapshot && ::adapter.isInitialized) {
+            b.emptyChatsBox.visibility = if (rooms.isEmpty()) View.VISIBLE else View.GONE
+            b.rvRooms.visibility = if (rooms.isEmpty()) View.GONE else View.VISIBLE
+            return
+        }
+        lastRoomsUiSnapshot = rooms
         // pull any group photos I don't have yet (tiny, cached by room)
         val groupHashes = rooms.filter { it.isGroup }.map { it.roomHash }
             .filter { store.getAvatarEntry("g:" + it) == null }

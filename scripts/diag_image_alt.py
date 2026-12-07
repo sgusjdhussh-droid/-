@@ -95,6 +95,6 @@ if gid:
         gens = j.get("generations") if isinstance(j, dict) else None
         if gens:
             data = base64.b64decode(gens[0].get("img", ""))
-            print(f"horde image: bytes={len(data)} image={is_img(data)} model={gens[0].get('model')}")
+            print(f"SUMMARY horde_image_bytes={len(data)} horde_image_ok={is_img(data)} horde_model={gens[0].get('model')}")
         else:
-            print(f"horde status resp={str(j)[:200]}")
+            print(f"SUMMARY horde_status_resp={str(j)[:150]}")

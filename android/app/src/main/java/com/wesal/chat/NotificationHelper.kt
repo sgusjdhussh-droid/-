@@ -241,6 +241,7 @@ object NotificationHelper {
                         dm.latestMsgType == "image" -> "📷 صورة"
                         dm.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                         dm.latestMsgType == "file" -> "📎 ملف"
+                        dm.latestMsgType == "location" -> "📍 موقع"
                         dm.latestPayloadEnc.isNotEmpty() -> {
                             val plain = CryptoManager.decryptString(dm.latestPayloadEnc, key)
                             if (plain != null) {
@@ -356,6 +357,7 @@ object NotificationHelper {
                         g.latestMsgType == "image" -> "📷 صورة"
                         g.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                         g.latestMsgType == "file" -> "📎 ملف"
+                        g.latestMsgType == "location" -> "📍 موقع"
                         g.latestPayloadEnc.isNotEmpty() -> {
                             val plain = CryptoManager.decryptString(g.latestPayloadEnc, groupKey)
                             if (plain != null) {
@@ -426,6 +428,7 @@ object NotificationHelper {
                 info.latestMsgType == "image" -> "📷 صورة جديدة"
                 info.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                 info.latestMsgType == "file" -> "📎 ملف"
+                info.latestMsgType == "location" -> "📍 موقع"
                 info.latestPayloadEnc.isNotEmpty() -> {
                     val plain = CryptoManager.decryptString(info.latestPayloadEnc, key)
                     if (plain != null) {

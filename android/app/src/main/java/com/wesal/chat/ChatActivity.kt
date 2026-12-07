@@ -718,6 +718,7 @@ class ChatActivity : AppCompatActivity() {
         }
         option("📊", "إنشاء استطلاع رأي (اختيار واحد أو متعدد)") { showPollDialog() }
         option("🎵", "إرسال صوت من رابط مباشر") { showSoundUrlDialog() }
+        option("📍", "موقعي الحالي — مرة واحدة") { shareLocationOnce() }
         sheet.setContentView(root)
         sheet.show()
     }
@@ -733,6 +734,113 @@ class ChatActivity : AppCompatActivity() {
 
     private fun launchAppCamera() {
         appCameraLauncher.launch(Intent(this, CameraActivity::class.java))
+    }
+
+    // ------------------------------------------------ one-time location share
+
+    private val locationPermissionLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants.values.any { it }) fetchAndSendLocation()
+        else Toast.makeText(this, "محتاج إذن الموقع عشان أبعت موقعك 📍", Toast.LENGTH_LONG).show()
+    }
+
+    /** 📍 in the attach sheet: ask once, send the current position once. */
+    private fun shareLocationOnce() {
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            this, android.Manifest.permission.ACCESS_FINE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            fetchAndSendLocation()
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
+
+    private fun fetchAndSendLocation() {
+        Toast.makeText(this, "📍 بيحدد موقعك…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val loc = withContext(Dispatchers.IO) { currentLocationOrNull() }
+            if (loc == null) {
+                Toast.makeText(
+                    this@ChatActivity,
+                    "تعذر تحديد الموقع — فعّل GPS وجرّب تاني",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@launch
+            }
+            dispatchOptimisticMessage(
+                ChatMessage(
+                    id = 0L,
+                    rev = 0L,
+                    clientMsgId = UUID.randomUUID().toString(),
+                    senderDeviceId = deviceId,
+                    msgType = "location",
+                    text = "📍 موقعي الحالي",
+                    locLat = loc.first,
+                    locLng = loc.second,
+                    createdAtMs = System.currentTimeMillis(),
+                    sendState = SendState.SENDING
+                )
+            )
+        }
+    }
+
+    /** Last-known fix instantly, otherwise one fresh fix (12 s ceiling). */
+    private fun currentLocationOrNull(): Pair<Double, Double>? {
+        val lm = getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+        try {
+            for (p in listOf(
+                android.location.LocationManager.GPS_PROVIDER,
+                android.location.LocationManager.NETWORK_PROVIDER
+            )) {
+                try {
+                    lm.getLastKnownLocation(p)?.let { return it.latitude to it.longitude }
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return try {
+            val latch = java.util.concurrent.CountDownLatch(1)
+            @Volatile var found: Pair<Double, Double>? = null
+            val listener = object : android.location.LocationListener {
+                override fun onLocationChanged(l: android.location.Location) {
+                    found = l.latitude to l.longitude
+                    latch.countDown()
+                }
+            }
+            val provider = when {
+                lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) ->
+                    android.location.LocationManager.GPS_PROVIDER
+                lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER) ->
+                    android.location.LocationManager.NETWORK_PROVIDER
+                else -> return null
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                try {
+                    lm.requestLocationUpdates(provider, 0L, 0f, listener, android.os.Looper.getMainLooper())
+                } catch (_: Throwable) {
+                    latch.countDown()
+                }
+            }
+            latch.await(12, java.util.concurrent.TimeUnit.SECONDS)
+            try {
+                lm.removeUpdates(listener)
+            } catch (_: Throwable) {
+            }
+            found
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun launchPhotoPicker(mode: String) {
@@ -2191,7 +2299,11 @@ class ChatActivity : AppCompatActivity() {
                     searchQuery = searchQuery,
                     isVoicePlaying = isPlaying,
                     voiceProgress = if (isPlaying) playingProgress else 0,
-                    voicePositionSec = if (isPlaying) playingSec else 0
+                    voicePositionSec = if (isPlaying) playingSec else 0,
+                    // ✓✓ grey once the partner's device is online/alive;
+                    // groups keep the classic delivered look.
+                    isDeliveredToPartner = isRead ||
+                        partnerStatus?.isOnline == true || room.isGroup
                 )
             )
         }

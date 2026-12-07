@@ -41,7 +41,9 @@ sealed class ChatRow {
         val searchQuery: String,
         val isVoicePlaying: Boolean,
         val voiceProgress: Int,
-        val voicePositionSec: Int
+        val voicePositionSec: Int,
+        /** Partner device is online / has the message: renders ✓✓ (grey). */
+        val isDeliveredToPartner: Boolean = false
     ) : ChatRow()
 }
 
@@ -95,6 +97,9 @@ class MessagesAdapter(
     var liveProgress: Int = 0
     var livePosSec: Int = 0
     private val shakenKeys = HashSet<String>()
+
+    /** Keys of long text messages the user expanded with «المزيد». */
+    private val expandedTextKeys = HashSet<String>()
 
     /** Set to true by the host after the first render: only messages arriving afterwards animate in. */
     var animateNewMessages: Boolean = false
@@ -186,6 +191,7 @@ class MessagesAdapter(
                 tvFileMeta = b.tvFileMeta,
                 tvFileAction = b.tvFileAction,
                 tvBody = b.tvBody,
+                tvExpand = b.tvExpand,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
                 pollBox = b.pollBox,
@@ -225,14 +231,21 @@ class MessagesAdapter(
                     b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_danger))
                 }
                 row.isReadByPartner -> {
+                    // ✓✓ blue: the partner actually saw it.
                     b.tvStatus.visibility = View.VISIBLE
                     b.tvStatus.text = "✓✓"
                     b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_read))
                 }
-                else -> {
-                    // WhatsApp-style: ✓ sent, ✓✓ delivered (grey), ✓✓ blue when read
+                row.isDeliveredToPartner -> {
+                    // ✓✓ grey: it reached the partner's device (they're online).
                     b.tvStatus.visibility = View.VISIBLE
-                    b.tvStatus.text = if (m.id > 0L) "✓✓" else "✓"
+                    b.tvStatus.text = "✓✓"
+                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta))
+                }
+                else -> {
+                    // ✓ single: on the server, partner offline — not yet delivered.
+                    b.tvStatus.visibility = View.VISIBLE
+                    b.tvStatus.text = "✓"
                     b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta))
                 }
             }
@@ -273,6 +286,7 @@ class MessagesAdapter(
                 tvFileMeta = b.tvFileMeta,
                 tvFileAction = b.tvFileAction,
                 tvBody = b.tvBody,
+                tvExpand = b.tvExpand,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
                 pollBox = b.pollBox,
@@ -308,6 +322,7 @@ class MessagesAdapter(
         tvFileMeta: TextView,
         tvFileAction: TextView,
         tvBody: TextView,
+        tvExpand: TextView,
         tvTime: TextView,
         tvReactions: TextView,
         pollBox: LinearLayout,
@@ -320,6 +335,11 @@ class MessagesAdapter(
         val m = row.message
         val ctx = rowContainer.context
         val density = ctx.resources.displayMetrics.density
+        // Recycled-holder hygiene: location bubbles own the click, and the
+        // read-more toggle must never leak into the next message.
+        bubble.setOnClickListener(null)
+        tvExpand.visibility = View.GONE
+        tvExpand.setOnClickListener(null)
         bubble.setBackgroundResource(bubbleBgRes)
         bubble.minimumWidth = (84 * density).toInt()
         bubble.setPadding((11 * density).toInt(), (7 * density).toInt(), (11 * density).toInt(), (6 * density).toInt())
@@ -584,8 +604,57 @@ class MessagesAdapter(
             } else {
                 tvBody.text = m.text
             }
+
+            // One-time location share: the whole bubble opens Maps.
+            if (m.msgType == "location" && (m.locLat != 0.0 || m.locLng != 0.0)) {
+                tvBody.text = "📍 موقعي الحالي\n🗺️ اضغط للفتح في الخرائط"
+                bubble.setOnClickListener {
+                    val uri = android.net.Uri.parse("geo:${m.locLat},${m.locLng}?q=${m.locLat},${m.locLng}")
+                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                    try {
+                        ctx.startActivity(intent)
+                    } catch (_: Throwable) {
+                        try {
+                            ctx.startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://maps.google.com/?q=${m.locLat},${m.locLng}")
+                                )
+                            )
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+            }
+
+            // «المزيد»: long texts start folded (10 lines) with a toggle.
+            val expandKey = m.clientMsgId.ifBlank { "id:${m.id}" }
+            val isLongText = m.msgType == "text" && m.text.length > 600 && row.searchQuery.isBlank()
+            if (isLongText) {
+                val expanded = expandedTextKeys.contains(expandKey)
+                tvBody.maxLines = if (expanded) Int.MAX_VALUE else 10
+                tvExpand.visibility = View.VISIBLE
+                tvExpand.text = if (expanded) "طي ▲" else "المزيد ▼"
+                tvExpand.setOnClickListener {
+                    if (expandedTextKeys.contains(expandKey)) {
+                        expandedTextKeys.remove(expandKey)
+                        tvBody.maxLines = 10
+                        tvExpand.text = "المزيد ▼"
+                    } else {
+                        expandedTextKeys.add(expandKey)
+                        tvBody.maxLines = Int.MAX_VALUE
+                        tvExpand.text = "طي ▲"
+                    }
+                }
+            } else {
+                tvBody.maxLines = Int.MAX_VALUE
+                tvExpand.visibility = View.GONE
+                tvExpand.setOnClickListener(null)
+            }
         } else {
             tvBody.visibility = View.GONE
+            tvExpand.visibility = View.GONE
+            tvExpand.setOnClickListener(null)
         }
 
         // Poll card (votes ride on the reactions map: one option-emoji per voter)

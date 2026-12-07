@@ -293,7 +293,7 @@ object AiHelper {
         onProgress?.invoke(3)
         val finalPrompt = enhanceImagePrompt(store, clean) + styleSuffix
         onProgress?.invoke(8)
-        return hordeGenerate(finalPrompt, sourceImageB64 = null, onProgress = onProgress)
+        return hordeGenerate(finalPrompt, sourceImageB64 = null, onProgress = onProgress, hordeKey = store.getAiHordeKey())
     }
 
     /** Image editing (img2img): repaints the user's photo per their words. */
@@ -308,7 +308,7 @@ object AiHelper {
         onProgress?.invoke(3)
         val finalPrompt = enhanceImagePrompt(store, clean)
         onProgress?.invoke(8)
-        return hordeGenerate(finalPrompt, sourceImageB64 = sourceImageB64, onProgress = onProgress)
+        return hordeGenerate(finalPrompt, sourceImageB64 = sourceImageB64, onProgress = onProgress, hordeKey = store.getAiHordeKey())
     }
 
     /**
@@ -319,9 +319,13 @@ object AiHelper {
     private suspend fun hordeGenerate(
         prompt: String,
         sourceImageB64: String?,
-        onProgress: ((Int) -> Unit)?
+        onProgress: ((Int) -> Unit)?,
+        hordeKey: String = ""
     ): ByteArray? = withContext(Dispatchers.IO) {
-        val headers = mapOf("apikey" to "0000000000", "Client-Agent" to "WesalApp:1.56:android")
+        // A personal (free) AI Horde key jumps the anonymous queue;
+        // without one we stay on the shared anonymous key.
+        val apiKey = hordeKey.trim().ifBlank { "0000000000" }
+        val headers = mapOf("apikey" to apiKey, "Client-Agent" to "WesalApp:1.70:android")
         val jobId = runCatching {
             val params = JSONObject().apply {
                 put("width", 512)

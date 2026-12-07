@@ -705,12 +705,13 @@ class AiChatActivity : AppCompatActivity() {
     private fun showAiMoreOptions() {
         MaterialAlertDialogBuilder(this)
             .setTitle("إعدادات صاحبك الذكي")
-            .setItems(arrayOf("🧠 اللي فاكره عني", "🔊 صوت الردود والمكالمة", "✏️ اسم صاحبك الذكي", "🗑️ مسح المحادثة")) { _, which ->
+            .setItems(arrayOf("🧠 اللي فاكره عني", "🔊 صوت الردود والمكالمة", "✏️ اسم صاحبك الذكي", "🎨 مفتاح توليد الصور (أولوية وسرعة)", "🗑️ مسح المحادثة")) { _, which ->
                 when (which) {
                     0 -> promptAiMemory()
                     1 -> promptAiVoiceStyle()
                     2 -> promptAiName()
-                    3 -> {
+                    3 -> promptHordeKey()
+                    4 -> {
                         history.clear()
                         store.saveAiHistory(history)
                         rows.clear()
@@ -1489,6 +1490,36 @@ class AiChatActivity : AppCompatActivity() {
             .setMessage("وصال مربوط بجوجل Gemini. هات مفتاح مجاني في ثواني من:\naistudio.google.com/apikey\n\nانسخه والصقه هنا مرة واحدة بس — هيتحفظ على جهازك. من غير مفتاح الذكاء هيشتغل برضه بالوضع المجاني الاحتياطي.")
             .setPositiveButton("لصق المفتاح 🔑") { _, _ -> promptApiKey() }
             .setNegativeButton("بعدين", null)
+            .show()
+    }
+
+    /** Free AI Horde key = priority in the image-generation queue. */
+    private fun promptHordeKey() {
+        val input = EditText(this).apply {
+            hint = "الصق مفتاح AI Horde هنا"
+            setText(store.getAiHordeKey())
+            setSingleLine(true)
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+            addView(TextView(this@AiChatActivity).apply {
+                text = "هات مفتاح مجاني من stablehorde.net (تسجيل برقمك أو إيميلك، من غير فلوس) والصقه هنا مرة واحدة. من غير مفتاح الصور بتتولد برضه بس في الطابور العام (حوالي دقيقة). المفتاح بيتحفظ على جهازك بس."
+                textSize = 11.5f
+                setTextColor(ContextCompat.getColor(this@AiChatActivity, R.color.text_secondary))
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🎨 مفتاح توليد الصور")
+            .setView(container)
+            .setPositiveButton("حفظ") { _, _ ->
+                store.setAiHordeKey(input.text?.toString()?.trim().orEmpty())
+                Toast.makeText(this, "تم الحفظ ✓ الصور الجاية أسرع", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إلغاء", null)
             .show()
     }
 

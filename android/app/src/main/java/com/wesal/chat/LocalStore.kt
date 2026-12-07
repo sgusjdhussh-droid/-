@@ -111,6 +111,13 @@ class LocalStore(context: Context) {
         prefs.edit().putBoolean(KEY_ACCOUNT_PRIVATE, value).apply()
     }
 
+    /** Ghost mode: invisible to non-friends everywhere (server-enforced). */
+    fun isGhostMode(): Boolean = prefs.getBoolean(KEY_GHOST_MODE, false)
+
+    fun setGhostMode(value: Boolean) {
+        prefs.edit().putBoolean(KEY_GHOST_MODE, value).apply()
+    }
+
     fun isSendSoundEnabled(): Boolean = prefs.getBoolean(KEY_SEND_SOUND, true)
 
     /** Data saver: lighter images + slower status refresh = less mobile data. */
@@ -716,6 +723,13 @@ class LocalStore(context: Context) {
         prefs.edit().putString(KEY_AI_PROVIDER, provider).apply()
     }
 
+    /** Personal AI Horde key (faster image queue). Empty = anonymous. */
+    fun getAiHordeKey(): String = prefs.getString(KEY_AI_HORDE_KEY, "").orEmpty()
+
+    fun setAiHordeKey(key: String) {
+        prefs.edit().putString(KEY_AI_HORDE_KEY, key.trim()).apply()
+    }
+
     fun getAiApiKey(): String = prefs.getString(KEY_AI_API_KEY, "").orEmpty()
 
     fun setAiApiKey(key: String) {
@@ -1034,6 +1048,8 @@ class LocalStore(context: Context) {
         private const val KEY_SCHEDULED = "scheduled_messages_v1"
         private const val KEY_AI_PROVIDER = "ai_provider"
         private const val KEY_AI_API_KEY = "ai_api_key"
+        private const val KEY_AI_HORDE_KEY = "ai_horde_key"
+        private const val KEY_GHOST_MODE = "ghost_mode"
         private const val KEY_AI_HISTORY = "ai_chat_history"
         private const val KEY_PROFILE_PHOTO_VER = "profile_photo_ver"
         private const val KEY_VOICE_SPEED = "voice_speed_idx"

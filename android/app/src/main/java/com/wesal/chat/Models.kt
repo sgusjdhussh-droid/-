@@ -175,6 +175,9 @@ data class ChatMessage(
     val isDeleted: Boolean = false,
     val forwarded: Boolean = false,
     val systemEvent: String = "",
+    // One-time location share (msgType == "location").
+    val locLat: Double = 0.0,
+    val locLng: Double = 0.0,
     val createdAtMs: Long = System.currentTimeMillis(),
     val sendState: SendState = SendState.SENT,
     val decryptFailed: Boolean = false
@@ -187,6 +190,7 @@ data class ChatMessage(
         msgType == "image" -> if (text.isNotBlank()) "📷 $text" else "📷 صورة"
         msgType == "voice" -> "🎤 رسالة صوتية (${TimeFormatter.formatDuration(durationSec)})"
         msgType == "file" -> "📎 ${fileName.ifBlank { "ملف" }}"
+        msgType == "location" -> "📍 موقع"
         else -> text
     }
 
@@ -204,6 +208,10 @@ data class ChatMessage(
         if (edited) put("e", 1)
         if (forwarded) put("fwd", 1)
         if (systemEvent.isNotEmpty()) put("sys", systemEvent)
+        if (msgType == "location") {
+            put("lat", locLat)
+            put("lng", locLng)
+        }
         if (pollQuestion.isNotBlank()) {
             put("poll", JSONObject().apply {
                 put("q", pollQuestion)
@@ -245,6 +253,8 @@ data class ChatMessage(
         put("isDeleted", isDeleted)
         put("forwarded", forwarded)
         put("systemEvent", systemEvent)
+        put("locLat", locLat)
+        put("locLng", locLng)
         put("createdAtMs", createdAtMs)
         put("sendState", sendState.name)
         put("decryptFailed", decryptFailed)
@@ -293,6 +303,8 @@ data class ChatMessage(
                 isDeleted = o.optBoolean("isDeleted", false),
                 forwarded = o.optBoolean("forwarded", false),
                 systemEvent = o.optString("systemEvent", ""),
+                locLat = o.optDouble("locLat", 0.0),
+                locLng = o.optDouble("locLng", 0.0),
                 createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
                 sendState = state,
                 decryptFailed = o.optBoolean("decryptFailed", false)

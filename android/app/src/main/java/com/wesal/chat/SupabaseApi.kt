@@ -821,6 +821,23 @@ object SupabaseApi {
         }
     }
 
+    /** Ghost mode: invisible in directory/search/contacts-sync to non-friends. */
+    suspend fun setHiddenMode(
+        myPhoneHash: String,
+        authTokenHash: String,
+        hidden: Boolean
+    ): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_hidden", hidden)
+        }
+        return when (val res = callRpc("wesal_set_hidden_mode", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("hidden_mode", hidden))
+            is ApiResult.Error -> res
+        }
+    }
+
     // --- Statuses (stories): E2EE with a per-status key wrapped per friend ---
 
     suspend fun postStatus(
@@ -1380,6 +1397,8 @@ object SupabaseApi {
                 edited = p.optInt("e", 0) == 1,
                 forwarded = p.optInt("fwd", 0) == 1,
                 systemEvent = p.optString("sys", ""),
+                locLat = p.optDouble("lat", 0.0),
+                locLng = p.optDouble("lng", 0.0),
                 pollQuestion = p.optJSONObject("poll")?.optString("q", "").orEmpty(),
                 pollOptions = buildList {
                     val arr = p.optJSONObject("poll")?.optJSONArray("o")

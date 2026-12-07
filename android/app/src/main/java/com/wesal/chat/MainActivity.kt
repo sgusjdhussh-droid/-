@@ -374,6 +374,7 @@ class MainActivity : AppCompatActivity() {
             beginUpdate(pu)
         }
         checkForAppUpdate()
+        applyGhostModeIfNeeded()
         flushDueScheduledGlobal()
         refreshStatuses()
         updateBellBadge()
@@ -3188,6 +3189,21 @@ class MainActivity : AppCompatActivity() {
                 Toast.LENGTH_LONG
             ).show()
         }
+        sb.swGhostMode.isChecked = store.isGhostMode()
+        sb.swGhostMode.setOnCheckedChangeListener { _, checked ->
+            store.setGhostMode(checked)
+            if (store.isPhoneRegistered()) {
+                lifecycleScope.launch {
+                    SupabaseApi.setHiddenMode(store.getMyPhoneHash(), store.getAuthTokenHash(), checked)
+                }
+            }
+            Toast.makeText(
+                this,
+                if (checked) "👻 وضع الشبح اتفعّل — محدش هيشوفك غير أصدقائك الحاليين"
+                else "🌍 بقيت ظاهر للكل تاني",
+                Toast.LENGTH_LONG
+            ).show()
+        }
         // Accent picker: colourful dots, original violet first
         run {
             val density = resources.displayMetrics.density
@@ -3315,6 +3331,21 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } catch (_: Throwable) {
+        }
+    }
+
+    private var ghostAppliedThisLaunch = false
+
+    /**
+     * Re-applies ghost mode once per launch when it's on locally — covers
+     * enabling it before registering, and any server-side flag loss.
+     */
+    private fun applyGhostModeIfNeeded() {
+        if (ghostAppliedThisLaunch) return
+        if (!store.isGhostMode() || !store.isPhoneRegistered()) return
+        ghostAppliedThisLaunch = true
+        lifecycleScope.launch {
+            SupabaseApi.setHiddenMode(store.getMyPhoneHash(), store.getAuthTokenHash(), true)
         }
     }
 

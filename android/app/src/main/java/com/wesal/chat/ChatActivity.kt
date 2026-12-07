@@ -811,7 +811,9 @@ class ChatActivity : AppCompatActivity() {
         }
         return try {
             val latch = java.util.concurrent.CountDownLatch(1)
-            @Volatile var found: Pair<Double, Double>? = null
+            // Written on the main looper before countDown(); the latch's
+            // await() gives us the happens-before edge to read it safely.
+            var found: Pair<Double, Double>? = null
             val listener = object : android.location.LocationListener {
                 override fun onLocationChanged(l: android.location.Location) {
                     found = l.latitude to l.longitude

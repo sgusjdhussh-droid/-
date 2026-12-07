@@ -20,7 +20,7 @@ def req(method, url, body=None, headers=None, timeout=60, raw=False):
         try:
             return e.code, payload if raw else json.loads(payload or b"{}")
         except Exception:
-            return e.code, {"raw": payload[:200]!r}
+            return e.code, {"raw": repr(payload[:200])}
     except Exception as e:
         return -1, {"exc": f"{type(e).__name__}: {e}"}
 

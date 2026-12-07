@@ -66,6 +66,22 @@ object CallManager {
     private var ringTimeout: Runnable? = null
     private var reconnectAttempted = false
 
+    /** My outgoing offer timestamp (GLARE resolution: earlier wins). */
+    private var myOfferTs: Long = 0L
+
+    /** Canonical duration from the peer's "end" payload, when present. */
+    private var remoteDurationMs: Long = 0L
+
+    /** Received-signal dedupe keys (id|type|ts) — duplicates are no-ops. */
+    private val seenSignals = LinkedHashSet<String>()
+
+    /** True while yielding a GLARE collision: the abandoned outgoing
+     *  call must produce no log line on this side. */
+    private var suppressNextLog = false
+
+    private var lastRemotePingMs: Long = 0L
+    private var heartbeat: Runnable? = null
+
     const val RING_TIMEOUT_MS = 30_000L
 
     fun isBusy(): Boolean = state != State.IDLE && state != State.ENDING
@@ -113,6 +129,8 @@ object CallManager {
         peerName = peer
         isCaller = true
         reconnectAttempted = false
+        remoteDurationMs = 0L
+        myOfferTs = System.currentTimeMillis()
         callId = "call_" + java.util.UUID.randomUUID().toString()
         setState(State.DIALING)
         // M1: no media engine yet — the offer carries an empty SDP and
@@ -136,8 +154,33 @@ object CallManager {
         val id = call.optString("id", "")
         if (type.isBlank() || id.isBlank()) return false
 
+        // Idempotency: the same signal delivered twice changes nothing.
+        val dedupeKey = id + "|" + type + "|" + call.optLong("ts", 0L)
+        if (!seenSignals.add(dedupeKey)) return true
+        if (seenSignals.size > 300) seenSignals.clear()
+
         when (type) {
             "offer" -> {
+                // Stale offers never ring: over 35 s old = expired.
+                if (System.currentTimeMillis() - call.optLong("ts", 0L) > 35_000L) {
+                    return true
+                }
+                // GLARE: we are both calling each other right now. The
+                // earlier offer wins; the loser abandons its own call
+                // (silently, no log) and takes the incoming one.
+                if (state == State.RINGING && room == roomHash && id != callId) {
+                    val incomingTs = call.optLong("ts", 0L)
+                    if (incomingTs < myOfferTs) {
+                        signal("decline") { it.put("reason", "glare") }
+                        suppressNextLog = true
+                        engine?.teardown(callId)
+                        disarmRingTimeout()
+                        state = State.IDLE
+                    } else {
+                        // Mine is earlier: mine wins, ignore theirs.
+                        return true
+                    }
+                }
                 if (isBusy()) {
                     // One call at a time: auto-busy, unless this is a
                     // redial of the same conversation within the window.
@@ -183,6 +226,7 @@ object CallManager {
                         if (state == State.CONNECTING && callId == id) {
                             activeSinceMs = System.currentTimeMillis()
                             setState(State.ACTIVE)
+                            startHeartbeat()
                         }
                     }, 900L)
                 }
@@ -204,7 +248,19 @@ object CallManager {
             }
             "end" -> {
                 if (id == callId) {
-                    finishLocal("ended")
+                    // The sender's duration is canonical for both logs.
+                    remoteDurationMs = call.optLong("duration", 0L)
+                    if (call.optString("reason", "") == "timeout" && activeSinceMs == 0L) {
+                        finishLocal("missed")
+                    } else {
+                        finishLocal("ended")
+                    }
+                }
+                return true
+            }
+            "ping" -> {
+                if (id == callId && state == State.ACTIVE) {
+                    lastRemotePingMs = System.currentTimeMillis()
                 }
                 return true
             }
@@ -228,6 +284,7 @@ object CallManager {
                 if (state == State.CONNECTING) {
                     activeSinceMs = System.currentTimeMillis()
                     setState(State.ACTIVE)
+                    startHeartbeat()
                 }
             }, 900L)
         }
@@ -273,23 +330,84 @@ object CallManager {
             disarmRingTimeout()
             activeSinceMs = System.currentTimeMillis()
             setState(State.ACTIVE)
+            startHeartbeat()
         }
+    }
+
+    /**
+     * ACTIVE heartbeat: a ping every 10 s; 20 s of silence from the peer
+     * means their app died or the network did — end as "lost" instead of
+     * sitting in a zombie call forever. Mandatory from M1 on.
+     */
+    private fun startHeartbeat() {
+        stopHeartbeat()
+        lastRemotePingMs = System.currentTimeMillis()
+        val mine = callId
+        val tick = object : Runnable {
+            override fun run() {
+                if (state != State.ACTIVE || callId != mine) return
+                signal("ping")
+                if (System.currentTimeMillis() - lastRemotePingMs > 20_000L) {
+                    finishLocal("lost")
+                    return
+                }
+                main.postDelayed(this, 5_000L)
+            }
+        }
+        heartbeat = tick
+        main.postDelayed(tick, 5_000L)
+    }
+
+    private fun stopHeartbeat() {
+        heartbeat?.let { main.removeCallbacks(it) }
+        heartbeat = null
     }
 
     private fun finishLocal(reason: String) {
         disarmRingTimeout()
+        stopHeartbeat()
         engine?.teardown(callId)
         val endedCallId = callId
         val wasCaller = isCaller
-        val dur = if (activeSinceMs > 0) {
+        // Canonical duration: the "end" payload's number when we have
+        // it, so both devices write the same log line.
+        val dur = if (remoteDurationMs > 0) {
+            remoteDurationMs
+        } else if (activeSinceMs > 0) {
             System.currentTimeMillis() - activeSinceMs
         } else {
             0L
         }
         endedDurationMs = dur
-        onCallEnded?.invoke(reason, endedCallId, wasCaller, roomHash, dur)
+        remoteDurationMs = 0L
+        if (!suppressNextLog) {
+            onCallEnded?.invoke(reason, endedCallId, wasCaller, roomHash, dur)
+        }
+        suppressNextLog = false
         setState(State.IDLE, reason + "|" + endedCallId + "|" + wasCaller)
         activeSinceMs = 0L
+    }
+
+    /**
+     * The one pure log-text function both devices run — same inputs
+     * (role, terminal reason, canonical duration) = same line.
+     */
+    fun deriveLogText(isCaller: Boolean, reason: String, durationMs: Long): String {
+        val dur = durationText(durationMs)
+        return when {
+            durationMs > 0 && isCaller -> "📞 مكالمة صوتية صادرة • $dur"
+            durationMs > 0 -> "📞 مكالمة صوتية واردة • $dur"
+            reason == "missed" && isCaller -> "📞 مكالمة صادرة • فائتة"
+            reason == "missed" -> "📞 مكالمة فائتة"
+            reason == "declined" && isCaller -> "📞 مكالمة صادرة • مرفوضة"
+            reason == "declined" -> "📞 مكالمة واردة • مرفوضة"
+            reason == "busy" -> "📞 مكالمة صادرة • مشغول"
+            reason == "lost" && durationMs > 0 -> "📞 مكالمة صوتية • انقطعت"
+            reason == "lost" -> "📞 مكالمة صوتية • انقطعت"
+            reason == "failed" -> "⚠️ فشل الاتصال — الشبكة غير مستقرة"
+            isCaller -> "📞 مكالمة صوتية صادرة"
+            else -> "📞 مكالمة صوتية واردة"
+        }
     }
 
     /** Duration of the just-ended call for the log line, if it was active. */

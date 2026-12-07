@@ -106,8 +106,9 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
                     b.tvCallKind.text = "مكالمة صوتية"
                     b.btnCallAccept.visibility = View.GONE
                     b.rowActiveControls.visibility = View.VISIBLE
-                    // Network quality placeholder: real stats land in M2.
-                    b.tvCallQuality.text = "▂▄▆ جودة الشبكة: كويسة"
+                    // No fake bars: quality is measured from real
+                    // PeerConnection stats, which arrive in M2.
+                    b.tvCallQuality.text = "جودة الشبكة: قيد القياس…"
                     startActiveTimer()
                 }
                 CallManager.State.ENDING -> {
@@ -120,6 +121,7 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
                         "busy" -> "مشغول دلوقتي"
                         "missed" -> "مفيش رد"
                         "failed" -> "فشل الاتصال"
+                        "lost" -> "انقطع الاتصال"
                         else -> "انتهت المكالمة"
                     }
                     b.tvCallStatus.text = label

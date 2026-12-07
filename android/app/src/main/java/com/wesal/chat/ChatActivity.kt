@@ -3216,19 +3216,8 @@ class ChatActivity : AppCompatActivity() {
     private fun appendCallLog(reason: String, callId: String, wasCaller: Boolean, durationMs: Long) {
         val key = "calllog_" + callId + if (wasCaller) "_out" else "_in"
         if (messages.any { it.clientMsgId == key }) return
-        val dur = CallManager.durationText(durationMs)
-        val text = when {
-            durationMs > 0 && wasCaller -> "📞 مكالمة صوتية صادرة • $dur"
-            durationMs > 0 -> "📞 مكالمة صوتية واردة • $dur"
-            reason == "missed" && wasCaller -> "📞 مكالمة صادرة • فائتة"
-            reason == "missed" -> "📞 مكالمة فائتة"
-            reason == "declined" && wasCaller -> "📞 مكالمة صادرة • مرفوضة"
-            reason == "declined" -> "📞 مكالمة واردة • مرفوضة"
-            reason == "busy" -> "📞 مكالمة صادرة • مشغول"
-            reason == "failed" -> "⚠️ فشل الاتصال — الشبكة غير مستقرة"
-            wasCaller -> "📞 مكالمة صوتية صادرة"
-            else -> "📞 مكالمة صوتية واردة"
-        }
+        // One pure derivation on both devices = matching log lines.
+        val text = CallManager.deriveLogText(wasCaller, reason, durationMs)
         messages.add(
             ChatMessage(
                 id = 0L,

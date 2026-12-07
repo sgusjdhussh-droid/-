@@ -49,6 +49,31 @@ object Motion {
             .start()
     }
 
+    /**
+     * Send pulse («حبرة وقعت في ماء»): my bubble lands with a tiny swell —
+     * scale .82 → 1.05 → 1 — instead of a plain pop.
+     */
+    fun inkDrop(view: View) {
+        if (!enabled(view)) return
+        view.alpha = 0f
+        view.translationY = dp(view, 10f)
+        view.scaleX = 0.82f
+        view.scaleY = 0.82f
+        view.animate()
+            .alpha(1f).translationY(0f).scaleX(1.05f).scaleY(1.05f)
+            .setDuration(120L)
+            .setInterpolator(easeInOut())
+            .withEndAction {
+                view.animate().scaleX(1f).scaleY(1f)
+                    .setDuration(150L).setInterpolator(spring()).start()
+            }
+            .start()
+        try {
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+        } catch (_: Throwable) {
+        }
+    }
+
     /** Incoming message: fade + 8dp slide, ease-out, no overshoot. */
     fun slideIn(view: View) {
         if (!enabled(view)) return

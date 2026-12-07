@@ -381,6 +381,7 @@ class MainActivity : AppCompatActivity() {
         WesalApp.activeRoomHash = null
         updateActiveView()
         WesalApp.syncBackgroundServiceState(this)
+        PaperInk.apply(this, store, b.root)
     }
 
     override fun onPause() {
@@ -3263,6 +3264,31 @@ class MainActivity : AppCompatActivity() {
         }
         refreshAppLockButton()
         sb.btnAppLock.setOnClickListener { showAppLockDialog { refreshAppLockButton() } }
+        fun refreshDayCycleButton() {
+            sb.btnDayCycle.text = if (store.getDayCycleMode() == 1) {
+                "🌗 إيقاع الورق: نهار دائم — اضغط للتغيير"
+            } else {
+                "🌗 إيقاع الورق: تلقائي (${PaperInk.partLabel(PaperInk.currentPart(store))}) — اضغط للتغيير"
+            }
+        }
+        refreshDayCycleButton()
+        sb.btnDayCycle.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("🌗 إيقاع الورق")
+                .setMessage("ورق وصال بيتنفس مع اليوم: فجر كريمي، نهار دافئ، عصر نحاسي، وليل حبري. اختر الإيقاع التلقائي أو ثبّته على نهار دائم. (الوضع الليلي من مفتاح «الوضع الليلي» فوق.)")
+                .setPositiveButton("🌅 تلقائي حسب الوقت") { _, _ ->
+                    store.setDayCycleMode(0)
+                    refreshDayCycleButton()
+                    PaperInk.apply(this, store, b.root)
+                }
+                .setNegativeButton("☀️ نهار دائم") { _, _ ->
+                    store.setDayCycleMode(1)
+                    refreshDayCycleButton()
+                    PaperInk.apply(this, store, b.root)
+                }
+                .setNeutralButton("إغلاق", null)
+                .show()
+        }
         sb.btnBackupExport.setOnClickListener {
             dialog.dismiss()
             promptBackupPasswordExport()

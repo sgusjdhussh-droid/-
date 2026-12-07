@@ -11,9 +11,10 @@ import androidx.core.content.ContextCompat
 import kotlin.math.sin
 
 /**
- * Classic 3-dot typing indicator: dots bounce in a smooth wave.
- * Lightweight (single ValueAnimator, invalidates only itself) and
- * automatically static when the system reduced-motion setting is on.
+ * «الحبر المنتشر» — Wesal's typing indicator: instead of three bouncing
+ * dots, a small ink blot swells, throws thin tendrils, and settles, like
+ * ink dropped on paper. Lightweight (single ValueAnimator, invalidates
+ * only itself) and static when reduced-motion is on.
  */
 class TypingDotsView @JvmOverloads constructor(
     context: Context,
@@ -36,7 +37,7 @@ class TypingDotsView @JvmOverloads constructor(
             return
         }
         animator = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
-            duration = 1_150L
+            duration = 1_700L
             repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
             addUpdateListener {
@@ -63,16 +64,33 @@ class TypingDotsView @JvmOverloads constructor(
         super.onDraw(canvas)
         if (width == 0 || height == 0) return
         val density = resources.displayMetrics.density
-        val radius = 3.2f * density
-        val bounce = 3.4f * density
-        val gap = width / 3f
-        val centerY = height / 2f
+        val cx = width / 2f
+        val cy = height / 2f
+        val swell = 1f + 0.32f * sin(phase).toFloat()
+        val baseR = 3.6f * density
+
+        // Wet halo: the ink spreading into the paper fibres.
+        paint.alpha = 36
+        canvas.drawCircle(cx, cy, baseR * 2.35f * swell, paint)
+        paint.alpha = 70
+        canvas.drawCircle(cx, cy, baseR * 1.6f * swell, paint)
+
+        // Thin tendrils reaching out, slowly turning.
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.1f * density
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.alpha = 130
         for (i in 0..2) {
-            val wave = sin(phase - i * 0.85).toFloat()
-            val lift = if (wave > 0f) wave * bounce else wave * bounce * 0.25f
-            val cx = gap * i + gap / 2f
-            paint.alpha = (150 + 105 * (0.5f + 0.5f * sin(phase - i * 0.85).toFloat())).toInt().coerceIn(120, 255)
-            canvas.drawCircle(cx, centerY - lift, radius, paint)
+            val ang = phase * 0.55 + i * (Math.PI * 2.0 / 3.0)
+            val len = baseR * (1.9f + 0.55f * sin(phase * 1.3 + i * 2.1).toFloat()) * swell
+            val x2 = cx + (Math.cos(ang) * len).toFloat()
+            val y2 = cy + (Math.sin(ang) * len * 0.72f).toFloat()
+            canvas.drawLine(cx, cy, x2, y2, paint)
         }
+
+        // The blot itself.
+        paint.style = Paint.Style.FILL
+        paint.alpha = 235
+        canvas.drawCircle(cx, cy, baseR * swell, paint)
     }
 }

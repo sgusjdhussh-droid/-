@@ -154,7 +154,7 @@ class MessagesAdapter(
                     if (seenMsgKeys.size > 3000) seenMsgKeys.clear()
                     // Motion tokens: mine pops from the bottom edge (spring),
                     // theirs fades/slides in quietly.
-                    if (row.isMine) Motion.popOut(holder.itemView) else Motion.slideIn(holder.itemView)
+                    if (row.isMine) Motion.inkDrop(holder.itemView) else Motion.slideIn(holder.itemView)
                 }
             }
         }
@@ -210,7 +210,8 @@ class MessagesAdapter(
                     intArrayOf(oc.first, oc.second)
                 ).apply {
                     val d = ctx.resources.displayMetrics.density
-                    cornerRadii = floatArrayOf(22*d, 22*d, 10*d, 10*d, 22*d, 22*d, 22*d, 22*d)
+                    // Paper corner (TL, TR, BR-sharp crease, BL).
+                    cornerRadii = floatArrayOf(18*d, 18*d, 18*d, 18*d, 3*d, 3*d, 18*d, 18*d)
                 }
             }
             if (starredIds.contains(m.clientMsgId)) {

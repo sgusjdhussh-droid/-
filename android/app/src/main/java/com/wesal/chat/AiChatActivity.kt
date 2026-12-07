@@ -219,6 +219,7 @@ class AiChatActivity : AppCompatActivity() {
         b = ActivityAiChatBinding.inflate(layoutInflater)
         setContentView(b.root)
         store = LocalStore(this)
+        PaperInk.apply(this, store, b.root)
         WesalApp.guardWithLock(this)
 
         val lm = LinearLayoutManager(this)

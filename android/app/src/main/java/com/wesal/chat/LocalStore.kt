@@ -111,6 +111,13 @@ class LocalStore(context: Context) {
         prefs.edit().putBoolean(KEY_ACCOUNT_PRIVATE, value).apply()
     }
 
+    /** Paper day-cycle: 0 = follows the clock, 1 = permanent warm day. */
+    fun getDayCycleMode(): Int = prefs.getInt(KEY_DAY_CYCLE, 0)
+
+    fun setDayCycleMode(mode: Int) {
+        prefs.edit().putInt(KEY_DAY_CYCLE, mode).apply()
+    }
+
     /** Ghost mode: invisible to non-friends everywhere (server-enforced). */
     fun isGhostMode(): Boolean = prefs.getBoolean(KEY_GHOST_MODE, false)
 
@@ -1050,6 +1057,7 @@ class LocalStore(context: Context) {
         private const val KEY_AI_API_KEY = "ai_api_key"
         private const val KEY_AI_HORDE_KEY = "ai_horde_key"
         private const val KEY_GHOST_MODE = "ghost_mode"
+        private const val KEY_DAY_CYCLE = "paper_day_cycle"
         private const val KEY_AI_HISTORY = "ai_chat_history"
         private const val KEY_PROFILE_PHOTO_VER = "profile_photo_ver"
         private const val KEY_VOICE_SPEED = "voice_speed_idx"

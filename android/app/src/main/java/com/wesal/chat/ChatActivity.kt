@@ -236,6 +236,7 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        PaperInk.apply(this, store, b.root)
         registerScreenshotWatch()
         WesalApp.guardWithLock(this)
         WesalApp.activeRoomHash = room.roomHash
@@ -387,8 +388,18 @@ class ChatActivity : AppCompatActivity() {
                 b.tvPartnerStatus.animate().alpha(1f).translationY(0f).setDuration(260L).start()
             }
         }
-        if (b.viewOnlineDot.visibility == View.VISIBLE) UiKit.startPulse(b.viewOnlineDot)
+        // «النبض»: a living presence dot — green breathing when available,
+        // ink-coloured while typing/recording, grey and still when away.
+        if (b.viewOnlineDot.visibility == View.VISIBLE && !presenceStaticDot) UiKit.startPulse(b.viewOnlineDot)
         else UiKit.stopPulse(b.viewOnlineDot)
+    }
+
+    /** True while the presence dot shows the still grey "away" state. */
+    private var presenceStaticDot = false
+
+    private fun tintPresenceDot(colorRes: Int) {
+        b.viewOnlineDot.backgroundTintList =
+            android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, colorRes))
     }
 
     private fun updateHeaderText() {
@@ -410,6 +421,7 @@ class ChatActivity : AppCompatActivity() {
 
         if (room.iBlocked || room.blockedMe) {
             b.viewOnlineDot.visibility = View.GONE
+            UiKit.stopPulse(b.viewOnlineDot)
             b.tvPartnerStatus.text = if (room.iBlocked) "🔒 أنت حظرت هذا الاتصال" else "🔒 هذا الاتصال حظرك"
             b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_danger))
             b.typingStrip.visibility = View.GONE
@@ -445,6 +457,8 @@ class ChatActivity : AppCompatActivity() {
             }
             ps.isRecording -> {
                 b.viewOnlineDot.visibility = View.VISIBLE
+                presenceStaticDot = false
+                tintPresenceDot(R.color.status_typing)
                 b.tvPartnerStatus.text = "بيسجل رسالة صوتية... 🎙️"
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_typing))
                 b.typingStrip.visibility = View.VISIBLE
@@ -455,6 +469,8 @@ class ChatActivity : AppCompatActivity() {
             }
             ps.isTyping -> {
                 b.viewOnlineDot.visibility = View.VISIBLE
+                presenceStaticDot = false
+                tintPresenceDot(R.color.status_typing)
                 b.tvPartnerStatus.text = "يكتب الآن..."
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_typing))
                 b.typingStrip.visibility = View.VISIBLE
@@ -465,12 +481,17 @@ class ChatActivity : AppCompatActivity() {
             }
             ps.isOnline -> {
                 b.viewOnlineDot.visibility = View.VISIBLE
-                b.tvPartnerStatus.text = "متصل الآن"
+                presenceStaticDot = false
+                tintPresenceDot(R.color.status_online)
+                b.tvPartnerStatus.text = "متاح 🌿"
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_online))
                 b.typingStrip.visibility = View.GONE
             }
             else -> {
-                b.viewOnlineDot.visibility = View.GONE
+                // Away: still grey pulse-dot (presence without a stopwatch).
+                b.viewOnlineDot.visibility = View.VISIBLE
+                presenceStaticDot = true
+                tintPresenceDot(R.color.text_secondary)
                 b.tvPartnerStatus.text = TimeFormatter.formatLastSeen(ps.lastSeenMs, lastServerNowMs)
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
                 b.typingStrip.visibility = View.GONE

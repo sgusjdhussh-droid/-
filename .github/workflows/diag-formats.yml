@@ -1,0 +1,26 @@
+name: Verify all file formats end-to-end
+
+on:
+  push:
+    branches:
+      - 'arena/73910536-repo'
+    paths:
+      - 'scripts/diag_file_formats.py'
+      - '.github/workflows/diag-formats.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install crypto (AES-GCM, same as Android)
+        run: pip install --quiet cryptography
+      - name: Run format roundtrip tests
+        run: |
+          python3 scripts/diag_file_formats.py | tee /tmp/f.txt || true
+          grep -E "^FMT (SUMMARY|.*FAIL|.*ok=False)" /tmp/f.txt | while IFS= read -r line; do echo "::error title=fmt::$line"; done

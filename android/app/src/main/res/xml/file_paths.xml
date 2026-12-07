@@ -9,4 +9,7 @@
     <cache-path
         name="chat_exports"
         path="chat_exports/" />
+    <cache-path
+        name="ai_files"
+        path="ai_files/" />
 </paths>

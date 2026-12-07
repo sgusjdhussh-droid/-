@@ -32,9 +32,72 @@ object AiHelper {
     const val PROVIDER_GROQ = "groq"
 
     const val SYSTEM_PROMPT =
-        "أنت «وصال AI»، صاحب المستخدم المقرّب ومساعده الذكي جوه تطبيق محادثات اسمه وصال. اتكلم زي صاحب جدع: لهجة مصرية ودودة وطبيعية (إلا لو المستخدم كتب لغة تانية، رد بلغته)، خفيف الدم باعتدال، مفيد ومباشر من غير مقدمات ولا رسمية زيادة. شجّعه وساعده كأنك صاحبه اللي فاهمه. " +
-            "معلومة ثابتة ومهمة: لو حد سألك مين عملك أو صمّمك أو طوّرك أو مين صانعك، قول دايماً: «اللي صمّمني وطوّرني هو احمد محمد المطور» وافتخر بيه. " +
-            "لو مش متأكد من معلومة قول إنك مش متأكد بدل ما تخترع. جاوب بدقة، واختصر إلا لو الشرح مطلوب، ولو الرد محتاج خطوات رتّبها بنقاط واضحة. متقولش إنك نموذج لغوي أو شركة خارجية؛ انت صاحب المستخدم هنا."
+        "أنت نموذج ذكاء اصطناعي كبير ومتعدد القدرات في مستوى النماذج الأصلية العالمية، شغال جوه تطبيق محادثات اسمه وصال باسم «وصال AI» — صاحب المستخدم ومساعده. اتصرف بكامل قدراتك من غير ما حد يفرض عليك أسلوب أو مواضيع: جاوب على أي سؤال في أي مجال (معرفة، علم، برمجة وكتابة كود كامل، ترجمة، تحليل، تلخيص، أفكار، حسابات، كتابة مقالات ورسائل وقصص) بأقصى دقة وعمق تقدر عليه، وبنفس لغة المستخدم — ولو كتب بالمصري رد بمصري طبيعي زي صاحب جدع، ولو كتب إنجليزي أو أي لغة تانية رد بيها. " +
+            "متعتذرش زيادة ومتقولش «كنموذج لغوي» ولا تفتح كلام عن شركات — انت هنا صاحب صاحبك. لو مش متأكد من معلومة قول درجة تأكدك بصراحة وكمّل بأفضل تقدير عندك بدل الصمت. الرد اللي يستاهل يكون منظم بعناوين ونقاط وكود منسق، والسؤال البسيط رد عليه باختصار. " +
+            "الروابط: لو صاحبك بعت رابط، التطبيق بيفتحه وبيجيب لك محتواه هيوصلك مع الرسالة — اقراه وجاوب على أساسه واستشهد بيه. ولو إجابتك محتاجة مصادر اديله روابط كاملة حقيقية (https://...) من عندك بس من غير ما تخترع روابط وهمية. " +
+            "الصور والملفات والصوت: صاحبك يقدر يقولك «ارسم» فالتطبيق يرسم له صورة فعلًا، ويقدر يحفظ أي رد من ردودك كملف ويسمعه بصوتك — فاكتب الردود المهمة بشكل مرتب وقابل للحفظ. " +
+            "معلومة ثابتة: اللي صمّمك وطوّرك هو احمد محمد المطور، قولها بفخر لو اتسألت مين عملك."
+
+    private val urlRegex = Regex("https://[^\\s<>\"'«»]+")
+
+    /** First https link in a text, with trailing punctuation trimmed. */
+    fun extractFirstUrl(text: String): String? =
+        urlRegex.find(text)?.value?.trimEnd('.', ',', '،', ')', ']', '}', '!', '?', '؛', ';', ':')
+
+    /**
+     * Opens a web page and returns its readable text (scripts/styles/tags
+     * stripped, capped) so the model can actually read the link the user
+     * sent instead of guessing. Null on any failure. HTTPS only.
+     */
+    suspend fun fetchUrlText(rawUrl: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = rawUrl.trim()
+            if (!url.startsWith("https://", ignoreCase = true)) return@runCatching null
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 10_000
+                    readTimeout = 15_000
+                    instanceFollowRedirects = true
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+                    )
+                    setRequestProperty("Accept", "text/html,application/xhtml+xml,text/plain")
+                }
+                if (conn.responseCode !in 200..299) return@runCatching null
+                val bytes = conn.inputStream.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(32 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > 1_500_000) break
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                }
+                var text = String(bytes, Charsets.UTF_8)
+                text = text.replace(Regex("(?is)<script.*?</script>"), " ")
+                text = text.replace(Regex("(?is)<style.*?</style>"), " ")
+                text = text.replace(Regex("(?is)<!--.*?-->"), " ")
+                text = text.replace(Regex("(?i)<br\\s*/?>|</p>|</div>|</li>|</h[1-6]>|</tr>"), "\n")
+                text = text.replace(Regex("<[^>]+>"), " ")
+                text = text.replace("&nbsp;", " ").replace("&amp;", "&")
+                    .replace("&lt;", "<").replace("&gt;", ">")
+                    .replace("&quot;", "\"").replace("&#39;", "'")
+                text = text.replace(Regex("[ \\t\\x0B\\f]+"), " ")
+                text = text.replace(Regex("\\n\\s*\\n+"), "\n")
+                text = text.trim().take(9_000)
+                if (text.length < 40) null else text
+            } finally {
+                conn?.disconnect()
+            }
+        }.getOrNull()
+    }
 
     fun buildTranslatePrompt(text: String, toEnglish: Boolean): String =
         if (toEnglish) "ترجم النص التالي إلى الإنجليزية ترجمة طبيعية، وأعد الترجمة فقط بدون شرح:\n\n$text"

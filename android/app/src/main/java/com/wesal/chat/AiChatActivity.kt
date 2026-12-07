@@ -139,6 +139,8 @@ class AiChatActivity : AppCompatActivity() {
                     val vb = ItemAiAiBinding.bind(holder.itemView)
                     vb.tvAiAiText.text = row.text
                     copyOnLongPress(vb.tvAiAiText, row.text)
+                    vb.btnAiSpeak.setOnClickListener { speakReply(row.text, force = true) }
+                    vb.btnAiFile.setOnClickListener { saveAiTextAsFile(row.text) }
                     if (animatedRows.add(position)) UiKit.animateEntrance(holder.itemView, fromEnd = true)
                 }
                 is AiRow.AiImage -> {
@@ -231,7 +233,8 @@ class AiChatActivity : AppCompatActivity() {
                 AiRow.Ai(
                     "أهلاً يا صاحبي! 👋 أنا ${store.getAiName()}.\n" +
                         "📷 وابعتلي صورة من زرار الصورة وهفهمها وأوصفها لك، و🎨 من زرار الفرشة أو اكتب «ارسم...» وأنا أولّد لك صورة من وصفك، وابعت صورة واكتب «عدّلها...» وأنا أعدّلها لك. ولو قلت لي «افتكر إن...» هفتكرها عنك دايمًا 🧠. وتقدر تغيّر اسمي من ⚙️ فوق.\n" +
-                        "🎙️ وابعتلي ريكورد من زرار المايك وهسمعه وأرد عليك — ومن 📞 فوق اعمل معايا مكالمة صوتية كاملة بصوتي العربي!\n" +
+                        "🌐 وابعتلي أي رابط وأنا هفتحه واقراه وأجاوبك على أساسه، وكل رد من ردودي تقدر تسمعه 🔊 أو تحفظه ملف 📄 من الزرار اللي تحته.\n" +
+                        "🎙️ وابعتلي ريكورد من زرار المايك وهسمعه وأرد عليك — ومن 📞 فوق اعمل معايا مكالمة صوتية كاملة بصوتي العربي، ومن ⚙️ ← المزيد تقدر تغيّر صوتي (طبيعي / بنت / راجل)!\n" +
                         "أقدر أترجم، ألخّص، أعيد صياغة كلامك، أقترح ردود، وأحسب — اكتب أو الصق أي نص تحت.\n" +
                         "✨ مجاني بالكامل ومن غير مفتاح، ولو النت قطع بكمل على جهازك من غير إنترنت.\n" +
                         "🔒 ملحوظة خصوصية: أنا مش بقرأ محادثاتك لوحدي أبداً؛ بشتغل بس على النص اللي تبعته هنا بنفسك."
@@ -444,7 +447,19 @@ class AiChatActivity : AppCompatActivity() {
 
     private fun launchChatReply(userText: String, pastHistory: List<Pair<String, String>>) {
         lifecycleScope.launch {
-            val res = AiHelper.chat(store, pastHistory, userText)
+            var effectiveText = userText
+            val url = AiHelper.extractFirstUrl(userText)
+            if (url != null) {
+                setProgressRow("🌐 بيفتح الرابط وبيقرا محتواه…", 45)
+                val fetched = AiHelper.fetchUrlText(url)
+                removeProgressRow()
+                effectiveText = if (!fetched.isNullOrBlank()) {
+                    userText + "\n\n[محتوى الرابط اللي صاحبك بعته ($url) — اقراه كويس وجاوب على أساسه، ولو هتستشهد بحاجة وضح إنها من الرابط]\n" + fetched
+                } else {
+                    userText + "\n\n[ملحوظة من التطبيق: صاحبك بعت الرابط ده ($url) بس معرفناش نفتحه — اعتذرله بصراحة واطلب منه ينسخ المحتوى لو يقدر]"
+                }
+            }
+            val res = AiHelper.chat(store, pastHistory, effectiveText)
             removeTypingRow()
             sending = false
             when (res) {
@@ -598,11 +613,12 @@ class AiChatActivity : AppCompatActivity() {
     private fun showAiMoreOptions() {
         MaterialAlertDialogBuilder(this)
             .setTitle("إعدادات صاحبك الذكي")
-            .setItems(arrayOf("🧠 اللي فاكره عني", "✏️ اسم صاحبك الذكي", "🗑️ مسح المحادثة")) { _, which ->
+            .setItems(arrayOf("🧠 اللي فاكره عني", "🔊 صوت الردود والمكالمة", "✏️ اسم صاحبك الذكي", "🗑️ مسح المحادثة")) { _, which ->
                 when (which) {
                     0 -> promptAiMemory()
-                    1 -> promptAiName()
-                    2 -> {
+                    1 -> promptAiVoiceStyle()
+                    2 -> promptAiName()
+                    3 -> {
                         history.clear()
                         store.saveAiHistory(history)
                         rows.clear()
@@ -615,6 +631,59 @@ class AiChatActivity : AppCompatActivity() {
             }
             .setNegativeButton("إغلاق", null)
             .show()
+    }
+
+    /** Voice style for spoken replies and the voice call (pitch-shaped model voice). */
+    private fun promptAiVoiceStyle() {
+        val labels = arrayOf(
+            "🎙️ الطبيعي — صوت النموذج زي ما هو",
+            "👩 صوت بنت — أعلى وأنعم",
+            "👨 صوت راجل — أعمق وأهدى"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🔊 صوت الردود والمكالمة")
+            .setSingleChoiceItems(labels, store.getAiVoiceStyle()) { dlg, which ->
+                store.setAiVoiceStyle(which)
+                dlg.dismiss()
+                Toast.makeText(this, "بقى صوتي: ${labels[which]}", Toast.LENGTH_SHORT).show()
+                speakReply("تمام يا صاحبي، ده صوتي الجديد. عجبك كده؟", force = true)
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    /** Saves an AI answer as a .txt file and opens the share sheet for it. */
+    private fun saveAiTextAsFile(text: String) {
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                try {
+                    val dir = java.io.File(cacheDir, "ai_files").apply { mkdirs() }
+                    val out = java.io.File(dir, "wesal-ai-${System.currentTimeMillis()}.txt")
+                    out.writeText(text, Charsets.UTF_8)
+                    out
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (file == null) {
+                Toast.makeText(this@AiChatActivity, "تعذر حفظ الملف", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            try {
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    this@AiChatActivity, packageName + ".fileprovider", file
+                )
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_TEXT, text.take(2_000))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(intent, "حفظ رد الذكاء كملف عبر…"))
+            } catch (_: Throwable) {
+                Toast.makeText(this@AiChatActivity, "تعذرت مشاركة الملف", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     /** View/edit the facts the buddy remembers; also teach it by typing "افتكر إن…". */
@@ -1043,9 +1112,15 @@ class AiChatActivity : AppCompatActivity() {
         }
     }
 
-    /** Speaks the reply: server Gemini voice first, the device voice as fallback. */
-    private fun speakReply(text: String, onDone: (() -> Unit)? = null) {
-        if (!callActive && !store.isAiVoiceReplies()) {
+    private fun voicePitch(): Float = when (store.getAiVoiceStyle()) {
+        1 -> 1.30f
+        2 -> 0.75f
+        else -> 1.0f
+    }
+
+    /** Speaks the reply: server model voice first, the device voice as fallback. */
+    private fun speakReply(text: String, force: Boolean = false, onDone: (() -> Unit)? = null) {
+        if (!force && !callActive && !store.isAiVoiceReplies()) {
             onDone?.invoke()
             return
         }
@@ -1072,6 +1147,10 @@ class AiChatActivity : AppCompatActivity() {
             file.writeBytes(bytes)
             val mp = MediaPlayer()
             mediaPlayer = mp
+            try {
+                mp.playbackParams = android.media.PlaybackParams().setPitch(voicePitch())
+            } catch (_: Throwable) {
+            }
             mp.setDataSource(file.absolutePath)
             mp.setOnCompletionListener {
                 try { mp.release() } catch (_: Throwable) {}
@@ -1102,6 +1181,10 @@ class AiChatActivity : AppCompatActivity() {
             return
         }
         pendingSpeakDone = onDone
+        try {
+            tts.setPitch(voicePitch())
+        } catch (_: Throwable) {
+        }
         val out = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "wesal_ai_utterance")
         if (out == TextToSpeech.ERROR) {
             pendingSpeakDone = null

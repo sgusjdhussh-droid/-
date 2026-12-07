@@ -507,6 +507,10 @@ class LocalStore(context: Context) {
     // --- AI buddy name (user-renamable) ---
     fun getAiName(): String = prefs.getString(KEY_AI_NAME, "وصال AI").orEmpty().ifBlank { "وصال AI" }
 
+    /** AI voice style: 0 natural model voice, 1 higher (female-ish), 2 deeper (male-ish). */
+    fun getAiVoiceStyle(): Int = prefs.getInt("ai_voice_style", 0).coerceIn(0, 2)
+    fun setAiVoiceStyle(v: Int) { prefs.edit().putInt("ai_voice_style", v.coerceIn(0, 2)).apply() }
+
     /** Facts the AI buddy remembers about the user across sessions. */
     fun getAiMemory(): String = prefs.getString("ai_memory", "").orEmpty()
     fun setAiMemory(v: String) { prefs.edit().putString("ai_memory", v.take(2_000)).apply() }

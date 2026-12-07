@@ -6,4 +6,7 @@
     <cache-path
         name="opened_files"
         path="opened_files/" />
+    <cache-path
+        name="chat_exports"
+        path="chat_exports/" />
 </paths>

@@ -3,4 +3,5 @@
     <item name="wesal_pulse_animator" type="id" />
     <item name="wesal_folder_animator" type="id" />
     <item name="wesal_trace_animator" type="id" />
+    <item name="tag_motion_pressable" type="id" />
 </resources>

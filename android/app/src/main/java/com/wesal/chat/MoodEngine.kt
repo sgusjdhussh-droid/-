@@ -146,11 +146,14 @@ object MoodEngine {
         // Conversation mood = mean of capped per-sender contributions.
         val senderCount = maxOf(1, perSender.size)
         val avg = perSender.values.sumOf { it.coerceIn(-2, 2) }.toDouble() / senderCount
+        // Thresholds are on the per-sender-mean scale [-2..2]: one
+        // capped-negative participant among neutrals lands at متوتر,
+        // and مشحون needs the negativity to be broadly shared.
         val band = when {
-            avg >= 0.50 -> "دافئ"
-            avg >= 0.15 -> "هادي"
-            avg <= -0.50 -> "مشحون"
-            avg <= -0.15 -> "متوتر"
+            avg >= 1.00 -> "دافئ"
+            avg >= 0.35 -> "هادي"
+            avg <= -1.20 -> "مشحون"
+            avg <= -0.35 -> "متوتر"
             else -> "محايد"
         }
 

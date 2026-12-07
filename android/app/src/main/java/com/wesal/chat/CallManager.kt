@@ -294,8 +294,10 @@ object CallManager {
                     finishLocal("failed")
                     return true
                 }
-                engine?.handleAnswer(id, answerSdp)
+                // State first: a fast engine may fire onConnected
+                // synchronously inside handleAnswer.
                 setState(State.CONNECTING)
+                engine?.handleAnswer(id, answerSdp)
                 // M1 has no ICE: treat the answer as connected shortly.
                 // M2 replaces this with the ICE-connected callback.
                 if (engine == null) {

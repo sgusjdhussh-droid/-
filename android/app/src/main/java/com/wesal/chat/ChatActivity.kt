@@ -528,6 +528,42 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    // ---- «المزاج»: on-device conversation weather (info screen only) ----
+
+    private var moodFingerprint: Int = Int.MIN_VALUE
+
+    private fun evaluateMood(): MoodEngine.Result =
+        MoodEngine.evaluate(messages, room.isGroup) { m ->
+            store.getVoiceTranscript(m.clientMsgId.ifEmpty { "id_${m.id}" })
+        }
+
+    private fun moodInfoLine(): String = "🎭 " + evaluateMood().label
+
+    /**
+     * Records today's mood bucket (band only, never per-message data),
+     * re-evaluated only when the tail of the conversation changes.
+     */
+    private fun maybeRecordMoodBucket() {
+        if (!store.isMoodEnabled() || messages.isEmpty()) return
+        var fp = messages.size
+        for (m in messages.takeLast(50)) {
+            fp = fp * 31 + m.clientMsgId.hashCode()
+            fp = fp * 31 + m.threadRootId.hashCode()
+            fp = fp * 31 + m.reactions.hashCode()
+            fp = fp * 31 + m.text.hashCode()
+        }
+        if (fp == moodFingerprint) return
+        moodFingerprint = fp
+        val band = evaluateMood().band
+        if (band.isNotBlank()) {
+            store.recordMoodBucket(
+                room.roomHash,
+                TimeFormatter.formatDayKey(System.currentTimeMillis()),
+                band
+            )
+        }
+    }
+
     /** One-line presence summary for info screens (always visible there). */
     private fun presenceInfoLine(): String {
         val ps = partnerStatus
@@ -2583,6 +2619,7 @@ class ChatActivity : AppCompatActivity() {
             }
         }
         refreshOpenThread()
+        maybeRecordMoodBucket()
     }
 
     private fun scrollToBottom(smooth: Boolean) {
@@ -4691,6 +4728,9 @@ class ChatActivity : AppCompatActivity() {
             }
             if (!room.isGroup) {
                 append(presenceInfoLine()).append("\n\n")
+            }
+            if (store.isMoodEnabled()) {
+                append(moodInfoLine()).append("\n")
             }
             append("🔒 مشفّرة طرف لطرف (ECDH P-256 + AES-256-GCM)\nالمفاتيح على الأجهزة فقط — ولا حتى السيرفر يقدر يقرأ الرسائل")
             if (room.iBlocked) append("\n\n⚠️ أنت حظرت هذا الاتصال")

@@ -170,6 +170,27 @@ class LocalStore(context: Context) {
         prefs.edit().putInt(KEY_GROUP_PULSE_MODE, value).apply()
     }
 
+    /** «المزاج»: on-device conversation weather (opt-in, default off). */
+    fun isMoodEnabled(): Boolean = prefs.getBoolean(KEY_MOOD_ENABLED, false)
+
+    fun setMoodEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_MOOD_ENABLED, value).apply()
+    }
+
+    /** One daily mood bucket per room (date -> band). Nothing finer. */
+    fun recordMoodBucket(roomHash: String, dayKey: String, band: String) {
+        prefs.edit().putString("mood_b_${roomHash}_$dayKey", band).apply()
+    }
+
+    /** Opting out wipes every stored mood bucket (privacy promise). */
+    fun clearMoodData() {
+        val editor = prefs.edit()
+        for (key in prefs.all.keys) {
+            if (key.startsWith("mood_b_")) editor.remove(key)
+        }
+        editor.apply()
+    }
+
     /** «الخيط»: show thread badges under root messages (default on). */
     fun isThreadBadgesEnabled(): Boolean = prefs.getBoolean(KEY_THREAD_BADGES, true)
 
@@ -1116,6 +1137,7 @@ class LocalStore(context: Context) {
         private const val KEY_SEND_SOUND = "send_sound_enabled"
         private const val KEY_THREAD_BADGES = "thread_badges_enabled"
         private const val KEY_GROUP_PULSE_MODE = "group_pulse_mode"
+        private const val KEY_MOOD_ENABLED = "mood_enabled"
         private const val KEY_DATA_SAVER = "data_saver"
         private const val KEY_SEEN_STATUS_OWNERS = "seen_status_owners"
         private const val KEY_MY_GIFS = "my_gif_stickers_v1"

@@ -3280,6 +3280,12 @@ class MainActivity : AppCompatActivity() {
         sb.swThreadBadges.setOnCheckedChangeListener { _, checked ->
             store.setThreadBadgesEnabled(checked)
         }
+        sb.swMood.isChecked = store.isMoodEnabled()
+        sb.swMood.setOnCheckedChangeListener { _, checked ->
+            store.setMoodEnabled(checked)
+            // Opting out erases every stored mood bucket, as promised.
+            if (!checked) store.clearMoodData()
+        }
         sb.swAwayMode.isChecked = store.isAwayMode()
         sb.swAwayMode.setOnCheckedChangeListener { _, checked ->
             store.setAwayMode(checked)

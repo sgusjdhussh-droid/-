@@ -65,6 +65,13 @@
             </LinearLayout>
             <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swThreadBadges" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" />
         </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="مزاج المحادثة 🎭" android:textColor="@color/text_primary" android:textSize="14.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="جو آخر ٥٠ رسالة (دافئ/هادي/متوتر...) — بيتحسب على جهازك بس، ومش بيتبعت لأي مكان. بيظهر في معلومات المحادثة." android:textColor="@color/text_secondary" android:textSize="11.5sp" />
+            </LinearLayout>
+            <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swMood" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" />
+        </LinearLayout>
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:text="الخصوصية والأمان 🔒" android:textColor="@color/brand_primary" android:textSize="14sp" android:textStyle="bold" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">

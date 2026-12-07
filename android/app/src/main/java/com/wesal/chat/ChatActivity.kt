@@ -3206,7 +3206,7 @@ class ChatActivity : AppCompatActivity() {
                     rev = 0L,
                     clientMsgId = java.util.UUID.randomUUID().toString(),
                     senderDeviceId = deviceId,
-                    msgType = if (isPing) "call_ping" else "text",
+                    msgType = if (isPing) "call_ping" else "call_signal",
                     callJson = callJson,
                     createdAtMs = System.currentTimeMillis(),
                     sendState = SendState.SENDING

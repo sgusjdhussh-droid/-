@@ -94,7 +94,15 @@ if gid:
                     headers={"apikey": "0000000000"}, timeout=30)
         gens = j.get("generations") if isinstance(j, dict) else None
         if gens:
-            data = base64.b64decode(gens[0].get("img", ""))
-            print(f"SUMMARY horde_image_bytes={len(data)} horde_image_ok={is_img(data)} horde_model={gens[0].get('model')}")
+            img = gens[0].get("img", "") or ""
+            print(f"SUMMARY horde_img_kind={'url' if img.startswith('http') else 'b64'} horde_img_head={img[:40]} horde_model={gens[0].get('model')}")
+            try:
+                if img.startswith("http"):
+                    st3, data = req("GET", img, timeout=60, raw=True)
+                else:
+                    data = base64.b64decode(img)
+                print(f"SUMMARY horde_image_bytes={len(data)} horde_image_ok={is_img(data)}")
+            except Exception as e:
+                print(f"SUMMARY horde_decode_error={type(e).__name__}: {e}")
         else:
             print(f"SUMMARY horde_status_resp={str(j)[:150]}")

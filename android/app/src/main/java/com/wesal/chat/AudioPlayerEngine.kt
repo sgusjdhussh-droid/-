@@ -4,10 +4,14 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.media.MediaPlayer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -17,14 +21,17 @@ import java.util.concurrent.Executors
 /**
  * THE shared media engine for music previews and sticker sounds.
  *
- * v1.89 playback core, rebuilt after on-device silence reports:
- * URLs are DOWNLOADED to a cache file first and played from disk
- * (streaming straight into MediaPlayer silently failed on some
- * devices/networks), audio focus is best-effort and can no longer
- * kill playback, and every failure is surfaced via [onPlaybackError]
- * instead of being swallowed. One stream at a time, app-wide:
- * starting anything stops whatever was playing (including voice
- * notes, via [stopExternalAudio]).
+ * Playback history (each step driven by on-device failure reports):
+ *  1. MediaPlayer streaming URLs directly — silent failures.
+ *  2. Download-to-file, still MediaPlayer — it rejected files other
+ *     players handle fine («تعذر تشغيل الصوت» on real devices).
+ *  3. NOW: download-to-file + ExoPlayer (media3) — the forgiving,
+ *     industry-standard decoder for MP3/AAC/WAV.
+ *
+ * One stream at a time, app-wide: starting anything stops whatever
+ * was playing (including voice notes, via [stopExternalAudio]).
+ * Audio focus is best-effort and can never kill the sound; failures
+ * surface via [onPlaybackError] with a short diagnostic code.
  */
 object AudioPlayerEngine {
 
@@ -37,7 +44,7 @@ object AudioPlayerEngine {
     /** Wired by ChatActivity: stops the voice-note player. */
     var stopExternalAudio: (() -> Unit)? = null
 
-    /** Wired by ChatActivity: shows a friendly reason when playback fails. */
+    /** Wired by ChatActivity: shows why playback failed. */
     var onPlaybackError: ((String) -> Unit)? = null
 
     @Volatile
@@ -48,7 +55,7 @@ object AudioPlayerEngine {
     var playing: Boolean = false
         private set
 
-    private var player: MediaPlayer? = null
+    private var player: ExoPlayer? = null
     private var appContext: Context? = null
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
@@ -66,13 +73,14 @@ object AudioPlayerEngine {
     fun isCurrent(key: String): Boolean = currentKey == key
 
     fun positionMs(): Int = try {
-        player?.currentPosition ?: 0
+        player?.currentPosition?.toInt() ?: 0
     } catch (_: Throwable) {
         0
     }
 
     fun durationMs(): Int = try {
-        player?.duration ?: 0
+        val d = player?.duration ?: C.TIME_UNSET
+        if (d == C.TIME_UNSET || d < 0) 0 else d.toInt()
     } catch (_: Throwable) {
         0
     }
@@ -102,7 +110,7 @@ object AudioPlayerEngine {
                 if (file == null) {
                     fail("تعذر تحميل الصوت — اتأكد من الإنترنت وحاول تاني")
                 } else {
-                    startFilePlayer(key, file)
+                    startPlayer(key, file)
                 }
             }
         }
@@ -122,33 +130,26 @@ object AudioPlayerEngine {
         try {
             val f = File(ctx.cacheDir, "wesal_sound_${key.hashCode()}.$extension")
             FileOutputStream(f).use { it.write(bytes) }
-            startFilePlayer(key, f)
+            startPlayer(key, f)
         } catch (_: Throwable) {
             fail("تعذر تشغيل الصوت")
         }
     }
 
     fun togglePause() {
-        val mp = player ?: return
+        val p = player ?: return
         try {
-            if (mp.isPlaying) {
-                mp.pause()
-                playing = false
-            } else {
-                mp.start()
-                playing = true
-            }
-            notifyChanged()
+            if (p.isPlaying) p.pause() else p.play()
         } catch (_: Throwable) {
             stopAll()
         }
     }
 
     fun seekToFraction(frac: Float) {
-        val mp = player ?: return
+        val p = player ?: return
         try {
-            val d = mp.duration
-            if (d > 0) mp.seekTo((d * frac.coerceIn(0f, 1f)).toInt())
+            val d = p.duration
+            if (d != C.TIME_UNSET && d > 0) p.seekTo((d * frac.coerceIn(0f, 1f)).toLong())
         } catch (_: Throwable) {
         }
     }
@@ -166,7 +167,6 @@ object AudioPlayerEngine {
     // ---------------- internals ----------------
 
     private fun downloadToCache(ctx: Context, key: String, url: String): File? {
-        // Reuse a previously downloaded preview for this key.
         val ext = when {
             url.contains(".mp3", ignoreCase = true) -> "mp3"
             url.contains(".m4a", ignoreCase = true) -> "m4a"
@@ -198,37 +198,45 @@ object AudioPlayerEngine {
         }
     }
 
-    private fun startFilePlayer(key: String, file: File) {
+    private fun startPlayer(key: String, file: File) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { startPlayer(key, file) }
+            return
+        }
+        val ctx = appContext ?: return
         try {
-            val mp = MediaPlayer()
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
+            val exo = ExoPlayer.Builder(ctx).build()
+            exo.setAudioAttributes(
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                false
             )
-            mp.setDataSource(file.absolutePath)
-            mp.setVolume(1f, 1f)
-            mp.setOnPreparedListener {
-                try {
-                    it.start()
-                    playing = true
-                    startTicker()
-                } catch (_: Throwable) {
-                    fail("تعذر تشغيل الصوت")
+            exo.setHandleAudioBecomingNoisy(true)
+            exo.volume = 1f
+            exo.addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    playing = isPlaying
+                    if (isPlaying) startTicker()
+                    notifyChanged()
                 }
-                notifyChanged()
-            }
-            mp.setOnCompletionListener { stopAll() }
-            mp.setOnErrorListener { _, _, _ ->
-                fail("تعذر تشغيل الصوت")
-                true
-            }
-            mp.prepareAsync()
-            player = mp
+
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_ENDED) stopAll()
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    fail("تعذر تشغيل الصوت (${error.errorCodeName.take(22)})")
+                }
+            })
+            exo.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(file)))
+            exo.prepare()
+            exo.play()
+            player = exo
             notifyChanged()
-        } catch (_: Throwable) {
-            fail("تعذر تشغيل الصوت")
+        } catch (e: Throwable) {
+            fail("تعذر تشغيل الصوت (${e.javaClass.simpleName.take(18)})")
         }
     }
 
@@ -290,11 +298,7 @@ object AudioPlayerEngine {
                     .setOnAudioFocusChangeListener { change ->
                         if (change == AudioManager.AUDIOFOCUS_LOSS) {
                             try {
-                                if (player?.isPlaying == true) {
-                                    player?.pause()
-                                    playing = false
-                                    notifyChanged()
-                                }
+                                player?.pause()
                             } catch (_: Throwable) {
                             }
                         }
@@ -308,11 +312,7 @@ object AudioPlayerEngine {
                     { change ->
                         if (change == AudioManager.AUDIOFOCUS_LOSS) {
                             try {
-                                if (player?.isPlaying == true) {
-                                    player?.pause()
-                                    playing = false
-                                    notifyChanged()
-                                }
+                                player?.pause()
                             } catch (_: Throwable) {
                             }
                         }

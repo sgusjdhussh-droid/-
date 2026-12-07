@@ -44,7 +44,7 @@ object MoodEngine {
         "كرهت", "مصيبة", "كارثة", "خناقة", "قهر", "مش طايق", "hate"
     )
 
-    private fun textScore(raw: String): Int {
+    private fun textScore(raw: String, allowLaughter: Boolean = true): Int {
         if (raw.isBlank()) return 0
         val t = raw.lowercase()
         // Link-only messages carry no mood.
@@ -55,8 +55,9 @@ object MoodEngine {
         for (w in POS) if (t.contains(w)) s += 1
         for (w in NEG) if (t.contains(w)) s -= 1
         for (w in STRONG_NEG) if (t.contains(w)) s -= 2
-        // Laughter is the strongest Egyptian positivity signal there is.
-        if (t.contains("ههه")) s += 2
+        // Laughter: ONE signal per message no matter how long the
+        // "هههههه" runs — and the caller caps it across the window.
+        if (allowLaughter && t.contains("ههه")) s += 2
         // Emoji inside the text (capped so one spammy message can't rule).
         var emoji = 0
         emoji += 2 * countOccurrences(t, "❤️") + 2 * countOccurrences(t, "😍") +
@@ -114,8 +115,12 @@ object MoodEngine {
             return Result("لسه بنتعرّف على جو المحادثة", "")
         }
 
-        var total = 0
         var signals = 0
+        var laughterUsed = 0
+        // Per-sender totals first: one person repeating "تعبان" ten times
+        // is one person's mood, not the conversation's. Each sender's
+        // contribution is capped to [-2, +2] before any averaging.
+        val perSender = HashMap<String, Int>()
         for (m in window) {
             val source = buildString {
                 append(m.text)
@@ -124,9 +129,12 @@ object MoodEngine {
                     if (tr.isNotBlank()) append(' ').append(tr)
                 }
             }
-            val pts = textScore(source) + reactionPoints(m)
+            val hasLaughter = source.lowercase().contains("ههه")
+            val allowLaughter = !hasLaughter || laughterUsed < 3
+            if (hasLaughter && allowLaughter) laughterUsed++
+            val pts = textScore(source, allowLaughter) + reactionPoints(m)
             if (pts != 0) signals++
-            total += pts
+            perSender[m.senderDeviceId] = (perSender[m.senderDeviceId] ?: 0) + pts
         }
 
         // Sample guards: no verdict from a handful of messages; groups
@@ -135,7 +143,9 @@ object MoodEngine {
             return Result("لسه بنتعرّف على جو المحادثة", "")
         }
 
-        val avg = total.toDouble() / window.size
+        // Conversation mood = mean of capped per-sender contributions.
+        val senderCount = maxOf(1, perSender.size)
+        val avg = perSender.values.sumOf { it.coerceIn(-2, 2) }.toDouble() / senderCount
         val band = when {
             avg >= 0.50 -> "دافئ"
             avg >= 0.15 -> "هادي"

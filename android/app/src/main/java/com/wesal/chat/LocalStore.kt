@@ -177,9 +177,27 @@ class LocalStore(context: Context) {
         prefs.edit().putBoolean(KEY_MOOD_ENABLED, value).apply()
     }
 
-    /** One daily mood bucket per room (date -> band). Nothing finer. */
+    /**
+     * One daily mood bucket per room (date -> band). Nothing finer.
+     * Retention: 90 days max — older buckets are pruned on every write.
+     */
     fun recordMoodBucket(roomHash: String, dayKey: String, band: String) {
-        prefs.edit().putString("mood_b_${roomHash}_$dayKey", band).apply()
+        val editor = prefs.edit()
+        editor.putString("mood_b_${roomHash}_$dayKey", band)
+        val cutoff = System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000
+        val prefix = "mood_b_${roomHash}_"
+        for (key in prefs.all.keys) {
+            if (!key.startsWith(prefix)) continue
+            val parts = key.removePrefix(prefix).split("-")
+            val year = parts.getOrNull(0)?.toIntOrNull() ?: continue
+            val doy = parts.getOrNull(1)?.toIntOrNull() ?: continue
+            val cal = java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.YEAR, year)
+                set(java.util.Calendar.DAY_OF_YEAR, doy)
+            }
+            if (cal.timeInMillis < cutoff) editor.remove(key)
+        }
+        editor.apply()
     }
 
     /** Opting out wipes every stored mood bucket (privacy promise). */

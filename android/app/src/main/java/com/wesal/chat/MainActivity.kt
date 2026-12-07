@@ -3286,6 +3286,10 @@ class MainActivity : AppCompatActivity() {
             // Opting out erases every stored mood bucket, as promised.
             if (!checked) store.clearMoodData()
         }
+        sb.btnClearMood.setOnClickListener {
+            store.clearMoodData()
+            Toast.makeText(this, "اتمسح تاريخ المزاج من الجهاز 🗑️", Toast.LENGTH_SHORT).show()
+        }
         sb.swAwayMode.isChecked = store.isAwayMode()
         sb.swAwayMode.setOnCheckedChangeListener { _, checked ->
             store.setAwayMode(checked)

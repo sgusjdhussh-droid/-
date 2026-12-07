@@ -176,6 +176,12 @@ data class ChatMessage(
     /** Call signalling payload (JSON string of the "call" object); blank
      *  for normal messages. Signals never render as chat messages. */
     val callJson: String = "",
+    /** Sound-sticker id (built-in pack): sound regenerated on-device. */
+    val soundStickerId: String = "",
+    /** Custom sticker sound, small inline base64. */
+    val stickerSoundB64: String = "",
+    /** Music track JSON for msgType == "music". */
+    val musicJson: String = "",
     val reactions: Map<String, String> = emptyMap(),
     val isDeleted: Boolean = false,
     val forwarded: Boolean = false,
@@ -189,6 +195,7 @@ data class ChatMessage(
 ) {
     fun summaryPreview(): String = when {
         callJson.isNotBlank() -> "📞 مكالمة صوتية"
+        msgType == "music" -> MusicTrack.parse(musicJson)?.let { "🎵 ${it.title} — ${it.artist}" } ?: "🎵 أغنية"
         systemEvent == "screenshot" -> "📸 تنبيه: لقطة شاشة من المحادثة"
         isDeleted -> "🚫 رسالة محذوفة"
         decryptFailed -> "🔒 رسالة مشفّرة"
@@ -229,6 +236,11 @@ data class ChatMessage(
         }
         if (reply != null) put("r", reply.toJson())
         if (threadRootId.isNotBlank()) put("th", threadRootId)
+        if (soundStickerId.isNotBlank()) put("ssi", soundStickerId)
+        if (stickerSoundB64.isNotBlank()) put("ssb", stickerSoundB64)
+        if (musicJson.isNotBlank()) {
+            try { put("mu", JSONObject(musicJson)) } catch (_: Throwable) {}
+        }
         if (callJson.isNotBlank()) {
             try {
                 put("call", JSONObject(callJson))
@@ -261,6 +273,9 @@ data class ChatMessage(
         put("pollMulti", pollMulti)
         if (reply != null) put("reply", reply.toJson())
         put("threadRootId", threadRootId)
+        put("soundStickerId", soundStickerId)
+        put("stickerSoundB64", stickerSoundB64)
+        put("musicJson", musicJson)
         val rxObj = JSONObject()
         reactions.forEach { (k, v) -> rxObj.put(k, v) }
         put("reactions", rxObj)
@@ -314,6 +329,9 @@ data class ChatMessage(
                 },
                 reply = ReplyRef.fromJson(o.optJSONObject("reply")),
                 threadRootId = o.optString("threadRootId", ""),
+                soundStickerId = o.optString("soundStickerId", ""),
+                stickerSoundB64 = o.optString("stickerSoundB64", ""),
+                musicJson = o.optString("musicJson", ""),
                 reactions = rxMap,
                 isDeleted = o.optBoolean("isDeleted", false),
                 forwarded = o.optBoolean("forwarded", false),

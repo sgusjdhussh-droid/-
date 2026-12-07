@@ -659,6 +659,109 @@ class LocalStore(context: Context) {
         prefs.edit().putString(KEY_MY_GIFS, arr.toString()).apply()
     }
 
+    // --- Sound stickers & music libraries (local, per user) ---
+    /** Favorite sticker ids (built-in pack ids). */
+    fun getFavoriteStickerIds(): Set<String> {
+        val raw = prefs.getString("fav_sticker_ids", null) ?: return emptySet()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }.toSet()
+        } catch (_: Throwable) {
+            emptySet()
+        }
+    }
+
+    fun setFavoriteSticker(id: String, favorite: Boolean) {
+        val next = getFavoriteStickerIds().toMutableSet()
+        if (favorite) next.add(id) else next.remove(id)
+        val arr = org.json.JSONArray()
+        for (item in next) arr.put(item)
+        prefs.edit().putString("fav_sticker_ids", arr.toString()).apply()
+    }
+
+    /** User-created sound stickers (most recent first, max 24). */
+    fun getMySoundStickers(): List<SoundSticker> {
+        val raw = prefs.getString("my_sound_stickers", null) ?: return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull {
+                arr.optJSONObject(it)?.let { o -> SoundSticker.fromJson(o) }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun addMySoundSticker(sticker: SoundSticker) {
+        val current = getMySoundStickers().filter { it.id != sticker.id }
+        val next = (listOf(sticker) + current).take(24)
+        val arr = org.json.JSONArray()
+        for (item in next) arr.put(item.toJson())
+        prefs.edit().putString("my_sound_stickers", arr.toString()).apply()
+    }
+
+    fun removeMySoundSticker(id: String) {
+        val next = getMySoundStickers().filter { it.id != id }
+        val arr = org.json.JSONArray()
+        for (item in next) arr.put(item.toJson())
+        prefs.edit().putString("my_sound_stickers", arr.toString()).apply()
+    }
+
+    /** Music: favorite tracks + recently sent + recent searches. */
+    fun getFavoriteTracks(): List<MusicTrack> =
+        readTracks("fav_tracks")
+
+    fun setFavoriteTrack(track: MusicTrack, favorite: Boolean) {
+        val current = getFavoriteTracks().filter { it.trackId != track.trackId }
+        val next = if (favorite) (listOf(track) + current).take(40) else current
+        writeTracks("fav_tracks", next)
+    }
+
+    fun getRecentTracks(): List<MusicTrack> = readTracks("recent_tracks")
+
+    fun addRecentTrack(track: MusicTrack) {
+        val current = getRecentTracks().filter { it.trackId != track.trackId }
+        writeTracks("recent_tracks", (listOf(track) + current).take(12))
+    }
+
+    private fun readTracks(key: String): List<MusicTrack> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull {
+                arr.optJSONObject(it)?.let { o -> MusicTrack.fromJson(o) }
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun writeTracks(key: String, tracks: List<MusicTrack>) {
+        val arr = org.json.JSONArray()
+        for (item in tracks) arr.put(item.toJson())
+        prefs.edit().putString(key, arr.toString()).apply()
+    }
+
+    fun getRecentMusicSearches(): List<String> {
+        val raw = prefs.getString("recent_music_searches", null) ?: return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun addRecentMusicSearch(term: String) {
+        val clean = term.trim()
+        if (clean.isBlank()) return
+        val current = getRecentMusicSearches().filter { !it.equals(clean, ignoreCase = true) }
+        val next = (listOf(clean) + current).take(8)
+        val arr = org.json.JSONArray()
+        for (item in next) arr.put(item)
+        prefs.edit().putString("recent_music_searches", arr.toString()).apply()
+    }
+
     // --- Wesal AI (free by default; optional own API key) ---
     // --- AI buddy name (user-renamable) ---
     fun getAiName(): String = prefs.getString(KEY_AI_NAME, "وصال AI").orEmpty().ifBlank { "وصال AI" }

@@ -59,7 +59,10 @@ class MessagesAdapter(
     private val onPollVote: (ChatMessage, String) -> Unit = { _, _ -> },
     private val onDoubleTapReact: (ChatMessage) -> Unit = {},
     private val onAiNoteClick: (ChatRow.AiNote) -> Unit = {},
-    private val onFileClick: (ChatMessage) -> Unit = {}
+    private val onFileClick: (ChatMessage) -> Unit = {},
+    private val onMusicToggle: (ChatMessage) -> Unit = {},
+    private val onMusicSeek: (Float) -> Unit = {},
+    private val onStickerSound: (ChatMessage) -> Unit = {}
 ) : ListAdapter<ChatRow, RecyclerView.ViewHolder>(RowDiff) {
 
     /** AiNote ids whose entrance/typewriter animation already played. */
@@ -154,6 +157,11 @@ class MessagesAdapter(
     var livePlayingKey: String? = null
     var liveProgress: Int = 0
     var livePosSec: Int = 0
+    /** Live music-card state, fed by the chat screen's engine ticker. */
+    var liveMusicKey: String? = null
+    var liveMusicPlaying: Boolean = false
+    var liveMusicPosMs: Int = 0
+    var liveMusicDurMs: Int = 0
     private val shakenKeys = HashSet<String>()
 
     /** Keys of long text messages the user expanded with «المزيد». */
@@ -267,6 +275,8 @@ class MessagesAdapter(
                 tvFileName = b.tvFileName,
                 tvFileMeta = b.tvFileMeta,
                 tvFileAction = b.tvFileAction,
+                tvStickerSound = b.tvStickerSound,
+                sbMusic = b.sbMusic,
                 tvBody = b.tvBody,
                 tvExpand = b.tvExpand,
                 tvTime = b.tvTime,
@@ -367,6 +377,8 @@ class MessagesAdapter(
                 tvFileName = b.tvFileName,
                 tvFileMeta = b.tvFileMeta,
                 tvFileAction = b.tvFileAction,
+                tvStickerSound = b.tvStickerSound,
+                sbMusic = b.sbMusic,
                 tvBody = b.tvBody,
                 tvExpand = b.tvExpand,
                 tvTime = b.tvTime,
@@ -404,6 +416,8 @@ class MessagesAdapter(
         tvFileName: TextView,
         tvFileMeta: TextView,
         tvFileAction: TextView,
+        tvStickerSound: TextView,
+        sbMusic: android.widget.SeekBar,
         tvBody: TextView,
         tvExpand: TextView,
         tvTime: TextView,
@@ -633,8 +647,68 @@ class MessagesAdapter(
             tvVoiceSpeed.setOnClickListener(null)
         }
 
-        // Generic file card (any type: audio, video, documents, archives…)
-        if (m.msgType == "file") {
+        // Music card: album art + play/pause + interactive progress.
+        val musicTrack = if (m.msgType == "music") MusicTrack.parse(m.musicJson) else null
+        if (musicTrack != null) {
+            fileBox.visibility = View.VISIBLE
+            sbMusic.visibility = View.VISIBLE
+            tvFileIcon.text = "🎵"
+            tvFileName.text = musicTrack.title.ifBlank { "أغنية" }
+            val musicKey = "mus_" + m.clientMsgId.ifBlank { "id:${m.id}" }
+            val isThis = liveMusicKey == musicKey
+            val durMs = if (isThis && liveMusicDurMs > 0) liveMusicDurMs else musicTrack.durationMs.toInt()
+            val posMs = if (isThis) liveMusicPosMs else 0
+            tvFileMeta.text = buildString {
+                append(musicTrack.artist)
+                if (musicTrack.album.isNotBlank()) append(" • ").append(musicTrack.album)
+                append("\n")
+                append("%d:%02d / %s".format(posMs / 60000, (posMs / 1000) % 60, musicTrack.durationText()))
+                if (isThis && liveMusicPlaying) append(" • ▶️ شغالة")
+            }
+            tvFileAction.text = if (isThis && liveMusicPlaying) "⏸️" else "▶️"
+            fileBox.setOnClickListener { onMusicToggle(m) }
+            fileBox.setOnLongClickListener {
+                onLongPress(m)
+                true
+            }
+            tvFileAction.setOnClickListener { onMusicToggle(m) }
+            sbMusic.max = 1000
+            sbMusic.progress = if (durMs > 0) (posMs * 1000 / durMs) else 0
+            sbMusic.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser && isThis) onMusicSeek(progress / 1000f)
+                }
+                override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+            })
+            if (musicTrack.artworkUrl.isNotBlank()) {
+                ivPhoto.visibility = View.VISIBLE
+                val artKey = "art_" + musicTrack.artworkUrl
+                ivPhoto.tag = artKey
+                val cachedArt = bitmapCache.get(artKey)
+                if (cachedArt != null) {
+                    ivPhoto.setImageBitmap(cachedArt)
+                } else {
+                    ivPhoto.setImageDrawable(null)
+                    scope.launch {
+                        val bmp = withContext(Dispatchers.IO) {
+                            try {
+                                java.net.URL(musicTrack.artworkUrl).openStream().use {
+                                    BitmapFactory.decodeStream(it)
+                                }
+                            } catch (_: Throwable) {
+                                null
+                            }
+                        }
+                        if (bmp != null) {
+                            bitmapCache.put(artKey, bmp)
+                            if (ivPhoto.tag == artKey) ivPhoto.setImageBitmap(bmp)
+                        }
+                    }
+                }
+                ivPhoto.setOnClickListener { onMusicToggle(m) }
+            }
+        } else if (m.msgType == "file") {
             fileBox.visibility = View.VISIBLE
             val mime = m.mediaMime.lowercase()
             tvFileIcon.text = when {
@@ -654,6 +728,7 @@ class MessagesAdapter(
             }
             tvFileMeta.text = "${FileStorage.formatSize(m.fileSize)} • ${m.mediaMime.ifBlank { "نوع غير معروف" }}\n$stateText"
             tvFileAction.text = if (m.sendState == SendState.FAILED) "إعادة" else "فتح"
+            tvFileAction.setOnClickListener(null)
             fileBox.setOnClickListener { onFileClick(m) }
             fileBox.setOnLongClickListener {
                 Motion.breathe(bubble)
@@ -662,8 +737,23 @@ class MessagesAdapter(
             }
         } else {
             fileBox.visibility = View.GONE
+            sbMusic.visibility = View.GONE
             fileBox.setOnClickListener(null)
             fileBox.setOnLongClickListener(null)
+        }
+
+        // Sound-sticker speaker pill (built-in synth or custom sound).
+        val hasStickerSound = m.msgType == "sticker" &&
+            (m.soundStickerId.isNotBlank() || m.stickerSoundB64.isNotBlank())
+        if (hasStickerSound) {
+            tvStickerSound.visibility = View.VISIBLE
+            val sndKey = "stk_" + m.clientMsgId.ifBlank { "id:${m.id}" }
+            val sndPlaying = liveMusicKey == sndKey && liveMusicPlaying
+            tvStickerSound.text = if (sndPlaying) "⏸️ الصوت شغال…" else "🔊 شغّل الصوت"
+            tvStickerSound.setOnClickListener { onStickerSound(m) }
+        } else {
+            tvStickerSound.visibility = View.GONE
+            tvStickerSound.setOnClickListener(null)
         }
 
         // Text body

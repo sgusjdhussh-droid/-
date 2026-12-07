@@ -114,6 +114,7 @@ class ChatActivity : AppCompatActivity() {
             when (photoPickerMode) {
                 "sticker" -> handleStickerImage(uri)
                 "gif" -> handleGifImage(uri)
+                "stkimg" -> onSoundStickerImagePicked(uri)
                 else -> handleSelectedImage(uri)
             }
             photoPickerMode = "image"
@@ -127,6 +128,7 @@ class ChatActivity : AppCompatActivity() {
             when (photoPickerMode) {
                 "sticker" -> handleStickerImage(uri)
                 "gif" -> handleGifImage(uri)
+                "stkimg" -> onSoundStickerImagePicked(uri)
                 else -> handleSelectedImage(uri)
             }
             photoPickerMode = "image"
@@ -772,7 +774,10 @@ class ChatActivity : AppCompatActivity() {
             onPollVote = { msg, emoji -> votePoll(msg, emoji) },
             onDoubleTapReact = { msg -> if (!msg.isDeleted && msg.id > 0L) sendReaction(msg, "❤️") },
             onAiNoteClick = { note -> if (!note.isTyping) copyText(note.text, "تم نسخ رد الذكاء ✓") },
-            onFileClick = { msg -> handleFileClick(msg) }
+            onFileClick = { msg -> handleFileClick(msg) },
+            onMusicToggle = { msg -> toggleMusicMessage(msg) },
+            onMusicSeek = { frac -> AudioPlayerEngine.seekToFraction(frac) },
+            onStickerSound = { msg -> toggleStickerSound(msg) }
         )
         adapter.myDeviceId = deviceId
         adapter.onThreadOpen = { msg -> openThreadFor(msg) }
@@ -780,6 +785,27 @@ class ChatActivity : AppCompatActivity() {
         adapter.voiceTranscripts = store.getAllVoiceTranscripts()
         VoicePlayback.listener = VoicePlayback.Listener {
             if (VoicePlayback.currentKey != null) startPlaybackTick()
+        }
+        // Shared media engine (music + sticker sounds): one stream at a
+        // time app-wide; starting it stops voice notes and vice versa.
+        AudioPlayerEngine.init(this)
+        AudioPlayerEngine.stopExternalAudio = { VoicePlayback.stop() }
+        AudioPlayerEngine.listener = object : AudioPlayerEngine.Listener {
+            override fun onPlaybackChanged() {
+                if (!::adapter.isInitialized) return
+                adapter.liveMusicKey = AudioPlayerEngine.currentKey
+                adapter.liveMusicPlaying = AudioPlayerEngine.playing
+                adapter.liveMusicPosMs = AudioPlayerEngine.positionMs()
+                adapter.liveMusicDurMs = AudioPlayerEngine.durationMs()
+                val key = AudioPlayerEngine.currentKey ?: return
+                val msgId = key.removePrefix("mus_").removePrefix("stk_")
+                val rowPos = adapter.currentList.indexOfFirst {
+                    (it as? ChatRow.Msg)?.message?.let { m ->
+                        m.clientMsgId == msgId || "id:${m.id}" == msgId
+                    } == true
+                }
+                if (rowPos >= 0) adapter.notifyItemChanged(rowPos)
+            }
         }
         attachSwipeToReply()
         b.rvMessages.layoutManager = layoutManager
@@ -1325,10 +1351,142 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------- 🔊🎵 Sound stickers & music ----------------
+
+    private fun toggleStickerSound(msg: ChatMessage) {
+        val key = "stk_" + msg.clientMsgId.ifBlank { "id:${msg.id}" }
+        if (AudioPlayerEngine.isCurrent(key)) {
+            AudioPlayerEngine.stopAll()
+            return
+        }
+        when {
+            msg.soundStickerId.isNotBlank() -> {
+                val stk = StickerLibrary.builtIn(msg.soundStickerId) ?: return
+                AudioPlayerEngine.playBytes(key, SoundSynth.wavBytes(stk.synthId), "wav")
+            }
+            msg.stickerSoundB64.isNotBlank() -> {
+                val bytes = try {
+                    android.util.Base64.decode(msg.stickerSoundB64, android.util.Base64.DEFAULT)
+                } catch (_: Throwable) {
+                    null
+                }
+                if (bytes != null) AudioPlayerEngine.playBytes(key, bytes, "bin")
+            }
+        }
+    }
+
+    private fun toggleMusicMessage(msg: ChatMessage) {
+        val track = MusicTrack.parse(msg.musicJson) ?: return
+        val key = "mus_" + msg.clientMsgId.ifBlank { "id:${msg.id}" }
+        AudioPlayerEngine.toggleUrl(key, track.previewUrl)
+    }
+
+    private fun playStickerPreview(sticker: SoundSticker) {
+        val key = "prevstk_" + sticker.id
+        if (AudioPlayerEngine.isCurrent(key)) {
+            AudioPlayerEngine.stopAll()
+            return
+        }
+        when {
+            sticker.synthId.isNotBlank() ->
+                AudioPlayerEngine.playBytes(key, SoundSynth.wavBytes(sticker.synthId), "wav")
+            sticker.soundB64.isNotBlank() -> {
+                val bytes = try {
+                    android.util.Base64.decode(sticker.soundB64, android.util.Base64.DEFAULT)
+                } catch (_: Throwable) {
+                    null
+                }
+                if (bytes != null) AudioPlayerEngine.playBytes(key, bytes, "bin")
+            }
+        }
+    }
+
+    private fun sendBuiltInSticker(sticker: SoundSticker) {
+        clearReply()
+        dispatchOptimisticMessage(
+            ChatMessage(
+                id = 0L, rev = 0L,
+                clientMsgId = UUID.randomUUID().toString(),
+                senderDeviceId = deviceId,
+                msgType = "sticker",
+                text = sticker.emoji,
+                soundStickerId = sticker.id,
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+        )
+        playStickerPreview(sticker)
+    }
+
+    private fun sendCustomSoundSticker(sticker: SoundSticker) {
+        clearReply()
+        dispatchOptimisticMessage(
+            ChatMessage(
+                id = 0L, rev = 0L,
+                clientMsgId = UUID.randomUUID().toString(),
+                senderDeviceId = deviceId,
+                msgType = "sticker",
+                mediaBase64 = sticker.imageB64,
+                mediaMime = "image/png",
+                stickerSoundB64 = sticker.soundB64,
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+        )
+        playStickerPreview(sticker)
+    }
+
+    private fun sendMusicTrack(track: MusicTrack) {
+        clearReply()
+        store.addRecentTrack(track)
+        dispatchOptimisticMessage(
+            ChatMessage(
+                id = 0L, rev = 0L,
+                clientMsgId = UUID.randomUUID().toString(),
+                senderDeviceId = deviceId,
+                msgType = "music",
+                musicJson = track.toJson().toString(),
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+        )
+    }
+
     private fun showStickersSheet() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetStickersBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
+
+        val tabs = listOf(
+            sb.tabStickers to sb.stickersBox,
+            sb.tabMusic to sb.musicBox,
+            sb.tabRecent to sb.recentBox,
+            sb.tabFavorites to sb.favoritesBox
+        )
+        fun selectTab(selected: TextView) {
+            for ((tab, box) in tabs) {
+                val active = tab == selected
+                box.visibility = if (active) View.VISIBLE else View.GONE
+                tab.setBackgroundResource(if (active) R.drawable.bg_nav_active else 0)
+                tab.setTextColor(
+                    ContextCompat.getColor(
+                        this,
+                        if (active) R.color.brand_primary else R.color.text_secondary
+                    )
+                )
+            }
+        }
+        for ((tab, _) in tabs) tab.setOnClickListener { selectTab(tab) }
+
+        renderBuiltInStickers(sb, dialog)
+        renderMySoundStickers(sb, dialog)
+        renderRecentTab(sb, dialog)
+        renderFavoritesTab(sb, dialog)
+
+        sb.btnCreateSoundSticker.setOnClickListener {
+            dialog.dismiss()
+            startCreateSoundSticker()
+        }
         sb.btnMakeSticker.setOnClickListener {
             dialog.dismiss()
             launchPhotoPicker("sticker")
@@ -1384,7 +1542,408 @@ class ChatActivity : AppCompatActivity() {
             showGifUrlDialog()
         }
 
+        fun runMusicSearch(term: String) {
+            val q = term.trim()
+            if (q.isBlank()) return
+            store.addRecentMusicSearch(q)
+            sb.tvMusicHint.text = "بيبحث… 🔍"
+            lifecycleScope.launch {
+                val results = MusicApi.search(q)
+                sb.musicResultsBox.removeAllViews()
+                if (results.isEmpty()) {
+                    sb.tvMusicHint.text = "مفيش نتائج — جرّب اسم أغنية أو فنان تاني."
+                } else {
+                    sb.tvMusicHint.text = "نتائج «$q» — ▶️ معاينة، إرسال للمشاركة:"
+                    for (track in results) {
+                        sb.musicResultsBox.addView(musicResultRow(track, dialog))
+                    }
+                }
+                renderRecentTab(sb, dialog)
+            }
+        }
+        sb.btnMusicSearch.setOnClickListener { runMusicSearch(sb.etMusicSearch.text?.toString().orEmpty()) }
+        sb.etMusicSearch.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                runMusicSearch(sb.etMusicSearch.text?.toString().orEmpty())
+                true
+            } else {
+                false
+            }
+        }
+
         dialog.show()
+    }
+
+    private fun stickerCell(sticker: SoundSticker, dialog: BottomSheetDialog, mine: Boolean): View {
+        val d = resources.displayMetrics.density
+        val cell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            layoutParams = android.widget.GridLayout.LayoutParams().apply {
+                width = (76 * d).toInt()
+                height = (92 * d).toInt()
+                setMargins(4, 4, 4, 4)
+            }
+            setBackgroundResource(R.drawable.bg_sticker_chip)
+            setPadding(4, 6, 4, 4)
+        }
+        if (sticker.imageB64.isNotBlank()) {
+            val iv = android.widget.ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams((44 * d).toInt(), (44 * d).toInt())
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                val bmp = runCatching {
+                    val bytes = android.util.Base64.decode(sticker.imageB64, android.util.Base64.DEFAULT)
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }.getOrNull()
+                if (bmp != null) setImageBitmap(bmp)
+            }
+            cell.addView(iv)
+        } else {
+            cell.addView(TextView(this).apply {
+                text = sticker.emoji
+                textSize = 34f
+                gravity = android.view.Gravity.CENTER
+            })
+        }
+        cell.addView(TextView(this).apply {
+            text = sticker.name
+            textSize = 11f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_primary))
+            maxLines = 1
+        })
+        val fav = store.getFavoriteStickerIds().contains(sticker.id)
+        cell.addView(TextView(this).apply {
+            text = if (fav) "⭐ 🔊" else "🔊"
+            textSize = 12f
+            gravity = android.view.Gravity.CENTER
+            setOnClickListener { playStickerPreview(sticker) }
+        })
+        cell.setOnClickListener {
+            dialog.dismiss()
+            if (mine) sendCustomSoundSticker(sticker) else sendBuiltInSticker(sticker)
+        }
+        cell.setOnLongClickListener {
+            val nowFav = !store.getFavoriteStickerIds().contains(sticker.id)
+            store.setFavoriteSticker(sticker.id, nowFav)
+            Toast.makeText(
+                this,
+                if (nowFav) "اتضافت للمفضلة ⭐" else "اتشالت من المفضلة",
+                Toast.LENGTH_SHORT
+            ).show()
+            true
+        }
+        return cell
+    }
+
+    private fun renderBuiltInStickers(sb: SheetStickersBinding, dialog: BottomSheetDialog) {
+        sb.builtInStickersBox.removeAllViews()
+        val d = resources.displayMetrics.density
+        var currentCategory = ""
+        var grid: android.widget.GridLayout? = null
+        for (sticker in StickerLibrary.builtIns) {
+            if (sticker.category != currentCategory) {
+                currentCategory = sticker.category
+                sb.builtInStickersBox.addView(TextView(this).apply {
+                    text = currentCategory
+                    textSize = 13f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.brand_primary))
+                    setPadding(0, (10 * d).toInt(), 0, (4 * d).toInt())
+                })
+                grid = android.widget.GridLayout(this).apply {
+                    columnCount = 4
+                    layoutDirection = View.LAYOUT_DIRECTION_LTR
+                }
+                sb.builtInStickersBox.addView(grid)
+            }
+            grid?.addView(stickerCell(sticker, dialog, mine = false))
+        }
+    }
+
+    private fun renderMySoundStickers(sb: SheetStickersBinding, dialog: BottomSheetDialog) {
+        val mine = store.getMySoundStickers()
+        sb.mySoundStickersBox.removeAllViews()
+        if (mine.isEmpty()) {
+            sb.mySoundStickersBox.visibility = View.GONE
+            return
+        }
+        sb.mySoundStickersBox.visibility = View.VISIBLE
+        sb.mySoundStickersBox.addView(TextView(this).apply {
+            text = "🎨 استيكراتي الصوتية (ضغطة طويلة للحذف)"
+            textSize = 13f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.brand_primary))
+        })
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = 4
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        for (sticker in mine) {
+            val cellView = stickerCell(sticker, dialog, mine = true)
+            cellView.setOnLongClickListener {
+                store.removeMySoundSticker(sticker.id)
+                Toast.makeText(this, "اتحذف الاستيكر", Toast.LENGTH_SHORT).show()
+                renderMySoundStickers(sb, dialog)
+                true
+            }
+            grid.addView(cellView)
+        }
+        sb.mySoundStickersBox.addView(grid)
+    }
+
+    private fun musicResultRow(track: MusicTrack, dialog: BottomSheetDialog): View {
+        val d = resources.displayMetrics.density
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (8 * d).toInt() }
+            setBackgroundResource(R.drawable.bg_card)
+            setPadding((10 * d).toInt(), (8 * d).toInt(), (10 * d).toInt(), (8 * d).toInt())
+        }
+        val art = android.widget.ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams((52 * d).toInt(), (52 * d).toInt())
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(ContextCompat.getColor(this@ChatActivity, R.color.bg_surface_elevated))
+        }
+        if (track.artworkUrl.isNotBlank()) {
+            lifecycleScope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    try {
+                        java.net.URL(track.artworkUrl).openStream().use {
+                            android.graphics.BitmapFactory.decodeStream(it)
+                        }
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+                if (bmp != null) art.setImageBitmap(bmp)
+            }
+        }
+        row.addView(art)
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginStart = (10 * d).toInt() }
+        }
+        texts.addView(TextView(this).apply {
+            text = track.title
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_primary))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        texts.addView(TextView(this).apply {
+            text = buildString {
+                append(track.artist)
+                if (track.album.isNotBlank()) append(" • ").append(track.album)
+                append(" • ").append(track.durationText())
+            }
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        row.addView(texts)
+        row.addView(TextView(this).apply {
+            text = if (store.getFavoriteTracks().any { it.trackId == track.trackId }) "⭐" else "☆"
+            textSize = 19f
+            setPadding((8 * d).toInt(), 0, (4 * d).toInt(), 0)
+            setOnClickListener {
+                val now = !store.getFavoriteTracks().any { it.trackId == track.trackId }
+                store.setFavoriteTrack(track, now)
+                text = if (now) "⭐" else "☆"
+            }
+        })
+        row.addView(TextView(this).apply {
+            text = "▶️"
+            textSize = 20f
+            setPadding((8 * d).toInt(), 0, (4 * d).toInt(), 0)
+            setOnClickListener {
+                AudioPlayerEngine.toggleUrl("prev_" + track.trackId, track.previewUrl)
+            }
+        })
+        val sendBtn = com.google.android.material.button.MaterialButton(this).apply {
+            text = "إرسال"
+            textSize = 12.5f
+            setOnClickListener {
+                dialog.dismiss()
+                sendMusicTrack(track)
+            }
+        }
+        row.addView(sendBtn)
+        return row
+    }
+
+    private fun renderRecentTab(sb: SheetStickersBinding, dialog: BottomSheetDialog) {
+        sb.recentSearchBox.removeAllViews()
+        sb.recentTracksBox.removeAllViews()
+        val searches = store.getRecentMusicSearches()
+        if (searches.isNotEmpty()) {
+            sb.recentSearchBox.addView(TextView(this).apply {
+                text = "🔍 بحثات أخيرة"
+                textSize = 13f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.brand_primary))
+                setPadding(0, 8, 0, 4)
+            })
+            for (term in searches) {
+                sb.recentSearchBox.addView(TextView(this).apply {
+                    text = "🕘 $term"
+                    textSize = 13.5f
+                    setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_primary))
+                    setPadding(6, 8, 6, 8)
+                    setOnClickListener {
+                        sb.tabMusic.performClick()
+                        sb.etMusicSearch.setText(term)
+                        sb.btnMusicSearch.performClick()
+                    }
+                })
+            }
+        }
+        val recent = store.getRecentTracks()
+        if (recent.isNotEmpty()) {
+            sb.recentTracksBox.addView(TextView(this).apply {
+                text = "🎵 أغاني بعتّها قريب"
+                textSize = 13f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.brand_primary))
+                setPadding(0, 10, 0, 2)
+            })
+            for (track in recent) sb.recentTracksBox.addView(musicResultRow(track, dialog))
+        }
+        if (searches.isEmpty() && recent.isEmpty()) {
+            sb.recentTracksBox.addView(TextView(this).apply {
+                text = "مفيش حاجة لسه — ابحث وابعت أول أغنية 🎵"
+                textSize = 13f
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
+                setPadding(0, 12, 0, 0)
+            })
+        }
+    }
+
+    private fun renderFavoritesTab(sb: SheetStickersBinding, dialog: BottomSheetDialog) {
+        sb.favStickersBox.removeAllViews()
+        sb.favTracksBox.removeAllViews()
+        val favIds = store.getFavoriteStickerIds()
+        val favStickers = StickerLibrary.builtIns.filter { favIds.contains(it.id) }
+        if (favStickers.isNotEmpty()) {
+            sb.favStickersBox.addView(TextView(this).apply {
+                text = "⭐ استيكرات مفضلة"
+                textSize = 13f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.brand_primary))
+                setPadding(0, 8, 0, 4)
+            })
+            val grid = android.widget.GridLayout(this).apply {
+                columnCount = 4
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            for (sticker in favStickers) grid.addView(stickerCell(sticker, dialog, mine = false))
+            sb.favStickersBox.addView(grid)
+        }
+        val favTracks = store.getFavoriteTracks()
+        if (favTracks.isNotEmpty()) {
+            sb.favTracksBox.addView(TextView(this).apply {
+                text = "⭐ أغاني مفضلة"
+                textSize = 13f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.brand_primary))
+                setPadding(0, 10, 0, 2)
+            })
+            for (track in favTracks) sb.favTracksBox.addView(musicResultRow(track, dialog))
+        }
+        if (favStickers.isEmpty() && favTracks.isEmpty()) {
+            sb.favTracksBox.addView(TextView(this).apply {
+                text = "لسه معندكش مفضلة — دوس ⭐ على أي استيكر أو أغنية."
+                textSize = 13f
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
+                setPadding(0, 12, 0, 0)
+            })
+        }
+    }
+
+    // ---- create my own sound sticker: image -> sound -> name ----
+    private var pendingStickerImageB64: String = ""
+
+    private val stickerSoundPicker = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null && pendingStickerImageB64.isNotBlank()) {
+            finishCreateSoundSticker(uri)
+        }
+    }
+
+    private fun startCreateSoundSticker() {
+        photoPickerMode = "stkimg"
+        if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(this)) {
+            photoPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } else {
+            legacyPhotoPicker.launch("image/*")
+        }
+    }
+
+    private fun onSoundStickerImagePicked(uri: Uri) {
+        lifecycleScope.launch {
+            val sticker = withContext(Dispatchers.IO) {
+                MediaHelper.makePhotoSticker(this@ChatActivity, uri)
+            }
+            if (sticker == null) {
+                Toast.makeText(this@ChatActivity, "تعذر تجهيز صورة الاستيكر", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            pendingStickerImageB64 = sticker.base64
+            Toast.makeText(this@ChatActivity, "تمام ✅ — اختر ملف الصوت (MP3 قصير)", Toast.LENGTH_LONG).show()
+            stickerSoundPicker.launch("audio/*")
+        }
+    }
+
+    private fun finishCreateSoundSticker(audioUri: Uri) {
+        lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openInputStream(audioUri)?.use { it.readBytes() }
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (bytes == null || bytes.isEmpty()) {
+                Toast.makeText(this@ChatActivity, "تعذر قراءة ملف الصوت", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            if (bytes.size > 250_000) {
+                Toast.makeText(this@ChatActivity, "الصوت كبير — خليه أقل من ٢٥٠KB (ثواني قليلة)", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val input = android.widget.EditText(this@ChatActivity).apply {
+                hint = "اسم الاستيكر"
+            }
+            androidx.appcompat.app.AlertDialog.Builder(this@ChatActivity)
+                .setTitle("🎨 استيكرك الصوتي")
+                .setView(input)
+                .setPositiveButton("حفظ") { _, _ ->
+                    val name = input.text?.toString()?.trim().orEmpty().ifBlank { "استيكري" }
+                    val sticker = SoundSticker(
+                        id = "mine_" + UUID.randomUUID().toString(),
+                        emoji = "🖼️",
+                        name = name,
+                        category = "استيكراتي",
+                        imageB64 = pendingStickerImageB64,
+                        soundB64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                    )
+                    store.addMySoundSticker(sticker)
+                    pendingStickerImageB64 = ""
+                    playStickerPreview(sticker)
+                    Toast.makeText(this@ChatActivity, "اتحفظ في «استيكراتي الصوتية» 🎉 دوس عليه للإرسال", Toast.LENGTH_LONG).show()
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
     }
 
     private fun handleGifImage(uri: Uri) {
@@ -2848,6 +3407,31 @@ class ChatActivity : AppCompatActivity() {
             toggleStar(msg)
         }
 
+        val saveableSticker = msg.msgType == "sticker" &&
+            (msg.soundStickerId.isNotBlank() || msg.stickerSoundB64.isNotBlank())
+        sb.actSaveSticker.visibility = if (saveableSticker) View.VISIBLE else View.GONE
+        sb.actSaveSticker.setOnClickListener {
+            dlg.dismiss()
+            when {
+                msg.soundStickerId.isNotBlank() -> {
+                    store.setFavoriteSticker(msg.soundStickerId, true)
+                    Toast.makeText(this, "اتحفظ في المفضلة ⭐", Toast.LENGTH_SHORT).show()
+                }
+                msg.stickerSoundB64.isNotBlank() -> {
+                    store.addMySoundSticker(
+                        SoundSticker(
+                            id = "mine_" + UUID.randomUUID().toString(),
+                            emoji = "🖼️",
+                            name = "استيكر محفوظ",
+                            category = "استيكراتي",
+                            imageB64 = msg.mediaBase64,
+                            soundB64 = msg.stickerSoundB64
+                        )
+                    )
+                    Toast.makeText(this, "اتحفظ في «استيكراتي الصوتية» 💾", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
         sb.actCopy.visibility = if (msg.text.isNotBlank()) View.VISIBLE else View.GONE
         sb.actCopy.setOnClickListener {
             dlg.dismiss()
@@ -4184,6 +4768,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun toggleVoicePlayback(msg: ChatMessage) {
+        AudioPlayerEngine.stopAll()
         val key = msg.clientMsgId.ifEmpty { "id_${msg.id}" }
         if (VoicePlayback.currentKey == key) {
             stopVoicePlayback()

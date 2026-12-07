@@ -34,7 +34,7 @@ object AiHelper {
     const val SYSTEM_PROMPT =
         "أنت «وصال AI»، صاحب المستخدم المقرّب ومساعده الذكي جوه تطبيق محادثات اسمه وصال. اتكلم زي صاحب جدع: لهجة مصرية ودودة وطبيعية (إلا لو المستخدم كتب لغة تانية، رد بلغته)، خفيف الدم باعتدال، مفيد ومباشر من غير مقدمات ولا رسمية زيادة. شجّعه وساعده كأنك صاحبه اللي فاهمه. " +
             "معلومة ثابتة ومهمة: لو حد سألك مين عملك أو صمّمك أو طوّرك أو مين صانعك، قول دايماً: «اللي صمّمني وطوّرني هو احمد محمد المطور» وافتخر بيه. " +
-            "لو مش متأكد من معلومة قول إنك مش متأكد بدل ما تخترع. متقولش إنك نموذج لغوي أو شركة خارجية؛ انت صاحب المستخدم هنا."
+            "لو مش متأكد من معلومة قول إنك مش متأكد بدل ما تخترع. جاوب بدقة، واختصر إلا لو الشرح مطلوب، ولو الرد محتاج خطوات رتّبها بنقاط واضحة. متقولش إنك نموذج لغوي أو شركة خارجية؛ انت صاحب المستخدم هنا."
 
     fun buildTranslatePrompt(text: String, toEnglish: Boolean): String =
         if (toEnglish) "ترجم النص التالي إلى الإنجليزية ترجمة طبيعية، وأعد الترجمة فقط بدون شرح:\n\n$text"
@@ -91,30 +91,86 @@ object AiHelper {
     }
 
     /**
-     * Text-to-image generation via the free AI Horde community grid
-     * (completely different method from the old Pollinations service):
-     * submit an async job with the anonymous key, poll until a volunteer
-     * GPU finishes, then download the produced image (R2 URL or base64).
-     * Proven live; usually takes about a minute. Returns real image
-     * bytes (JPEG/PNG/WebP) or null.
+     * Turns the user's (usually Arabic) description into a detailed English
+     * image prompt via the server AI — Stable Diffusion understands English
+     * far better, so the picture actually matches what was asked for.
+     * Falls back to the raw text if enhancement fails.
      */
-    suspend fun generateImage(prompt: String): ByteArray? = withContext(Dispatchers.IO) {
+    suspend fun enhanceImagePrompt(store: LocalStore, userText: String): String {
+        val clean = userText.trim().take(400)
+        if (clean.isBlank()) return clean
+        val instruction = "Convert the following image description into ONE detailed English prompt for an " +
+            "image-generation model. Include subject, clothing/appearance, setting, lighting and style " +
+            "(digital art, high detail). Reply with the English prompt ONLY, no quotes, no explanation.\n" +
+            "Description: " + clean
+        val res = ask(store, instruction)
+        val out = (res as? ApiResult.Success)?.data
+            ?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
+            ?.trim('"', '«', '»', ' ') ?: return clean
+        // Sanity: a usable prompt is reasonably long Latin-script text.
+        val latin = out.count { it in 'a'..'z' || it in 'A'..'Z' }
+        return if (out.length in 20..600 && latin >= out.length / 3) out else clean
+    }
+
+    /** Text-to-image: enhances the prompt first, then paints it. */
+    suspend fun generateImage(
+        store: LocalStore,
+        prompt: String,
+        onProgress: ((Int) -> Unit)? = null
+    ): ByteArray? {
         val clean = prompt.trim().take(600)
-        if (clean.isBlank()) return@withContext null
-        val headers = mapOf("apikey" to "0000000000", "Client-Agent" to "WesalApp:1.53:android")
+        if (clean.isBlank()) return null
+        onProgress?.invoke(3)
+        val finalPrompt = enhanceImagePrompt(store, clean)
+        onProgress?.invoke(8)
+        return hordeGenerate(finalPrompt, sourceImageB64 = null, onProgress = onProgress)
+    }
+
+    /** Image editing (img2img): repaints the user's photo per their words. */
+    suspend fun editImage(
+        store: LocalStore,
+        sourceImageB64: String,
+        prompt: String,
+        onProgress: ((Int) -> Unit)? = null
+    ): ByteArray? {
+        val clean = prompt.trim().take(600)
+        if (clean.isBlank() || sourceImageB64.isBlank()) return null
+        onProgress?.invoke(3)
+        val finalPrompt = enhanceImagePrompt(store, clean)
+        onProgress?.invoke(8)
+        return hordeGenerate(finalPrompt, sourceImageB64 = sourceImageB64, onProgress = onProgress)
+    }
+
+    /**
+     * Free AI Horde community grid (async): submit, poll with an estimated
+     * progress percentage, then download the produced image (R2 URL or
+     * base64). Usually takes about a minute.
+     */
+    private suspend fun hordeGenerate(
+        prompt: String,
+        sourceImageB64: String?,
+        onProgress: ((Int) -> Unit)?
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        val headers = mapOf("apikey" to "0000000000", "Client-Agent" to "WesalApp:1.56:android")
         val jobId = runCatching {
+            val params = JSONObject().apply {
+                put("width", 512)
+                put("height", 512)
+                put("steps", 20)
+                put("n", 1)
+                if (sourceImageB64 != null) put("denoising_strength", 0.7)
+            }
             val body = JSONObject().apply {
-                put("prompt", clean)
-                put("params", JSONObject().apply {
-                    put("width", 512)
-                    put("height", 512)
-                    put("steps", 20)
-                    put("n", 1)
-                })
+                put("prompt", prompt)
+                put("params", params)
                 put("models", JSONArray().put("stable_diffusion"))
                 put("nsfw", false)
                 put("censor_nsfw", true)
                 put("trusted_workers", false)
+                if (sourceImageB64 != null) {
+                    put("source_image", sourceImageB64)
+                    put("source_processing", "img2img")
+                }
             }
             val raw = httpPostJson(
                 "https://stablehorde.net/api/v2/generate/async", body, headers, readTimeoutMs = 30_000
@@ -122,8 +178,11 @@ object AiHelper {
             JSONObject(raw).optString("id", "")
         }.getOrNull()
         if (jobId.isNullOrBlank()) return@withContext null
+        onProgress?.invoke(12)
 
-        val deadline = System.currentTimeMillis() + 175_000L
+        val startedAt = System.currentTimeMillis()
+        val deadline = startedAt + 175_000L
+        var lastPct = 12
         var done = false
         while (System.currentTimeMillis() < deadline) {
             kotlinx.coroutines.delay(5_000L)
@@ -135,8 +194,20 @@ object AiHelper {
                 done = true
                 break
             }
+            // Honest estimate from the grid's own wait estimate.
+            val waitSec = check.optDouble("wait_time", -1.0)
+            val elapsedSec = (System.currentTimeMillis() - startedAt) / 1000.0
+            if (waitSec >= 0.0) {
+                val pct = ((elapsedSec / (elapsedSec + waitSec.coerceAtLeast(1.0))) * 100.0)
+                    .toInt().coerceIn(lastPct, 95)
+                if (pct != lastPct) {
+                    lastPct = pct
+                    onProgress?.invoke(pct)
+                }
+            }
         }
         if (!done) return@withContext null
+        onProgress?.invoke(97)
 
         val imgRef = runCatching {
             val raw = httpGetJson("https://stablehorde.net/api/v2/generate/status/$jobId", headers)
@@ -150,7 +221,9 @@ object AiHelper {
             if (imgRef.startsWith("http")) httpGetBytes(imgRef, 60_000)
             else android.util.Base64.decode(imgRef, android.util.Base64.DEFAULT)
         }.getOrNull()
-        if (bytes != null && bytes.size > 8_000 && isImageBytes(bytes)) bytes else null
+        val ok = bytes != null && bytes.size > 5_000 && isImageBytes(bytes)
+        if (ok) onProgress?.invoke(100)
+        if (ok) bytes else null
     }
 
     private fun httpGetJson(url: String, headers: Map<String, String>): String {
@@ -371,7 +444,7 @@ object AiHelper {
                 " تنبيه هويّة مهم: اسمك الحالي هو «$aiName» — صاحبك هو اللي سمّاك كده. لو ناداك بـ«$aiName» أو سألك «اسمك ايه؟» رد باسمك الجديد ده على إنه اسمك فعلاً، ولو حد قالك اسم تاني صحّح له بلطف إن اسمك «$aiName»."
         } else SYSTEM_PROMPT
         out.add("system" to prompt)
-        for ((role, text) in history.takeLast(8)) {
+        for ((role, text) in history.takeLast(12)) {
             out.add((if (role == "user") "user" else "assistant") to text.take(1200))
         }
         out.add("user" to newUserText)

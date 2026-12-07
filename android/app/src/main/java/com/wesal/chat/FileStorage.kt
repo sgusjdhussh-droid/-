@@ -105,13 +105,21 @@ object FileStorage {
 
     // ---------------------------------------------------------------- download
 
-    fun downloadEncryptedFile(path: String, encryptedFile: File): Boolean {
+    fun downloadEncryptedFile(
+        path: String,
+        encryptedFile: File,
+        onProgress: ((Int) -> Unit)? = null
+    ): Boolean {
         // New chunked method first; legacy bucket only for pre-v1.53 files.
-        if (downloadChunks(path, encryptedFile)) return true
+        if (downloadChunks(path, encryptedFile, onProgress)) return true
         return downloadFromBucket(path, encryptedFile)
     }
 
-    private fun downloadChunks(path: String, encryptedFile: File): Boolean {
+    private fun downloadChunks(
+        path: String,
+        encryptedFile: File,
+        onProgress: ((Int) -> Unit)? = null
+    ): Boolean {
         val (roomHash, msgId) = parsePath(path) ?: return false
         var conn: HttpURLConnection? = null
         return try {
@@ -132,6 +140,7 @@ object FileStorage {
                     val b64 = rows.getJSONObject(i).optString("data", "")
                     if (b64.isBlank()) return false
                     out.write(Base64.decode(b64, Base64.DEFAULT))
+                    onProgress?.invoke(((i + 1) * 100) / rows.length())
                 }
             }
             encryptedFile.length() > 28L

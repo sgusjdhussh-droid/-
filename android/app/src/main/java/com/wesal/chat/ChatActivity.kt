@@ -882,15 +882,28 @@ class ChatActivity : AppCompatActivity() {
             Toast.makeText(this, "مسار الملف مش موجود في الرسالة دي", Toast.LENGTH_LONG).show()
             return
         }
-        Toast.makeText(this, "جاري تنزيل وفك تشفير الملف 📎🔒", Toast.LENGTH_SHORT).show()
+        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            setPadding(56, 32, 56, 16)
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("⬇️ بينزّل الملف…")
+            .setMessage("بينزّل «${message.fileName.ifBlank { "الملف" }}» ويفك تشفيره على جهازك 🔒")
+            .setView(bar)
+            .setCancelable(false)
+            .create()
+        dialog.show()
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) {
                 val encrypted = File(cacheDir, "opened_files/${message.clientMsgId}.enc")
-                val downloaded = FileStorage.downloadEncryptedFile(message.filePath, encrypted)
+                val downloaded = FileStorage.downloadEncryptedFile(message.filePath, encrypted) { pct ->
+                    bar.post { bar.progress = pct }
+                }
                 val decrypted = downloaded && FileStorage.decryptToFile(encrypted, localFile, getOrDeriveKey())
                 encrypted.delete()
                 decrypted
             }
+            dialog.dismiss()
             if (ok && localFile.isFile) openPlainFile(localFile, message.mediaMime)
             else Toast.makeText(this@ChatActivity, "تعذر تنزيل الملف أو فك تشفيره", Toast.LENGTH_LONG).show()
         }

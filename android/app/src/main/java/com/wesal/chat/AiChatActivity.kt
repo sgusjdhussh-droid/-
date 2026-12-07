@@ -25,6 +25,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wesal.chat.databinding.ActivityAiChatBinding
 import com.wesal.chat.databinding.ItemAiAiBinding
 import com.wesal.chat.databinding.ItemAiImageBinding
+import com.wesal.chat.databinding.ItemAiProgressBinding
 import com.wesal.chat.databinding.ItemAiTypingBinding
 import com.wesal.chat.databinding.ItemAiUserBinding
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,7 @@ class AiChatActivity : AppCompatActivity() {
         data class User(val text: String) : AiRow
         data class Ai(val text: String) : AiRow
         data class AiImage(val fileName: String, val prompt: String) : AiRow
+        data class Generating(val label: String, val pct: Int) : AiRow
         data object Typing : AiRow
     }
 
@@ -107,6 +109,7 @@ class AiChatActivity : AppCompatActivity() {
             is AiRow.User -> 0
             is AiRow.Ai -> 1
             is AiRow.AiImage -> 3
+            is AiRow.Generating -> 4
             AiRow.Typing -> 2
         }
 
@@ -116,6 +119,7 @@ class AiChatActivity : AppCompatActivity() {
                 0 -> object : RecyclerView.ViewHolder(ItemAiUserBinding.inflate(inflater, parent, false).root) {}
                 1 -> object : RecyclerView.ViewHolder(ItemAiAiBinding.inflate(inflater, parent, false).root) {}
                 3 -> object : RecyclerView.ViewHolder(ItemAiImageBinding.inflate(inflater, parent, false).root) {}
+                4 -> object : RecyclerView.ViewHolder(ItemAiProgressBinding.inflate(inflater, parent, false).root) {}
                 else -> object : RecyclerView.ViewHolder(ItemAiTypingBinding.inflate(inflater, parent, false).root) {}
             }
         }
@@ -152,6 +156,11 @@ class AiChatActivity : AppCompatActivity() {
                         )
                     }
                     if (animatedRows.add(position)) UiKit.animateEntrance(holder.itemView, fromEnd = false)
+                }
+                is AiRow.Generating -> {
+                    val vb = ItemAiProgressBinding.bind(holder.itemView)
+                    vb.tvAiProgressLabel.text = row.label
+                    vb.pbAiProgress.progress = row.pct
                 }
                 AiRow.Typing -> {
                     val vb = ItemAiTypingBinding.bind(holder.itemView)
@@ -204,7 +213,7 @@ class AiChatActivity : AppCompatActivity() {
             rows.add(
                 AiRow.Ai(
                     "أهلاً يا صاحبي! 👋 أنا ${store.getAiName()}.\n" +
-                        "📷 وابعتلي صورة من زرار الصورة وهفهمها وأوصفها لك، و🎨 من زرار الفرشة أو اكتب «ارسم...» وأنا أولّد لك صورة من وصفك. وتقدر تغيّر اسمي من ⚙️ فوق.\n" +
+                        "📷 وابعتلي صورة من زرار الصورة وهفهمها وأوصفها لك، و🎨 من زرار الفرشة أو اكتب «ارسم...» وأنا أولّد لك صورة من وصفك، وابعت صورة واكتب «عدّلها...» وأنا أعدّلها لك. وتقدر تغيّر اسمي من ⚙️ فوق.\n" +
                         "🎙️ وابعتلي ريكورد من زرار المايك وهسمعه وأرد عليك — ومن 📞 فوق اعمل معايا مكالمة صوتية كاملة بصوتي العربي!\n" +
                         "أقدر أترجم، ألخّص، أعيد صياغة كلامك، أقترح ردود، وأحسب — اكتب أو الصق أي نص تحت.\n" +
                         "✨ مجاني بالكامل ومن غير مفتاح، ولو النت قطع بكمل على جهازك من غير إنترنت.\n" +
@@ -325,6 +334,25 @@ class AiChatActivity : AppCompatActivity() {
         rows.add(row)
         adapter.notifyItemInserted(rows.size - 1)
         scrollToEnd(instant = false)
+    }
+
+    /** Adds or updates the live progress-bar row used by image generation/editing. */
+    private fun setProgressRow(label: String, pct: Int) {
+        val idx = rows.indexOfLast { it is AiRow.Generating }
+        if (idx >= 0) {
+            rows[idx] = AiRow.Generating(label, pct)
+            adapter.notifyItemChanged(idx)
+        } else {
+            addRow(AiRow.Generating(label, pct))
+        }
+    }
+
+    private fun removeProgressRow() {
+        val idx = rows.indexOfLast { it is AiRow.Generating }
+        if (idx >= 0) {
+            rows.removeAt(idx)
+            adapter.notifyItemRemoved(idx)
+        }
     }
 
     private fun removeTypingRow() {
@@ -679,11 +707,13 @@ class AiChatActivity : AppCompatActivity() {
         sending = true
         addRow(AiRow.User("🎨 ارسم لي: $prompt"))
         history.add("user" to "🎨 طلب توليد صورة: $prompt")
-        addRow(AiRow.Typing)
+        setProgressRow("🎨 بيجهّز صورتك… 0%", 0)
         Toast.makeText(this, "🎨 جاري توليد الصورة… ممكن تاخد دقيقة", Toast.LENGTH_LONG).show()
         lifecycleScope.launch {
-            val bytes = AiHelper.generateImage(prompt)
-            removeTypingRow()
+            val bytes = AiHelper.generateImage(store, prompt) { pct ->
+                runOnUiThread { setProgressRow("🎨 بيرسم صورتك… $pct%", pct) }
+            }
+            removeProgressRow()
             sending = false
             if (bytes != null) {
                 val fileName = "ai_${System.currentTimeMillis()}.jpg"
@@ -708,10 +738,57 @@ class AiChatActivity : AppCompatActivity() {
         }
     }
 
-    /** Sends the pending photo (with optional caption) to vision. */
+    private val editHints = listOf(
+        "عدّل", "عدل", "غيّر", "غير الصورة", "حوّل", "حول", "خلّي", "خلي",
+        "اجعل", "لوّن", "لون", "شيل", "أزل", "ازل", "edit", "make it", "turn it", "remove"
+    )
+
+    /** Img2img: repaints the attached photo per the user's words and shows the result. */
+    private fun editImageFlow(imageB64: String, prompt: String) {
+        sending = true
+        clearPendingAiImage()
+        addRow(AiRow.User("🪄 عدّل الصورة: $prompt"))
+        history.add("user" to "🪄 طلب تعديل صورة: $prompt")
+        setProgressRow("🪄 بيعدّل صورتك… 0%", 0)
+        Toast.makeText(this, "🪄 جاري تعديل الصورة… ممكن تاخد دقيقة", Toast.LENGTH_LONG).show()
+        lifecycleScope.launch {
+            val bytes = AiHelper.editImage(store, imageB64, prompt) { pct ->
+                runOnUiThread { setProgressRow("🪄 بيعدّل صورتك… $pct%", pct) }
+            }
+            removeProgressRow()
+            sending = false
+            if (bytes != null) {
+                val fileName = "ai_edit_${System.currentTimeMillis()}.jpg"
+                val saved = withContext(Dispatchers.IO) {
+                    try {
+                        aiImageFile(fileName).writeBytes(bytes)
+                        true
+                    } catch (_: Throwable) {
+                        false
+                    }
+                }
+                if (saved) {
+                    addRow(AiRow.AiImage(fileName, "🪄 $prompt"))
+                    history.add("ai" to "[[AIIMG:$fileName]]🪄 $prompt")
+                } else {
+                    addRow(AiRow.Ai("🪄 الصورة اتعدلت بس مقدرتش أحفظها. جرّب تاني."))
+                }
+            } else {
+                addRow(AiRow.Ai("🪄 خدمة تعديل الصور مشغولة اللحظة دي. جرّب تاني كمان شوية."))
+            }
+            store.saveAiHistory(history)
+        }
+    }
+
+    /** Sends the pending photo: edit it if the caption asks for an edit, else understand it. */
     private fun sendImageChat(caption: String) {
         val image = pendingAiImageB64 ?: return
         if (sending) return
+        val wantsEdit = caption.isNotBlank() && editHints.any { caption.contains(it) }
+        if (wantsEdit) {
+            editImageFlow(image, caption)
+            return
+        }
         sending = true
         clearPendingAiImage()
         val pastHistory = ArrayList(history)

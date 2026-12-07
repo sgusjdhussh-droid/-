@@ -78,6 +78,7 @@ class PeopleActivity : AppCompatActivity() {
         setTheme(WesalTheme.themeRes(this))
         b = ActivityPeopleBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
         store = LocalStore(this)
         WesalApp.guardWithLock(this)
 

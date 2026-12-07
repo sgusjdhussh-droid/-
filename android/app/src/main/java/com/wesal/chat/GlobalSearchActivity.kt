@@ -81,6 +81,7 @@ class GlobalSearchActivity : AppCompatActivity() {
         setTheme(WesalTheme.themeRes(this))
         b = ActivityGlobalSearchBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
         store = LocalStore(this)
         b.btnSearchBack.setOnClickListener { finish() }
         b.rvSearchResults.layoutManager = LinearLayoutManager(this)

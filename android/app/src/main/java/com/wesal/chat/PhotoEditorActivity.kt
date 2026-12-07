@@ -43,6 +43,7 @@ class PhotoEditorActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityPhotoEditorBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
         standalone = intent.getBooleanExtra(EXTRA_STANDALONE, false)
         b.btnSave.text = if (standalone) "💾 حفظ في المعرض" else "✅ تم"
 

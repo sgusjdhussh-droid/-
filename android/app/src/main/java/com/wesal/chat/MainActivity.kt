@@ -490,6 +490,7 @@ class MainActivity : AppCompatActivity() {
         store = LocalStore(this)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
 
         didAutoOpenChat = savedInstanceState?.getBoolean(STATE_DID_AUTO_OPEN, false) ?: false
         isInPairMode = savedInstanceState?.getBoolean(STATE_IN_PAIR_MODE, false) ?: false
@@ -842,6 +843,7 @@ class MainActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val wb = com.wesal.chat.databinding.SheetWelcomeSetupBinding.inflate(layoutInflater)
         dialog.setContentView(wb.root)
+        Motion.pressAll(wb.root)
         welcomeAvatarImg = wb.imgWelcomeAvatar
         // gentle pulsing ring around the circular photo (respects reduced motion)
         if (UiKit.animationsEnabled(this)) {
@@ -1513,6 +1515,7 @@ class MainActivity : AppCompatActivity() {
         val dlg = BottomSheetDialog(this)
         val sb = SheetShortPinBinding.inflate(layoutInflater)
         dlg.setContentView(sb.root)
+        Motion.pressAll(sb.root)
 
         val generatedPin = CryptoManager.generateShortPin()
         sb.tvNewPin.text = generatedPin
@@ -1580,6 +1583,7 @@ class MainActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetJoinRoomBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
+        Motion.pressAll(sb.root)
 
         sb.btnPaste.setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -2524,6 +2528,7 @@ class MainActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetCreateGroupBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
+        Motion.pressAll(sb.root)
         val selected = LinkedHashSet<String>()
         val byHash = candidates.associateBy { it.phoneHash }
         for (user in candidates) {
@@ -2676,6 +2681,7 @@ class MainActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetAddFriendBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
+        Motion.pressAll(sb.root)
 
         val myPhoneHash = store.getMyPhoneHash()
         val myPhoneE164 = store.getMyPhoneE164()
@@ -2912,6 +2918,7 @@ class MainActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetContactsBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
+        Motion.pressAll(sb.root)
 
         val myPhoneE164 = store.getMyPhoneE164()
 
@@ -3294,6 +3301,7 @@ class MainActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetSettingsBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
+        Motion.pressAll(sb.root)
 
         val isPhoneReg = store.isPhoneRegistered()
         val myPhoneE164 = store.getMyPhoneE164()

@@ -106,6 +106,7 @@ object GifPicker {
         }
         root.addView(recycler)
         sheet.setContentView(root)
+        Motion.pressAll(root)
 
         val adapter = GifAdapter(activity) { item ->
             sheet.dismiss()
@@ -230,6 +231,7 @@ object MusicPicker {
         }
         root.addView(results)
         sheet.setContentView(root)
+        Motion.pressAll(root)
 
         fun load() {
             val q = input.text?.toString()?.trim().orEmpty()

@@ -25,6 +25,7 @@ class GroupsActivity : AppCompatActivity() {
         setTheme(WesalTheme.themeRes(this))
         b = ActivityGroupsBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
         store = LocalStore(this)
         WesalApp.guardWithLock(this)
 

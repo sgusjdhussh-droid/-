@@ -75,6 +75,8 @@ class PeopleAdapter(
             b.btnPersonChat.text = row.chatLabel
             b.btnPersonChat.setOnClickListener { onChat(row) }
         }
+        Motion.pressable(b.btnPersonAction)
+        Motion.pressable(b.btnPersonChat)
         b.root.setOnClickListener { onRowClick(row) }
     }
 }

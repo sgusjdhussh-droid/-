@@ -31,6 +31,7 @@ class LockActivity : AppCompatActivity() {
         }
         b = ActivityLockBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
 
         val keyguard = getSystemService(KeyguardManager::class.java)
         val deviceSecure = try { keyguard?.isDeviceSecure == true } catch (_: Throwable) { false }

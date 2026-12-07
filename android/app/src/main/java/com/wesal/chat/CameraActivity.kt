@@ -39,6 +39,7 @@ class CameraActivity : AppCompatActivity() {
         setTheme(WesalTheme.themeRes(this))
         b = ActivityCameraBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
         cameraExecutor = Executors.newSingleThreadExecutor()
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {

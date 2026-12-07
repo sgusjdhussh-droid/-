@@ -345,6 +345,7 @@ class MessagesAdapter(
             if (m.sendState == SendState.FAILED) {
                 b.tvRetry.visibility = View.VISIBLE
                 b.tvRetry.setOnClickListener { onRetryClick(m) }
+                Motion.pressable(b.tvRetry)
                 if (shakenKeys.add(m.clientMsgId.ifBlank { "id:${m.id}" })) Motion.shake(b.bubble)
                 if (shakenKeys.size > 500) shakenKeys.clear()
             } else {
@@ -630,6 +631,8 @@ class MessagesAdapter(
             }
             tvVoiceDuration.text = durText
             btnPlayVoice.setOnClickListener { onVoiceToggle(m) }
+            Motion.pressable(btnPlayVoice)
+            Motion.pressable(tvVoiceSpeed)
             tvVoiceSpeed.text = voiceSpeedLabel
             tvVoiceSpeed.setOnClickListener { onVoiceSpeed(m) }
             val transcriptKey = m.clientMsgId.ifEmpty { "id_${m.id}" }
@@ -674,6 +677,8 @@ class MessagesAdapter(
             }
             tvFileAction.text = if (isThis && liveMusicPlaying) "⏸️" else "▶️"
             fileBox.setOnClickListener { onMusicToggle(m) }
+            Motion.pressable(fileBox)
+            Motion.pressable(tvFileAction)
             fileBox.setOnLongClickListener {
                 onLongPress(m)
                 true
@@ -758,6 +763,7 @@ class MessagesAdapter(
             val sndPlaying = liveMusicKey == sndKey && liveMusicPlaying
             tvStickerSound.text = if (sndPlaying) "⏸️ الصوت شغال…" else "🔊 شغّل الصوت"
             tvStickerSound.setOnClickListener { onStickerSound(m) }
+            Motion.pressable(tvStickerSound)
         } else {
             tvStickerSound.visibility = View.GONE
             tvStickerSound.setOnClickListener(null)
@@ -894,6 +900,7 @@ class MessagesAdapter(
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = (8 * density).toInt() }
                     setOnClickListener { onPollVote(m, emoji) }
+                    Motion.pressable(this)
                 }
                 pollBox.addView(rowView)
             }

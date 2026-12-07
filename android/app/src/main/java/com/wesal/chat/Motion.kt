@@ -193,6 +193,59 @@ object Motion {
         }
     }
 
+    /**
+     * App-wide press feedback (the CSS `:active` of Wesal): walks the whole
+     * view tree once and gives every tappable leaf control the squish +
+     * spring-back + haptic treatment. Safe by construction:
+     *  - never touches views that already own an OnTouchListener
+     *    (hold-to-record, drawing canvas, custom gestures…);
+     *  - never touches text fields, seek bars, scroll containers or
+     *    RecyclerViews (rows get ripple + adapter-level feedback instead);
+     *  - never touches near-full-screen tap zones (status paging etc.);
+     *  - when a container and its child are both clickable, only the
+     *    innermost control squishes (no double-scale).
+     * Idempotent — already-treated views are skipped via the tag guard.
+     */
+    fun pressAll(root: android.view.View) {
+        root.post {
+            try {
+                val area = root.width.toLong() * root.height.toLong()
+                pressTree(root, area)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun pressTree(v: android.view.View, rootArea: Long) {
+        if (v is androidx.recyclerview.widget.RecyclerView) return
+        if (v is android.widget.EditText || v is android.widget.SeekBar) return
+        if (v is android.widget.ScrollView || v is android.widget.HorizontalScrollView) {
+            // still descend: buttons inside a scroll area deserve feedback
+            if (v is android.view.ViewGroup) {
+                for (i in 0 until v.childCount) pressTree(v.getChildAt(i), rootArea)
+            }
+            return
+        }
+        if (v is android.view.ViewGroup) {
+            for (i in 0 until v.childCount) pressTree(v.getChildAt(i), rootArea)
+        }
+        if (!v.isClickable || v.hasOnTouchListeners()) return
+        if (v.getTag(R.id.tag_motion_pressable) == true) return
+        if (hasClickableDescendant(v)) return
+        val area = v.width.toLong() * v.height.toLong()
+        if (rootArea > 0 && area > rootArea * 55 / 100) return
+        pressable(v)
+    }
+
+    private fun hasClickableDescendant(v: android.view.View): Boolean {
+        if (v !is android.view.ViewGroup) return false
+        for (i in 0 until v.childCount) {
+            val c = v.getChildAt(i)
+            if (c.isClickable || hasClickableDescendant(c)) return true
+        }
+        return false
+    }
+
     /** Quick pop for reactions / badges. */
     fun pop(view: View) {
         if (!enabled(view)) return

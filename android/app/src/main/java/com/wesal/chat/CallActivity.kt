@@ -29,6 +29,7 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         b = ActivityCallBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
 
         b.tvCallName.text = CallManager.peerName.ifBlank { "مكالمة" }
         b.tvCallAvatar.text = CallManager.peerName.trim().firstOrNull()?.toString() ?: "؟"

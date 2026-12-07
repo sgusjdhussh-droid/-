@@ -42,6 +42,7 @@ class StatusViewerActivity : AppCompatActivity() {
         setTheme(WesalTheme.themeRes(this))
         b = ActivityStatusViewerBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
         store = LocalStore(this)
 
         val ownerHash = intent.getStringExtra(EXTRA_OWNER_HASH).orEmpty()

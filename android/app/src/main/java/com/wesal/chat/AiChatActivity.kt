@@ -218,6 +218,7 @@ class AiChatActivity : AppCompatActivity() {
         setTheme(WesalTheme.themeRes(this))
         b = ActivityAiChatBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
         store = LocalStore(this)
         PaperInk.apply(this, store, b.root)
         WesalApp.guardWithLock(this)

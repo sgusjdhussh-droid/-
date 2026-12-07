@@ -203,6 +203,7 @@ class ChatActivity : AppCompatActivity() {
 
         b = ActivityChatBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
         Motion.enterScreen(b.root)
 
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -1033,6 +1034,7 @@ class ChatActivity : AppCompatActivity() {
         option("📊", "إنشاء استطلاع رأي (اختيار واحد أو متعدد)") { showPollDialog() }
         option("📍", "موقعي الحالي — مرة واحدة") { shareLocationOnce() }
         sheet.setContentView(root)
+        Motion.pressAll(root)
         sheet.show()
     }
 
@@ -1494,6 +1496,7 @@ class ChatActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetStickersBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
+        Motion.pressAll(sb.root)
 
         val tabs = listOf(
             sb.tabStickers to sb.stickersBox,
@@ -2229,6 +2232,7 @@ class ChatActivity : AppCompatActivity() {
             sheetPreviewRefresh = null
         }
         sheet.setContentView(root)
+        Motion.pressAll(root)
         sheet.show()
     }
 
@@ -3259,6 +3263,7 @@ class ChatActivity : AppCompatActivity() {
         val dlg = BottomSheetDialog(this)
         val sb = SheetMessageActionsBinding.inflate(layoutInflater)
         dlg.setContentView(sb.root)
+        Motion.pressAll(sb.root)
 
         val canServerMutate = msg.id > 0L && msg.sendState == SendState.SENT
         sb.reactionBar.visibility = if (canServerMutate) View.VISIBLE else View.GONE
@@ -3595,6 +3600,7 @@ class ChatActivity : AppCompatActivity() {
         threadBinding = tb
         val dlg = BottomSheetDialog(this)
         dlg.setContentView(tb.root)
+        Motion.pressAll(tb.root)
         // ~85% of the screen: the thread is a sheet, the chat stays behind.
         tb.root.layoutParams = tb.root.layoutParams.apply {
             height = (resources.displayMetrics.heightPixels * 0.85).toInt()
@@ -5034,6 +5040,7 @@ class ChatActivity : AppCompatActivity() {
         }
         root.addView(bubbleRow)
         sheet.setContentView(root)
+        Motion.pressAll(root)
         sheet.show()
     }
 

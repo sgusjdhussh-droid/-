@@ -24,6 +24,7 @@ class ImageViewerActivity : AppCompatActivity() {
         setTheme(WesalTheme.themeRes(this))
         b = ActivityImageViewerBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
 
         ViewCompat.setOnApplyWindowInsetsListener(b.topOverlay) { v, insets ->
             val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top

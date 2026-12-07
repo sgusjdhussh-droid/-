@@ -28,6 +28,7 @@ class NotificationsActivity : AppCompatActivity() {
         setTheme(WesalTheme.themeRes(this))
         b = ActivityNotificationsBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
         store = LocalStore(this)
         b.btnNotifBack.setOnClickListener { finish() }
         loadAll()

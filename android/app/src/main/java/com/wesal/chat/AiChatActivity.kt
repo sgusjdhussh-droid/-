@@ -680,7 +680,7 @@ class AiChatActivity : AppCompatActivity() {
         addRow(AiRow.User("🎨 ارسم لي: $prompt"))
         history.add("user" to "🎨 طلب توليد صورة: $prompt")
         addRow(AiRow.Typing)
-        Toast.makeText(this, "🎨 جاري توليد الصورة… ثواني", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "🎨 جاري توليد الصورة… ممكن تاخد دقيقة", Toast.LENGTH_LONG).show()
         lifecycleScope.launch {
             val bytes = AiHelper.generateImage(prompt)
             removeTypingRow()

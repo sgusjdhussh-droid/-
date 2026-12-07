@@ -156,13 +156,24 @@ object SupabaseApi {
             put("p_msg_type", msgType)
             put("p_payload_enc", payloadEnc)
         }
-        return when (val res = callRpc("wesal_send_message", body)) {
-            is ApiResult.Success -> {
-                val msgObj = res.data.getJSONObject("message")
-                ApiResult.Success(parseRawMessage(msgObj))
+        // Automatic retries with the same client_msg_id (the send RPC is
+        // idempotent per client_msg_id): a momentary network drop right
+        // after a file's chunks uploaded must not strand the message.
+        var lastError: ApiResult.Error? = null
+        repeat(3) { attempt ->
+            when (val res = callRpc("wesal_send_message", body)) {
+                is ApiResult.Success -> {
+                    val msgObj = res.data.getJSONObject("message")
+                    return ApiResult.Success(parseRawMessage(msgObj))
+                }
+                is ApiResult.Error -> {
+                    lastError = res
+                    if (res.code == "muted") return res
+                    if (attempt < 2) kotlinx.coroutines.delay(1_200L * (attempt + 1))
+                }
             }
-            is ApiResult.Error -> res
         }
+        return lastError ?: ApiResult.Error("network", "تعذر إرسال الرسالة")
     }
 
     suspend fun syncRoom(

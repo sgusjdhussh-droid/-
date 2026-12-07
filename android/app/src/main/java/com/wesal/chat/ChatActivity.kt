@@ -903,8 +903,14 @@ class ChatActivity : AppCompatActivity() {
                 packageName + ".fileprovider",
                 file
             )
+            // A generic/blank MIME makes Android claim "no app can open
+            // this" even for normal files; derive it from the extension.
+            val effectiveMime = mime.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+                ?: android.webkit.MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(file.extension.lowercase())
+                ?: "*/*"
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mime.ifBlank { "*/*" })
+                setDataAndType(uri, effectiveMime)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(Intent.createChooser(intent, "فتح الملف بـ…"))

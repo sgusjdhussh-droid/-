@@ -1,5 +1,6 @@
 package com.wesal.chat
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.LinearLayout
@@ -80,11 +81,13 @@ class NotificationsActivity : AppCompatActivity() {
         val auth = store.getAuthTokenHash()
         b.notifContainer.removeViews(1, (b.notifContainer.childCount - 1).coerceAtLeast(0))
         anyContent = false
-        if (myHash.isBlank() || auth.isBlank()) {
-            b.tvNotifEmpty.visibility = View.VISIBLE
-            return
-        }
         lifecycleScope.launch {
+            // 0) latest app update lives in the bell too
+            renderUpdateSection()
+            if (myHash.isBlank() || auth.isBlank()) {
+                b.tvNotifEmpty.visibility = if (anyContent) View.GONE else View.VISIBLE
+                return@launch
+            }
             // 1) incoming friend requests
             val requests = when (val r = SupabaseApi.listFriendRequests(myHash, auth)) {
                 is ApiResult.Success -> r.data
@@ -141,6 +144,59 @@ class NotificationsActivity : AppCompatActivity() {
             }
 
             b.tvNotifEmpty.visibility = if (anyContent) View.GONE else View.VISIBLE
+        }
+    }
+
+    /** Bell entry for the newest Wesal release: one tap starts the background update. */
+    private suspend fun renderUpdateSection() {
+        val current = try {
+            packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
+        if (current.isBlank()) return
+        val ready = store.getUpdateReadyVersion()
+        val info = UpdateChecker.check(current)
+        sectionTitle("⬇️ تحديثات وصال")
+        when {
+            ready.isNotBlank() && ready != current -> rowCard {
+                addView(line("✅ تحديث وصال v$ready جاهز للتثبيت", bold = true))
+                addView(subLine("التحميل خلص وتم التحقق منه — هتلاقي زرار «تثبيت» في إشعارات النظام"))
+            }
+            info != null -> rowCard {
+                addView(line("🎉 تحديث وصال v${info.version} متاح", bold = true))
+                addView(subLine("دوس «حدّث دلوقتي» وهينزّل في الخلفية — كمّل استخدامك عادي واما يجهز دوس «تثبيت»"))
+                val btn = MaterialButton(this@NotificationsActivity).apply {
+                    text = "⬇️ حدّث دلوقتي"
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(8) }
+                    setOnClickListener {
+                        if (AppUpdater.canInstall(this@NotificationsActivity)) {
+                            UpdateDownloadService.start(this@NotificationsActivity, info)
+                            Toast.makeText(
+                                this@NotificationsActivity,
+                                "بدأ تحميل التحديث في الخلفية ⬇️ شوف الإشعارات",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else {
+                            startActivity(
+                                Intent(this@NotificationsActivity, MainActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                    putExtra("wesal_open_update", true)
+                                    putExtra("wesal_update_url", info.downloadUrl)
+                                    putExtra("wesal_update_ver", info.version)
+                                }
+                            )
+                        }
+                    }
+                }
+                addView(btn)
+            }
+            else -> rowCard {
+                addView(line("✅ تطبيقك محدّث (v$current)", bold = true))
+                addView(subLine("ده أحدث إصدار متاح دلوقتي"))
+            }
         }
     }
 

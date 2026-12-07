@@ -234,6 +234,53 @@ class MainActivity : AppCompatActivity() {
     private var isApproving: Boolean = false
     private var didAutoOpenChat: Boolean = false
 
+    // Encrypted backup (v1.61): export writes via the system file picker,
+    // import reads the picked file back. Bytes wait in memory between the
+    // password dialog and the picker result.
+    private var pendingBackupBytes: ByteArray? = null
+    private val backupExportLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val bytes = pendingBackupBytes
+        pendingBackupBytes = null
+        if (uri == null || bytes == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+            Toast.makeText(
+                this@MainActivity,
+                if (ok) "اتحفظت النسخة المشفرة 💾🔒 احتفظ بيها وبكلمة السر في مكان آمن"
+                else "تعذر حفظ ملف النسخة الاحتياطية",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+    private val backupImportLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (bytes == null) {
+                Toast.makeText(this@MainActivity, "تعذرت قراءة ملف النسخة", Toast.LENGTH_LONG).show()
+            } else {
+                promptBackupPasswordImport(bytes)
+            }
+        }
+    }
+
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ ->
@@ -2775,6 +2822,105 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** App-lock management: enable (set PIN), change PIN, or disable (current PIN required). */
+    /** Export: ask for a fresh backup password (typed twice), encrypt, then let the user pick where to save. */
+    private fun promptBackupPasswordExport() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val pass = EditText(this).apply {
+            hint = "كلمة سر النسخة الاحتياطية (٦ حروف على الأقل)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val confirm = EditText(this).apply {
+            hint = "اكتب كلمة السر تاني للتأكيد"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(pass)
+            addView(confirm)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("💾 نسخة احتياطية مشفرة")
+            .setMessage("هنعمل ملف فيه محادثاتك وإعداداتك مشفر بكلمة السر دي. من غيرها محدش — ولا حتى احنا — يقدر يفتحه. لو نسيتها النسخة مش هتتفتح.")
+            .setView(box)
+            .setPositiveButton("تصدير 💾") { _, _ ->
+                val p1 = pass.text?.toString().orEmpty()
+                val p2 = confirm.text?.toString().orEmpty()
+                when {
+                    p1.length < 6 -> Toast.makeText(this, "كلمة السر قصيرة — ٦ حروف على الأقل", Toast.LENGTH_LONG).show()
+                    p1 != p2 -> Toast.makeText(this, "كلمتين السر مش زي بعض", Toast.LENGTH_LONG).show()
+                    else -> {
+                        Toast.makeText(this, "جاري تشفير النسخة… 🔒", Toast.LENGTH_SHORT).show()
+                        lifecycleScope.launch {
+                            val bytes = withContext(Dispatchers.IO) { BackupManager.buildBackup(store, p1) }
+                            if (bytes == null) {
+                                Toast.makeText(this@MainActivity, "تعذر عمل النسخة الاحتياطية", Toast.LENGTH_LONG).show()
+                            } else {
+                                pendingBackupBytes = bytes
+                                val stamp = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                                    .format(java.util.Date())
+                                backupExportLauncher.launch("wesal-backup-$stamp.json")
+                            }
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Import: the file is already read; ask for its password and restore. */
+    private fun promptBackupPasswordImport(bytes: ByteArray) {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val pass = EditText(this).apply {
+            hint = "كلمة سر النسخة الاحتياطية"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(pass)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("📥 استعادة نسخة احتياطية")
+            .setMessage("المحادثات اللي في النسخة هتندمج مع اللي عندك (النسخة تكسب عند التعارض)، والباقي زي ما هو.")
+            .setView(box)
+            .setPositiveButton("استعادة 📥") { _, _ ->
+                val pw = pass.text?.toString().orEmpty()
+                if (pw.isBlank()) return@setPositiveButton
+                Toast.makeText(this, "جاري فك التشفير والاستعادة… 🔓", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    val result = withContext(Dispatchers.IO) { BackupManager.restoreBackup(store, bytes, pw) }
+                    if (result == null) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "الاستعادة فشلت — كلمة السر غلط أو الملف مش نسخة وصال سليمة",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        lastRoomsUiSnapshot = null
+                        refreshRoomsUi()
+                        updateHeaderMeta()
+                        Toast.makeText(
+                            this@MainActivity,
+                            "تمت الاستعادة ✅ ${result.rooms} محادثة و${result.caches} كاش رسائل",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     private fun showAppLockDialog(onChanged: () -> Unit) {
         if (!store.isAppLockEnabled()) {
             promptNewAppLockPin("تفعيل قفل التطبيق 🔒", onChanged)
@@ -3099,6 +3245,14 @@ class MainActivity : AppCompatActivity() {
         }
         refreshAppLockButton()
         sb.btnAppLock.setOnClickListener { showAppLockDialog { refreshAppLockButton() } }
+        sb.btnBackupExport.setOnClickListener {
+            dialog.dismiss()
+            promptBackupPasswordExport()
+        }
+        sb.btnBackupImport.setOnClickListener {
+            dialog.dismiss()
+            backupImportLauncher.launch(arrayOf("*/*"))
+        }
         val devShort = store.getOrCreateDeviceId().takeLast(8)
         sb.tvDeviceInfo.text =
             "وصال الإصدار ${BuildConfig.VERSION_NAME}\nربط تلقائي ECDH P-256 + تشفير AES-256-GCM\nمعرّف الجهاز: ...$devShort"

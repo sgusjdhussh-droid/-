@@ -201,9 +201,9 @@ jobs:
           echo "Wesal signer certificate SHA-256: $SIGNER" | tee ../APK_SIGNER_SHA256.txt
           echo "### Wesal APK signer" >> "$GITHUB_STEP_SUMMARY"
           echo "Signer certificate SHA-256: \`$SIGNER\`" >> "$GITHUB_STEP_SUMMARY"
-          cp "$APK_PATH" ../Wesal-v1.60.0.apk
+          cp "$APK_PATH" ../Wesal-v1.61.0.apk
           cd ..
-          sha256sum Wesal-v1.60.0.apk | tee Wesal-v1.60.0.apk.sha256
+          sha256sum Wesal-v1.61.0.apk | tee Wesal-v1.61.0.apk.sha256
 
       - name: Live Supabase REST RPC smoke test
         run: |
@@ -212,10 +212,10 @@ jobs:
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Wesal-v1.60.0-apk
+          name: Wesal-v1.61.0-apk
           path: |
-            Wesal-v1.60.0.apk
-            Wesal-v1.60.0.apk.sha256
+            Wesal-v1.61.0.apk
+            Wesal-v1.61.0.apk.sha256
             APK_SIGNER_SHA256.txt
           retention-days: 90
 
@@ -223,28 +223,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="wesal-v1.60.0"
-          SIZE=$(du -h Wesal-v1.60.0.apk | cut -f1)
-          SHA=$(cut -d' ' -f1 Wesal-v1.60.0.apk.sha256)
+          TAG="wesal-v1.61.0"
+          SIZE=$(du -h Wesal-v1.61.0.apk | cut -f1)
+          SHA=$(cut -d' ' -f1 Wesal-v1.61.0.apk.sha256)
           cat > release-notes.md <<EOF
-          تطبيق **وصال (Wesal) v1.60.0** — حسابك برقم هاتفك الشخصي! 📱🔒
+          تطبيق **وصال (Wesal) v1.61.0** — حسابك برقم هاتفك الشخصي! 📱🔒
 
-          **الجديد في v1.60.0 (حزمة الملفات 📎):**
-          - ⏸️⬇️ تنزيل بيكمّل من اللي وقف: لو النت قطع وانت بتنزّل ملف، دوس عليه تاني وهتلاقيه بيكمّل من آخر حتة وصلها بدل ما يبدأ من الصفر.
-          - ⚡ رفع أسرع: أجزاء الملف بتترفع بالتوازي (٣ دفعات في نفس الوقت) — الملفات الكبيرة بتتبعت أسرع.
-          - 🎨 محرر صور قبل الإرسال (لصور المعرض): تدوير 🔄، قلب ↔️، قص مربع ⬛، وفلاتر (أبيض/أسود ⚫، دافئ 🟤، حيوي 🌈) والمعاينة بتتحدث وانت بتعدّل. صور كاميرا وصال بتتبعت زي ما اتصوّرت بالظبط زي ما هي.
-          - 🧠 يشمل ذاكرة الذكاء وستايلات الرسم من v1.60.0.
+          **الجديد في v1.61.0 (حزمة الأمان 🔒):**
+          - 💾 نسخة احتياطية مشفرة: من الإعدادات ← «نسخة احتياطية مشفرة — تصدير» اعمل ملف فيه محادثاتك ورسائلها المخزنة وذاكرة الذكاء، مشفر بـ AES-256 وكلمة سر من اختيارك (الملف من غير كلمة السر ملوش أي معنى). وعلى أي تثبيت جديد: «استعادة نسخة احتياطية» + كلمة السر وكل حاجة ترجع، مدموجة مع الموجود من غير ما تمسح حاجة.
+          - 📎 يشمل تنزيل الملفات القابل للاستئناف والرفع المتوازي ومحرر الصور من v1.61.0.
+          - 🔒 قفل التطبيق بالبصمة/الرمز موجود أصلًا: الإعدادات ← «قفل التطبيق» (رمز سري أو بصمة الجهاز)، وبيقفل لوحده بعد ٤٥ ثانية بعيد عن التطبيق.
           - الحجم: ${SIZE} | SHA-256: \`${SHA}\`
 
           **ملاحظة التحديث:** من v1.48.0 وطالع كل الإصدارات بنفس مفتاح التوقيع الدائم، فالتحديث بيتثبت فوق النسخة الحالية من إشعار التحديث مباشرة. التثبيت فوق أي نسخة أقدم من v1.48.0 ما زال مرفوضًا من أندرويد نفسه لاختلاف التوقيع القديم المؤقت.
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Wesal-v1.60.0.apk Wesal-v1.60.0.apk.sha256 APK_SIGNER_SHA256.txt --clobber
-            gh release edit "$TAG" --title "وصال (Wesal) v1.60.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
+            gh release upload "$TAG" Wesal-v1.61.0.apk Wesal-v1.61.0.apk.sha256 APK_SIGNER_SHA256.txt --clobber
+            gh release edit "$TAG" --title "وصال (Wesal) v1.61.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
           else
-            gh release create "$TAG" Wesal-v1.60.0.apk Wesal-v1.60.0.apk.sha256 APK_SIGNER_SHA256.txt \
+            gh release create "$TAG" Wesal-v1.61.0.apk Wesal-v1.61.0.apk.sha256 APK_SIGNER_SHA256.txt \
               --target "${{ github.sha }}" \
-              --title "وصال (Wesal) v1.60.0 — حساب برقم الهاتف APK" \
+              --title "وصال (Wesal) v1.61.0 — حساب برقم الهاتف APK" \
               --notes-file release-notes.md \
               --latest
           fi

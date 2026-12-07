@@ -846,6 +846,40 @@ class LocalStore(context: Context) {
         prefs.edit().remove("draft_$roomHash").remove("rev_$roomHash").apply()
     }
 
+    // ---- encrypted backup (v1.61): raw snapshots, encrypted by BackupManager
+    fun exportRoomsRaw(): String = prefs.getString(KEY_ROOMS, "[]").orEmpty()
+
+    fun importRoomsRaw(raw: String) {
+        prefs.edit().putString(KEY_ROOMS, raw).apply()
+    }
+
+    fun exportCacheRaw(roomHash: String): String? = try {
+        val f = File(cacheDir, "$roomHash.json")
+        if (f.isFile) f.readText() else null
+    } catch (_: Throwable) {
+        null
+    }
+
+    fun importCacheRaw(roomHash: String, raw: String) {
+        try {
+            val tmp = File(cacheDir, "$roomHash.tmp")
+            val dst = File(cacheDir, "$roomHash.json")
+            tmp.writeText(raw)
+            if (!tmp.renameTo(dst)) {
+                dst.writeText(raw)
+                tmp.delete()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun getAiHistoryRaw(): String = prefs.getString(KEY_AI_HISTORY, "").orEmpty()
+
+    fun setAiHistoryRaw(raw: String) {
+        if (raw.isBlank()) prefs.edit().remove(KEY_AI_HISTORY).apply()
+        else prefs.edit().putString(KEY_AI_HISTORY, raw).apply()
+    }
+
     private fun saveRooms(rooms: List<SavedRoom>) {
         val arr = JSONArray()
         rooms.forEach { arr.put(it.toJson()) }

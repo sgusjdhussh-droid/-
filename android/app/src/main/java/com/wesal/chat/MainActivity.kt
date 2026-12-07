@@ -29,6 +29,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -321,7 +322,10 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch { SupabaseApi.awayBackServer(store.getOrCreateDeviceId()) }
         handleUpdateIntent()
         val pu = pendingUpdate
-        if (pu != null && AppUpdater.canInstall(this) && !updateDownloading) startInAppUpdate(pu)
+        if (pu != null && AppUpdater.canInstall(this)) {
+            pendingUpdate = null
+            beginUpdate(pu)
+        }
         checkForAppUpdate()
         flushDueScheduledGlobal()
         refreshStatuses()
@@ -3126,7 +3130,7 @@ class MainActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle("🎉 في تحديث جديد لوصال v${info.version}")
                 .setMessage("نزل إصدار أجمد وأسرع! دوس «تحميل التحديث» ووصال هيتحقق الأول من سلامة الملف وتوافقه مع النسخة المثبتة قبل ما يفتح المثبّت.")
-                .setPositiveButton("⬇️ حدّث دلوقتي") { _, _ -> startInAppUpdate(info) }
+                .setPositiveButton("⬇️ حدّث دلوقتي") { _, _ -> beginUpdate(info) }
                 .setNegativeButton("لاحقًا", null)
                 .show()
         }
@@ -3140,6 +3144,33 @@ class MainActivity : AppCompatActivity() {
      * no uninstall, no data loss. Android only asks the user to tap the
      * system's own "Install" button (silent installs are not allowed).
      */
+    /**
+     * The simple path everyone understands: one tap and the update downloads
+     * in the background (progress lives in the notifications); the app only
+     * opens itself for the one-time install-permission step.
+     */
+    private fun beginUpdate(info: UpdateChecker.UpdateInfo) {
+        if (UpdateDownloadService.running) {
+            Toast.makeText(this, "التحديث بينزّل بالفعل في الخلفية ⬇️ شوف الإشعارات", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!AppUpdater.canInstall(this)) {
+            // Permission dialog + settings trip (first time only).
+            startInAppUpdate(info)
+            return
+        }
+        UpdateDownloadService.start(this, info)
+        try {
+            NotificationManagerCompat.from(this).cancel(UpdateNotifier.NOTIFICATION_ID)
+        } catch (_: Throwable) {
+        }
+        Toast.makeText(
+            this,
+            "بدأ تحميل تحديث وصال v${info.version} في الخلفية ⬇️ كمّل عادي، واما يجهز دوس «تثبيت» من الإشعار",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
     private fun startInAppUpdate(info: UpdateChecker.UpdateInfo) {
         if (updateDownloading) return
         if (!AppUpdater.canInstall(this)) {
@@ -3234,7 +3265,7 @@ class MainActivity : AppCompatActivity() {
                 ""
             }
             val full = if (current.isNotBlank()) UpdateChecker.check(current) else null
-            startInAppUpdate(full ?: UpdateChecker.UpdateInfo(ver, url, ""))
+            beginUpdate(full ?: UpdateChecker.UpdateInfo(ver, url, ""))
         }
     }
 

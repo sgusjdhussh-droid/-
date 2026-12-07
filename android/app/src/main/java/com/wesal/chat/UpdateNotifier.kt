@@ -38,6 +38,15 @@ object UpdateNotifier {
 
     fun notify(context: Context, info: UpdateChecker.UpdateInfo) {
         try {
+            val store = LocalStore(context)
+            // One notification per version, ever: users were getting a fresh
+            // "update" buzz for the same version on every app open / poll,
+            // including while a previous update was still being installed.
+            if (store.getUpdateNotifiedVersion() == info.version) return
+            if (store.getUpdateReadyVersion() == info.version) return
+            if (UpdateDownloadService.running) return
+            store.setUpdateNotifiedVersion(info.version)
+            store.saveUpdateInfo(info)
             NotificationHelper.ensureChannels(context)
             val intent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -49,17 +58,30 @@ object UpdateNotifier {
                 context, 991, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val downloadPi = PendingIntent.getActivity(
-                context, 992, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val notification = NotificationCompat.Builder(context, NotificationHelper.CHANNEL_MESSAGES)
+            // The download button downloads in the background service —
+            // the app itself never has to open just to update.
+            val svcIntent = Intent(context, UpdateDownloadService::class.java).apply {
+                action = UpdateDownloadService.ACTION_START
+                UpdateDownloadService.putInfo(this, info)
+            }
+            val downloadPi = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                PendingIntent.getForegroundService(
+                    context, 992, svcIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            } else {
+                PendingIntent.getService(
+                    context, 992, svcIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+            val notification = NotificationCompat.Builder(context, NotificationHelper.CHANNEL_UPDATES)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("🎉 تحديث وصال v${info.version} متاح")
-                .setContentText("اضغط «تحميل التحديث» وهننزّله ونثبّته على طول")
+                .setContentText("دوس «⬇️ تحميل التحديث» والباقي علينا — من غير ما التطبيق يفتح")
                 .setStyle(
                     NotificationCompat.BigTextStyle()
-                        .bigText("في إصدار جديد من وصال v${info.version}. اضغط «تحميل التحديث»: هيتم التنزيل والتحقق من الملف تلقائيًا، وبعدها دوس «تثبيت» في شاشة أندرويد.")
+                        .bigText("في إصدار جديد من وصال v${info.version}. دوس «⬇️ تحميل التحديث»: هينزّل في الخلفية وانت بتستخدم موبايلك عادي، واما يجهز هيقولك دوس «تثبيت» — خطوة واحدة وبس.")
                 )
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)

@@ -22,6 +22,7 @@ object NotificationHelper {
 
     const val CHANNEL_MESSAGES = "wesal_messages_v1"
     const val CHANNEL_BG_SERVICE = "wesal_live_service_v1"
+    const val CHANNEL_UPDATES = "wesal_updates_v1"
     const val SERVICE_NOTIF_ID = 9001
 
     fun ensureChannels(context: Context) {
@@ -59,6 +60,15 @@ object NotificationHelper {
             setSound(null, null)
         }
         nm.createNotificationChannel(bgChannel)
+
+        val updChannel = NotificationChannel(
+            CHANNEL_UPDATES,
+            "تحديثات وصال",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "تنزيل وتثبيت تحديثات التطبيق"
+        }
+        nm.createNotificationChannel(updChannel)
     }
 
     fun buildForegroundNotification(context: Context): Notification {

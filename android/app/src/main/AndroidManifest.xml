@@ -98,6 +98,11 @@
             android:theme="@style/Theme.Wesal.Fullscreen" />
 
         <service
+            android:name=".UpdateDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
             android:name=".LiveSyncService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />

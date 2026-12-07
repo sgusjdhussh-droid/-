@@ -177,6 +177,31 @@ class LocalStore(context: Context) {
     fun getLastUpdateCheckAt(): Long = prefs.getLong("upd_last_check_at", 0L)
     fun setLastUpdateCheckAt(v: Long) { prefs.edit().putLong("upd_last_check_at", v).apply() }
 
+    // ---- one-notification-per-version + downloadable update state ----
+    fun getUpdateNotifiedVersion(): String = prefs.getString("upd_notified_ver", "") ?: ""
+    fun setUpdateNotifiedVersion(v: String) { prefs.edit().putString("upd_notified_ver", v).apply() }
+    fun getUpdateReadyVersion(): String = prefs.getString("upd_ready_ver", "") ?: ""
+    fun setUpdateReadyVersion(v: String) { prefs.edit().putString("upd_ready_ver", v).apply() }
+    fun saveUpdateInfo(info: UpdateChecker.UpdateInfo) {
+        prefs.edit()
+            .putString("upd_info_ver", info.version)
+            .putString("upd_info_url", info.downloadUrl)
+            .putString("upd_info_sha", info.expectedSha256)
+            .putLong("upd_info_size", info.expectedSize)
+            .apply()
+    }
+    fun getSavedUpdateInfo(): UpdateChecker.UpdateInfo? {
+        val url = prefs.getString("upd_info_url", "") ?: ""
+        if (url.isBlank()) return null
+        return UpdateChecker.UpdateInfo(
+            version = prefs.getString("upd_info_ver", "") ?: "",
+            downloadUrl = url,
+            notes = "",
+            expectedSize = prefs.getLong("upd_info_size", -1L),
+            expectedSha256 = prefs.getString("upd_info_sha", "") ?: ""
+        )
+    }
+
     fun isAiVoiceReplies(): Boolean = prefs.getBoolean("ai_voice_replies", false)
     fun setAiVoiceReplies(v: Boolean) { prefs.edit().putBoolean("ai_voice_replies", v).apply() }
 

@@ -461,6 +461,15 @@
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
                     android:text="📇 جهات الاتصال" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnEditPhotoHome"
+                    style="@style/Widget.Wesal.Button.Secondary"
+                    android:layout_width="0dp"
+                    android:layout_height="52dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:text="🎨 تعديل صورة" />
             </LinearLayout>
 
             <TextView

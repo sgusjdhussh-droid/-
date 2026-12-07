@@ -96,6 +96,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Standalone photo editor: pick an image -> draw/text -> gallery. */
+    private val photoEditorPickLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            startActivity(
+                Intent(this, PhotoEditorActivity::class.java)
+                    .putExtra(PhotoEditorActivity.EXTRA_URI, uri.toString())
+                    .putExtra(PhotoEditorActivity.EXTRA_STANDALONE, true)
+            )
+        }
+    }
+
     private var settingsAvatarViews: Pair<android.widget.ImageView, android.widget.TextView>? = null
 
     private val profilePhotoPicker = registerForActivityResult(
@@ -845,6 +858,13 @@ class MainActivity : AppCompatActivity() {
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
         b.btnOpenContacts.setOnClickListener { showContactsSheet() }
+        b.btnEditPhotoHome.setOnClickListener {
+            photoEditorPickLauncher.launch(
+                androidx.activity.result.PickVisualMediaRequest(
+                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                )
+            )
+        }
         b.btnEmptyInvite.setOnClickListener {
             val invite = CryptoManager.buildAppInviteMessage(store.getDisplayName(), store.getMyPhoneE164())
             startActivity(

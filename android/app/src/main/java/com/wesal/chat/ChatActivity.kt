@@ -133,6 +133,22 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /** Edited bitmap returned by the full-screen photo editor. */
+    private var editorOverrideBmp: android.graphics.Bitmap? = null
+    private var sheetPreviewRefresh: (() -> Unit)? = null
+
+    private val fullPhotoEditorLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val path = res.data?.getStringExtra(PhotoEditorActivity.EXTRA_RESULT_PATH)
+            if (!path.isNullOrBlank()) {
+                editorOverrideBmp = android.graphics.BitmapFactory.decodeFile(path)
+                sheetPreviewRefresh?.invoke()
+            }
+        }
+    }
+
     private val audioPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -1584,6 +1600,7 @@ class ChatActivity : AppCompatActivity() {
 
     /** WhatsApp-style image editor: preview, caption, and text burned onto the photo itself. */
     private fun showImageEditorSheet(uri: Uri, fromCamera: Boolean = false) {
+        editorOverrideBmp = null
         val replySnap = activeReply
         val sheet = BottomSheetDialog(this)
         val d = resources.displayMetrics.density
@@ -1607,12 +1624,18 @@ class ChatActivity : AppCompatActivity() {
         var sourceBmp: android.graphics.Bitmap? = null
         var shownBmp: android.graphics.Bitmap? = null
         fun renderPreview() {
+            val ov = editorOverrideBmp
+            if (ov != null) {
+                preview.setImageBitmap(ov)
+                return
+            }
             val src = sourceBmp ?: return
             val edited = applyImageEdits(src, editRotation, editFlip, editCropSquare, editFilter)
             if (shownBmp != null && shownBmp !== src && shownBmp !== edited) shownBmp?.recycle()
             shownBmp = edited
             preview.setImageBitmap(edited)
         }
+        sheetPreviewRefresh = { renderPreview() }
         lifecycleScope.launch {
             val bmp = withContext(Dispatchers.IO) {
                 try {
@@ -1679,6 +1702,17 @@ class ChatActivity : AppCompatActivity() {
                 filterRow.addView(fb)
             }
             root.addView(filterRow)
+            val btnFullEditor = toolBtn("🎨 رسم ونص — المحرر الكامل") {}
+            btnFullEditor.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+            btnFullEditor.setOnClickListener {
+                fullPhotoEditorLauncher.launch(
+                    android.content.Intent(this, PhotoEditorActivity::class.java)
+                        .putExtra(PhotoEditorActivity.EXTRA_URI, uri.toString())
+                )
+            }
+            root.addView(btnFullEditor)
         } else {
             root.addView(TextView(this).apply {
                 text = "📸 صورة كاميرا وصال — بتتبعت زي ما اتصوّرت بالظبط."
@@ -1716,6 +1750,10 @@ class ChatActivity : AppCompatActivity() {
             }
         }
         root.addView(btnSend)
+        sheet.setOnDismissListener {
+            editorOverrideBmp = null
+            sheetPreviewRefresh = null
+        }
         sheet.setContentView(root)
         sheet.show()
     }
@@ -1735,7 +1773,13 @@ class ChatActivity : AppCompatActivity() {
                 Toast.makeText(this@ChatActivity, "تعذر قراءة الصورة أو حجمها كبير جداً", Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            val editedB64 = if (!fromCamera && (editRotation != 0 || editFlip || editCropSquare || editFilter != 0)) {
+            val overrideBmp = editorOverrideBmp
+            editorOverrideBmp = null
+            val editedB64 = if (overrideBmp != null) {
+                val out = java.io.ByteArrayOutputStream()
+                overrideBmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+                android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+            } else if (!fromCamera && (editRotation != 0 || editFlip || editCropSquare || editFilter != 0)) {
                 withContext(Dispatchers.IO) {
                     try {
                         val raw = android.util.Base64.decode(compressed.base64, android.util.Base64.DEFAULT)

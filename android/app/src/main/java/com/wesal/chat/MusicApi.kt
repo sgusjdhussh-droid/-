@@ -65,12 +65,17 @@ data class MusicTrack(
  */
 object MusicApi {
 
-    suspend fun search(term: String, limit: Int = 25): List<MusicTrack> =
+    suspend fun search(term: String, limit: Int = 25): List<MusicTrack> {
+        val first = searchStore(term, limit, "EG")
+        return if (first.isNotEmpty()) first else searchStore(term, limit, null)
+    }
+
+    private suspend fun searchStore(term: String, limit: Int, country: String?): List<MusicTrack> =
         withContext(Dispatchers.IO) {
             val q = URLEncoder.encode(term.trim(), "UTF-8")
             if (q.isBlank()) return@withContext emptyList()
             val url = "https://itunes.apple.com/search?term=$q&media=music&entity=song" +
-                "&limit=$limit&country=EG"
+                "&limit=$limit" + if (country != null) "&country=$country" else ""
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 12_000

@@ -2217,71 +2217,7 @@ class ChatActivity : AppCompatActivity() {
                 renderPreview()
             }
         }
-        if (!fromCamera) {
-            val toolsRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(10) }
-            }
-            fun toolBtn(label: String, onClick: () -> Unit) =
-                com.google.android.material.button.MaterialButton(this).apply {
-                    text = label
-                    textSize = 12.5f
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        .apply { marginEnd = dp(6) }
-                    setOnClickListener { onClick() }
-                }
-            val btnCrop = toolBtn("⬛ قص مربع") {}
-            btnCrop.setOnClickListener {
-                editCropSquare = !editCropSquare
-                btnCrop.text = if (editCropSquare) "✅ مربع" else "⬛ قص مربع"
-                renderPreview()
-            }
-            toolsRow.addView(toolBtn("🔄 تدوير") {
-                editRotation = (editRotation + 90) % 360
-                renderPreview()
-            })
-            toolsRow.addView(toolBtn("↔️ قلب") {
-                editFlip = !editFlip
-                renderPreview()
-            })
-            toolsRow.addView(btnCrop)
-            root.addView(toolsRow)
-            val filterRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(6) }
-            }
-            val filterNames = listOf("عادي", "⚫ أبيض/أسود", "🟤 دافئ", "🌈 حيوي")
-            val filterBtns = mutableListOf<com.google.android.material.button.MaterialButton>()
-            filterNames.forEachIndexed { idx, label ->
-                val fb = toolBtn(label) {}
-                fb.setOnClickListener {
-                    editFilter = idx
-                    filterBtns.forEachIndexed { i, b ->
-                        b.text = filterNames[i].let { if (i == idx) "✅ $it" else it }
-                    }
-                    renderPreview()
-                }
-                if (idx == 0) fb.text = "✅ $label"
-                filterBtns.add(fb)
-                filterRow.addView(fb)
-            }
-            root.addView(filterRow)
-            val btnFullEditor = toolBtn("🎨 رسم ونص — المحرر الكامل") {}
-            btnFullEditor.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8) }
-            btnFullEditor.setOnClickListener {
-                fullPhotoEditorLauncher.launch(
-                    android.content.Intent(this, PhotoEditorActivity::class.java)
-                        .putExtra(PhotoEditorActivity.EXTRA_URI, uri.toString())
-                )
-            }
-            root.addView(btnFullEditor)
-        } else {
+        if (fromCamera) {
             root.addView(TextView(this).apply {
                 text = "📸 صورة كاميرا وصال — بتتبعت زي ما اتصوّرت بالظبط."
                 textSize = 12f

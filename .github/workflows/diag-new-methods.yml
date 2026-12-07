@@ -21,4 +21,4 @@ jobs:
       - name: Run live diagnostics
         run: |
           python3 scripts/diag_image_alt.py | tee /tmp/diag.txt || true
-          head -20 /tmp/diag.txt | while IFS= read -r line; do echo "::error title=diag::$line"; done
+          grep -E "SUMMARY|craiyon:|hf-space|horde submit" /tmp/diag.txt | while IFS= read -r line; do echo "::error title=diag::$line"; done

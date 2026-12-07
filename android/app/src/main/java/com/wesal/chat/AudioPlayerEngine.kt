@@ -66,6 +66,9 @@ object AudioPlayerEngine {
     @Volatile
     private var generation = 0
 
+    private val lastUrls = HashMap<String, String>()
+    private val retriedKeys = HashSet<String>()
+
     fun init(context: Context) {
         appContext = context.applicationContext
     }
@@ -96,6 +99,7 @@ object AudioPlayerEngine {
 
     fun playUrl(key: String, url: String) {
         val ctx = appContext ?: return
+        lastUrls[key] = url
         stopExternalAudio?.invoke()
         stopPlayerOnly()
         currentKey = key
@@ -174,7 +178,11 @@ object AudioPlayerEngine {
             else -> "audio"
         }
         val out = File(ctx.cacheDir, "wesal_audio_${key.hashCode()}.$ext")
-        if (out.exists() && out.length() > 8_000) return out
+        // A cached file is trusted only if it still looks like audio —
+        // a poisoned/partial file from an interrupted download in an
+        // older build is deleted and fetched again.
+        if (out.exists() && out.length() > 8_000 && sniffOk(out)) return out
+        if (out.exists()) out.delete()
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -184,17 +192,40 @@ object AudioPlayerEngine {
                 setRequestProperty("User-Agent", "WesalMusic/1.0")
             }
             if (conn.responseCode !in 200..299) return null
+            // Download to a temp name; only a COMPLETE download is
+            // promoted to the cache name.
+            val tmp = File(ctx.cacheDir, out.name + ".part")
             conn.inputStream.use { input ->
-                FileOutputStream(out).use { input.copyTo(it) }
+                FileOutputStream(tmp).use { input.copyTo(it) }
             }
-            if (out.length() > 8_000) out else {
-                out.delete()
+            if (tmp.length() > 8_000 && sniffOk(tmp)) {
+                tmp.renameTo(out)
+                out
+            } else {
+                tmp.delete()
                 null
             }
         } catch (_: Throwable) {
             null
         } finally {
             conn?.disconnect()
+        }
+    }
+
+    private fun sniffOk(f: File): Boolean = try {
+        val header = ByteArray(12)
+        val read = f.inputStream().use { it.read(header) }
+        read >= 4 && isPlausibleAudio(header.copyOf(read.coerceAtLeast(0)))
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun deleteCachedFor(key: String) {
+        val ctx = appContext ?: return
+        try {
+            ctx.cacheDir.listFiles { f -> f.name.startsWith("wesal_audio_${key.hashCode()}.") }
+                ?.forEach { it.delete() }
+        } catch (_: Throwable) {
         }
     }
 
@@ -227,7 +258,17 @@ object AudioPlayerEngine {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    fail("تعذر تشغيل الصوت (${error.errorCodeName.take(22)})")
+                    // Self-heal once: the cached file may be a partial
+                    // download from an older build — drop it and fetch
+                    // a fresh copy before bothering the user.
+                    val url = lastUrls[key]
+                    if (url != null && retriedKeys.add(key)) {
+                        deleteCachedFor(key)
+                        stopAll()
+                        playUrl(key, url)
+                    } else {
+                        fail("تعذر تشغيل الصوت (${error.errorCodeName.take(22)})")
+                    }
                 }
             })
             exo.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(file)))

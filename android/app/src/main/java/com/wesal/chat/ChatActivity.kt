@@ -166,6 +166,27 @@ class ChatActivity : AppCompatActivity() {
         if (result.resultCode == RESULT_OK && uri != null) handleSelectedFile(uri)
     }
 
+    /** Engine playback observer; re-registered on every onResume so
+     *  other screens (status viewer) borrowing the global listener
+     *  can't leave the chat with a foreign one. */
+    private val engineListener = object : AudioPlayerEngine.Listener {
+        override fun onPlaybackChanged() {
+            if (!::adapter.isInitialized) return
+            adapter.liveMusicKey = AudioPlayerEngine.currentKey
+            adapter.liveMusicPlaying = AudioPlayerEngine.playing
+            adapter.liveMusicPosMs = AudioPlayerEngine.positionMs()
+            adapter.liveMusicDurMs = AudioPlayerEngine.durationMs()
+            val key = AudioPlayerEngine.currentKey ?: return
+            val msgId = key.removePrefix("mus_").removePrefix("stk_")
+            val rowPos = adapter.currentList.indexOfFirst {
+                (it as? ChatRow.Msg)?.message?.let { m ->
+                    m.clientMsgId == msgId || "id:${m.id}" == msgId
+                } == true
+            }
+            if (rowPos >= 0) adapter.notifyItemChanged(rowPos)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setTheme(WesalTheme.themeRes(this))
@@ -280,6 +301,7 @@ class ChatActivity : AppCompatActivity() {
             }
             for (m in failed) retryFailedMessage(m)
         }
+        AudioPlayerEngine.listener = engineListener
         registerScreenshotWatch()
         WesalApp.guardWithLock(this)
         WesalApp.activeRoomHash = room.roomHash
@@ -806,23 +828,7 @@ class ChatActivity : AppCompatActivity() {
         AudioPlayerEngine.onPlaybackError = { reason ->
             Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
         }
-        AudioPlayerEngine.listener = object : AudioPlayerEngine.Listener {
-            override fun onPlaybackChanged() {
-                if (!::adapter.isInitialized) return
-                adapter.liveMusicKey = AudioPlayerEngine.currentKey
-                adapter.liveMusicPlaying = AudioPlayerEngine.playing
-                adapter.liveMusicPosMs = AudioPlayerEngine.positionMs()
-                adapter.liveMusicDurMs = AudioPlayerEngine.durationMs()
-                val key = AudioPlayerEngine.currentKey ?: return
-                val msgId = key.removePrefix("mus_").removePrefix("stk_")
-                val rowPos = adapter.currentList.indexOfFirst {
-                    (it as? ChatRow.Msg)?.message?.let { m ->
-                        m.clientMsgId == msgId || "id:${m.id}" == msgId
-                    } == true
-                }
-                if (rowPos >= 0) adapter.notifyItemChanged(rowPos)
-            }
-        }
+        AudioPlayerEngine.listener = engineListener
         attachSwipeToReply()
         b.rvMessages.layoutManager = layoutManager
         b.rvMessages.adapter = adapter
@@ -1020,7 +1026,6 @@ class ChatActivity : AppCompatActivity() {
             GifPicker.show(this) { bytes -> sendGifBytes(bytes) }
         }
         option("📊", "إنشاء استطلاع رأي (اختيار واحد أو متعدد)") { showPollDialog() }
-        option("🎵", "إرسال صوت من رابط مباشر") { showSoundUrlDialog() }
         option("📍", "موقعي الحالي — مرة واحدة") { shareLocationOnce() }
         sheet.setContentView(root)
         sheet.show()
@@ -1519,10 +1524,6 @@ class ChatActivity : AppCompatActivity() {
             dialog.dismiss()
             launchPhotoPicker("sticker")
         }
-        sb.btnSoundFromUrl.setOnClickListener {
-            dialog.dismiss()
-            showSoundUrlDialog()
-        }
         // My saved GIF stickers (recently sent) — tap to resend instantly
         val myGifs = store.getMyGifStickers()
         if (myGifs.isNotEmpty()) {
@@ -1564,10 +1565,6 @@ class ChatActivity : AppCompatActivity() {
         sb.btnGifPick.setOnClickListener {
             dialog.dismiss()
             launchPhotoPicker("gif")
-        }
-        sb.btnGifUrl.setOnClickListener {
-            dialog.dismiss()
-            showGifUrlDialog()
         }
 
         fun runMusicSearch(term: String) {
@@ -2006,110 +2003,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /** Asks for a direct HTTPS GIF link, downloads it and sends it as an animated sticker. */
-    private fun showGifUrlDialog() {
-        val input = EditText(this).apply {
-            hint = "https://example.com/funny.gif"
-            setSingleLine(true)
-            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
-            textDirection = View.TEXT_DIRECTION_LTR
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
-            addView(input)
-            addView(TextView(this@ChatActivity).apply {
-                text = "رابط GIF مباشر HTTPS وصغير (~350KB) — هيتبعت كاستيكر متحرك مشفّر 🎬"
-                textSize = 12f
-                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
-                setPadding(0, dp(8), 0, 0)
-            })
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("🎬 GIF من الإنترنت")
-            .setView(container)
-            .setPositiveButton("إرسال 🎬") { _, _ ->
-                val url = input.text?.toString()?.trim().orEmpty()
-                if (!MediaHelper.isHttpsSoundUrl(url)) {
-                    Toast.makeText(this, "الرابط لازم يبدأ بـ https ويكون رابط GIF مباشر", Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
-                }
-                Toast.makeText(this, "جاري تحميل الـ GIF... ⬇️", Toast.LENGTH_SHORT).show()
-                lifecycleScope.launch {
-                    val b64 = withContext(Dispatchers.IO) { MediaHelper.downloadGif(this@ChatActivity, url) }
-                    if (b64 == null) {
-                        Toast.makeText(this@ChatActivity, "تعذر تحميل الـ GIF — اتأكد إنه رابط مباشر صغير", Toast.LENGTH_LONG).show()
-                        return@launch
-                    }
-                    sendGifSticker(b64)
-                }
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
     /** Asks for a direct HTTPS audio link, downloads the clip and sends it as a voice message. */
-    private fun showSoundUrlDialog() {
-        val input = EditText(this).apply {
-            hint = "https://example.com/sound.mp3"
-            setSingleLine(true)
-            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
-            textDirection = View.TEXT_DIRECTION_LTR
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
-            addView(input)
-            addView(TextView(this@ChatActivity).apply {
-                text = "رابط صوت مباشر HTTPS (mp3/ogg/m4a) — مقطع قصير لحد ~30 ثانية، وهيتبعت مشفّر كرسالة صوتية 🎤"
-                textSize = 12f
-                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
-                setPadding(0, dp(8), 0, 0)
-            })
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("🎵 صوت من الإنترنت")
-            .setView(container)
-            .setPositiveButton("إرسال 🎤") { _, _ ->
-                val url = input.text?.toString()?.trim().orEmpty()
-                if (!MediaHelper.isHttpsSoundUrl(url)) {
-                    Toast.makeText(this, "الرابط لازم يبدأ بـ https ويكون رابط صوت مباشر", Toast.LENGTH_LONG).show()
-                    return@setPositiveButton
-                }
-                downloadAndSendSound(url)
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    private fun downloadAndSendSound(url: String) {
-        Toast.makeText(this, "جاري تحميل الصوت... ⬇️", Toast.LENGTH_SHORT).show()
-        lifecycleScope.launch {
-            val clip = withContext(Dispatchers.IO) { MediaHelper.downloadSound(this@ChatActivity, url) }
-            if (clip == null) {
-                Toast.makeText(
-                    this@ChatActivity,
-                    "تعذر تحميل الصوت — اتأكد إنه رابط مباشر قصير (mp3) ويبدأ بـ https",
-                    Toast.LENGTH_LONG
-                ).show()
-                return@launch
-            }
-            clearReply()
-            dispatchOptimisticMessage(
-                ChatMessage(
-                    id = 0L, rev = 0L,
-                    clientMsgId = UUID.randomUUID().toString(),
-                    senderDeviceId = deviceId,
-                    msgType = "voice",
-                    mediaBase64 = clip.base64,
-                    mediaMime = clip.mime,
-                    durationSec = clip.durationSec,
-                    createdAtMs = System.currentTimeMillis(),
-                    sendState = SendState.SENDING
-                )
-            )
-        }
-    }
-
     private fun handleStickerImage(uri: Uri) {
         Toast.makeText(this, "جاري تصنيع الاستيكر... ✨", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
@@ -2301,12 +2195,17 @@ class ChatActivity : AppCompatActivity() {
             backgroundTintList = null
             setTextColor(android.graphics.Color.WHITE)
             setOnClickListener {
+                // Capture the editor result BEFORE dismissing: the
+                // dismiss listener clears editorOverrideBmp, which is
+                // exactly why edited photos used to be sent unedited.
+                val editedBmp = editorOverrideBmp
                 sheet.dismiss()
                 val overlayText = etOverlay.text?.toString()?.trim().orEmpty()
                 val caption = etCaption.text?.toString()?.trim().orEmpty()
                 sendPreparedImage(
                     uri, overlayText, caption, replySnap, fromCamera,
-                    editRotation, editFlip, editCropSquare, editFilter
+                    editRotation, editFlip, editCropSquare, editFilter,
+                    editedBmp
                 )
             }
         }
@@ -2323,7 +2222,8 @@ class ChatActivity : AppCompatActivity() {
         uri: Uri, overlayText: String, caption: String, replySnap: ReplyRef?,
         fromCamera: Boolean = false,
         editRotation: Int = 0, editFlip: Boolean = false,
-        editCropSquare: Boolean = false, editFilter: Int = 0
+        editCropSquare: Boolean = false, editFilter: Int = 0,
+        editedBmp: android.graphics.Bitmap? = null
     ) {
         Toast.makeText(this, "جاري تجهيز وتشفير الصورة...", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
@@ -2334,7 +2234,7 @@ class ChatActivity : AppCompatActivity() {
                 Toast.makeText(this@ChatActivity, "تعذر قراءة الصورة أو حجمها كبير جداً", Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            val overrideBmp = editorOverrideBmp
+            val overrideBmp = editedBmp ?: editorOverrideBmp
             editorOverrideBmp = null
             val editedB64 = if (overrideBmp != null) {
                 val out = java.io.ByteArrayOutputStream()

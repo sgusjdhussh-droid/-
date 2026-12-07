@@ -52,6 +52,24 @@ class StatusViewerActivity : AppCompatActivity() {
             return
         }
 
+        AudioPlayerEngine.init(this)
+        AudioPlayerEngine.onPlaybackError = { reason ->
+            Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+        }
+        AudioPlayerEngine.listener = object : AudioPlayerEngine.Listener {
+            override fun onPlaybackChanged() {
+                val bundle = owner?.items?.getOrNull(index) ?: return
+                if (bundle.content.kind == "music" && b.btnMusic.visibility == View.VISIBLE) {
+                    val key = "status_" + bundle.post.id
+                    b.btnMusic.text = if (AudioPlayerEngine.isCurrent(key) && AudioPlayerEngine.playing) {
+                        "⏸ إيقاف الأغنية"
+                    } else {
+                        "🎵 شغّل الأغنية"
+                    }
+                }
+            }
+        }
+
         if (!current.mine) store.markStatusOwnerSeen(current.ownerHash)
         buildSegments(current.items.size)
         b.tvViewerName.text = if (current.mine) "حالتك" else current.ownerName
@@ -97,6 +115,7 @@ class StatusViewerActivity : AppCompatActivity() {
             return
         }
         index = i
+        AudioPlayerEngine.stopAll()
         val bundle = current.items[i]
         val content = bundle.content
 
@@ -125,11 +144,10 @@ class StatusViewerActivity : AppCompatActivity() {
 
         b.tvViewerTime.text = "⏳ بتنتهي ${TimeFormatter.formatRoomListTime(bundle.post.expiresAtMs)} • ${TimeFormatter.formatRoomListTime(bundle.post.createdAtMs)}"
         b.btnMusic.setOnClickListener {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content.musicUrl)))
-            } catch (_: Throwable) {
-                Toast.makeText(this, "تعذر فتح الرابط", Toast.LENGTH_SHORT).show()
-            }
+            // The song plays INSIDE the viewer — never a browser link.
+            val key = "status_" + bundle.post.id
+            if (content.musicUrl.isBlank()) return@setOnClickListener
+            AudioPlayerEngine.toggleUrl(key, content.musicUrl)
         }
 
         when (content.kind) {
@@ -175,7 +193,8 @@ class StatusViewerActivity : AppCompatActivity() {
                 b.tvStatusText.visibility = View.VISIBLE
                 b.tvStatusText.text = content.text.ifBlank { "🎵" }
                 b.btnMusic.visibility = if (content.musicUrl.isNotBlank()) View.VISIBLE else View.GONE
-                startProgress(8_000L)
+                b.btnMusic.text = "🎵 شغّل الأغنية"
+                startProgress(30_000L)
             }
             else -> {
                 b.bgStatusGradient.visibility = View.VISIBLE

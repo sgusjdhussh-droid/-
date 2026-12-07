@@ -2259,65 +2259,49 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showMusicStatusDialog() {
-        val linkInput = EditText(this).apply {
-            hint = "رابط الأغنية (يوتيوب/ساوند كلاود/mp3)"
-            setSingleLine(true)
-            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
-            textDirection = View.TEXT_DIRECTION_LTR
-        }
+        // No pasted links anymore: pick a real song from the in-app
+        // search; its official preview is what plays inside statuses.
+        var chosenUrl = ""
         val captionInput = EditText(this).apply {
             hint = "اكتب حاجة مع الأغنية (اختياري) 🎧"
             setSingleLine(false)
             maxLines = 2
         }
+        val pickedLabel = TextView(this).apply {
+            text = "لسه مخترتش أغنية"
+            textSize = 12.5f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+            setPadding(0, dp(8), 0, 0)
+        }
         val appSearchBtn = com.google.android.material.button.MaterialButton(this).apply {
-            text = "🎧 بحث أغاني داخل التطبيق"
+            text = "🎧 اختار أغنية من البحث"
             setOnClickListener {
                 MusicPicker.show(this@MainActivity) { track ->
-                    linkInput.setText(track.previewUrl)
+                    chosenUrl = track.previewUrl
                     captionInput.setText("🎵 ${track.name} — ${track.artist}")
-                }
-            }
-        }
-        val searchBtn = com.google.android.material.button.MaterialButton(this).apply {
-            text = "🔍 ابحث عن أغنية على يوتيوب"
-            setOnClickListener {
-                val q = captionInput.text?.toString()?.trim().orEmpty()
-                try {
-                    startActivity(
-                        Intent(
-                            Intent.ACTION_VIEW,
-                            android.net.Uri.parse(
-                                "https://www.youtube.com/results?search_query=" +
-                                    android.net.Uri.encode(q.ifBlank { "أغاني" })
-                            )
-                        )
-                    )
-                } catch (_: Throwable) {
+                    pickedLabel.text = "✅ ${track.name} — ${track.artist}"
                 }
             }
         }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(4))
-            addView(linkInput)
-            addView(captionInput)
             addView(appSearchBtn)
-            addView(searchBtn)
+            addView(pickedLabel)
+            addView(captionInput)
         }
         MaterialAlertDialogBuilder(this)
             .setTitle("حالة موسيقية 🎵")
             .setView(container)
             .setPositiveButton("التالي") { _, _ ->
-                val url = linkInput.text?.toString()?.trim().orEmpty()
-                if (url.isBlank() || !url.startsWith("http")) {
-                    Toast.makeText(this, "حط رابط أغنية صحيح", Toast.LENGTH_SHORT).show()
+                if (chosenUrl.isBlank()) {
+                    Toast.makeText(this, "اختار أغنية من البحث الأول 🎧", Toast.LENGTH_SHORT).show()
                 } else {
                     askStatusAudience(
                         StatusContent(
                             kind = "music",
                             text = captionInput.text?.toString()?.trim().orEmpty(),
-                            musicUrl = url
+                            musicUrl = chosenUrl
                         )
                     )
                 }

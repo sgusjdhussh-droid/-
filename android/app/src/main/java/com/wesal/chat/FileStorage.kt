@@ -44,16 +44,21 @@ object FileStorage {
 
     fun uploadEncryptedFile(path: String, encryptedFile: File): Boolean {
         val (roomHash, msgId) = parsePath(path) ?: return false
+        // v1.60: batches are POSTed up to 3-at-a-time (the upsert is
+        // idempotent per chunk idx, so parallel batches cannot corrupt
+        // each other) — big files upload noticeably faster.
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(3)
         return try {
             val total = encryptedFile.length()
             if (total <= 0L) return false
+            val futures = mutableListOf<java.util.concurrent.Future<Boolean>>()
             var idx = 0
             var batch = JSONArray()
-            fun flush(): Boolean {
-                if (batch.length() == 0) return true
-                val ok = postChunks(batch)
+            fun flush() {
+                if (batch.length() == 0) return
+                val payload = batch.toString()
                 batch = JSONArray()
-                return ok
+                futures.add(executor.submit<Boolean> { postChunksJson(payload) })
             }
             FileInputStream(encryptedFile).use { input ->
                 val buf = ByteArray(CHUNK_BYTES)
@@ -74,17 +79,26 @@ object FileStorage {
                             .put("data", Base64.encodeToString(data, Base64.NO_WRAP))
                     )
                     idx++
-                    if (batch.length() >= CHUNKS_PER_REQUEST && !flush()) return false
+                    if (batch.length() >= CHUNKS_PER_REQUEST) flush()
                     if (read < buf.size) break
                 }
             }
-            idx > 0 && flush()
+            flush()
+            idx > 0 && futures.all {
+                try {
+                    it.get()
+                } catch (_: Throwable) {
+                    false
+                }
+            }
         } catch (_: Throwable) {
             false
+        } finally {
+            executor.shutdownNow()
         }
     }
 
-    private fun postChunks(rows: JSONArray): Boolean {
+    private fun postChunksJson(payload: String): Boolean {
         var conn: HttpURLConnection? = null
         return try {
             conn = restConnection("${AppConfig.SUPABASE_URL}/rest/v1/wesal_file_chunks", "POST").apply {
@@ -92,7 +106,7 @@ object FileStorage {
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Prefer", "resolution=merge-duplicates")
             }
-            conn.outputStream.use { it.write(rows.toString().toByteArray(Charsets.UTF_8)) }
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             drainQuietly(conn, code)
             code in 200..299
@@ -121,32 +135,95 @@ object FileStorage {
         onProgress: ((Int) -> Unit)? = null
     ): Boolean {
         val (roomHash, msgId) = parsePath(path) ?: return false
-        var conn: HttpURLConnection? = null
         return try {
             encryptedFile.parentFile?.mkdirs()
+            val idxs = fetchChunkIdxs(roomHash, msgId) ?: return false
+            if (idxs.isEmpty()) return false
+            // v1.60 resumable download: chunks are stored as part files
+            // next to the target. On failure the parts stay on disk, so
+            // the next attempt resumes instead of starting from zero.
+            val partsDir = File(encryptedFile.parentFile, encryptedFile.name + ".parts")
+                .apply { mkdirs() }
+            var done = 0
+            for (idx in idxs) {
+                val part = File(partsDir, "c_$idx.bin")
+                if (!part.isFile || part.length() == 0L) {
+                    val b64 = fetchChunkData(roomHash, msgId, idx) ?: return false
+                    val bytes = Base64.decode(b64, Base64.DEFAULT)
+                    if (bytes.isEmpty()) return false
+                    val tmpPart = File(partsDir, "c_$idx.tmp")
+                    tmpPart.writeBytes(bytes)
+                    if (!tmpPart.renameTo(part)) {
+                        tmpPart.copyTo(part, overwrite = true)
+                        tmpPart.delete()
+                    }
+                }
+                done++
+                onProgress?.invoke((done * 100) / idxs.size)
+            }
+            val tmpOut = File(encryptedFile.parentFile, encryptedFile.name + ".tmp")
+            FileOutputStream(tmpOut).use { out ->
+                for (idx in idxs) {
+                    FileInputStream(File(partsDir, "c_$idx.bin")).use { it.copyTo(out) }
+                }
+            }
+            if (tmpOut.length() <= 28L) {
+                tmpOut.delete()
+                return false
+            }
+            if (encryptedFile.exists()) encryptedFile.delete()
+            if (!tmpOut.renameTo(encryptedFile)) {
+                tmpOut.copyTo(encryptedFile, overwrite = true)
+                tmpOut.delete()
+            }
+            partsDir.deleteRecursively()
+            encryptedFile.length() > 28L
+        } catch (_: Throwable) {
+            // Keep .parts for resume; only a half-assembled target is dropped.
+            false
+        }
+    }
+
+    private fun fetchChunkIdxs(roomHash: String, msgId: String): List<Int>? {
+        var conn: HttpURLConnection? = null
+        return try {
             val url = "${AppConfig.SUPABASE_URL}/rest/v1/wesal_file_chunks" +
-                "?room_hash=eq.$roomHash&msg_id=eq.$msgId&select=data&order=idx.asc"
+                "?room_hash=eq.$roomHash&msg_id=eq.$msgId&select=idx&order=idx.asc"
             conn = restConnection(url, "GET")
             val code = conn.responseCode
             if (code !in 200..299) {
                 drainQuietly(conn, code)
-                return false
+                return null
             }
             val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val rows = JSONArray(text)
-            if (rows.length() == 0) return false
-            FileOutputStream(encryptedFile).use { out ->
-                for (i in 0 until rows.length()) {
-                    val b64 = rows.getJSONObject(i).optString("data", "")
-                    if (b64.isBlank()) return false
-                    out.write(Base64.decode(b64, Base64.DEFAULT))
-                    onProgress?.invoke(((i + 1) * 100) / rows.length())
-                }
-            }
-            encryptedFile.length() > 28L
+            val out = ArrayList<Int>(rows.length())
+            for (i in 0 until rows.length()) out.add(rows.getJSONObject(i).optInt("idx", -1))
+            out.filter { it >= 0 }
         } catch (_: Throwable) {
-            encryptedFile.delete()
-            false
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun fetchChunkData(roomHash: String, msgId: String, idx: Int): String? {
+        var conn: HttpURLConnection? = null
+        return try {
+            val url = "${AppConfig.SUPABASE_URL}/rest/v1/wesal_file_chunks" +
+                "?room_hash=eq.$roomHash&msg_id=eq.$msgId&idx=eq.$idx&select=data"
+            conn = restConnection(url, "GET")
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                drainQuietly(conn, code)
+                return null
+            }
+            val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val rows = JSONArray(text)
+            if (rows.length() == 0) return null
+            rows.getJSONObject(0).optString("data", "").ifBlank { null }
+        } catch (_: Throwable) {
+            null
         } finally {
             conn?.disconnect()
         }

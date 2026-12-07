@@ -1236,6 +1236,21 @@ class ChatActivity : AppCompatActivity() {
             setBackgroundColor(0xFF14101F.toInt())
         }
         root.addView(preview)
+        // v1.60 pre-send editor state (gallery only — camera shots are
+        // always sent exactly as captured, per the standing rule).
+        var editRotation = 0
+        var editFlip = false
+        var editCropSquare = false
+        var editFilter = 0
+        var sourceBmp: android.graphics.Bitmap? = null
+        var shownBmp: android.graphics.Bitmap? = null
+        fun renderPreview() {
+            val src = sourceBmp ?: return
+            val edited = applyImageEdits(src, editRotation, editFlip, editCropSquare, editFilter)
+            if (shownBmp != null && shownBmp !== src && shownBmp !== edited) shownBmp?.recycle()
+            shownBmp = edited
+            preview.setImageBitmap(edited)
+        }
         lifecycleScope.launch {
             val bmp = withContext(Dispatchers.IO) {
                 try {
@@ -1244,7 +1259,70 @@ class ChatActivity : AppCompatActivity() {
                     null
                 }
             }
-            if (bmp != null) preview.setImageBitmap(bmp)
+            if (bmp != null) {
+                sourceBmp = bmp
+                renderPreview()
+            }
+        }
+        if (!fromCamera) {
+            val toolsRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10) }
+            }
+            fun toolBtn(label: String, onClick: () -> Unit) =
+                com.google.android.material.button.MaterialButton(this).apply {
+                    text = label
+                    textSize = 12.5f
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        .apply { marginEnd = dp(6) }
+                    setOnClickListener { onClick() }
+                }
+            val btnCrop = toolBtn("⬛ قص مربع") {}
+            btnCrop.setOnClickListener {
+                editCropSquare = !editCropSquare
+                btnCrop.text = if (editCropSquare) "✅ مربع" else "⬛ قص مربع"
+                renderPreview()
+            }
+            toolsRow.addView(toolBtn("🔄 تدوير") {
+                editRotation = (editRotation + 90) % 360
+                renderPreview()
+            })
+            toolsRow.addView(toolBtn("↔️ قلب") {
+                editFlip = !editFlip
+                renderPreview()
+            })
+            toolsRow.addView(btnCrop)
+            root.addView(toolsRow)
+            val filterRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(6) }
+            }
+            val filterNames = listOf("عادي", "⚫ أبيض/أسود", "🟤 دافئ", "🌈 حيوي")
+            val filterBtns = mutableListOf<com.google.android.material.button.MaterialButton>()
+            filterNames.forEachIndexed { idx, label ->
+                val fb = toolBtn(label) {}
+                fb.setOnClickListener {
+                    editFilter = idx
+                    filterBtns.forEachIndexed { i, b ->
+                        b.text = filterNames[i].let { if (i == idx) "✅ $it" else it }
+                    }
+                    renderPreview()
+                }
+                if (idx == 0) fb.text = "✅ $label"
+                filterBtns.add(fb)
+                filterRow.addView(fb)
+            }
+            root.addView(filterRow)
+        } else {
+            root.addView(TextView(this).apply {
+                text = "📸 صورة كاميرا وصال — بتتبعت زي ما اتصوّرت بالظبط."
+                textSize = 12f
+                setPadding(0, dp(8), 0, 0)
+            })
         }
         val etOverlay = android.widget.EditText(this).apply {
             hint = "✍️ اكتب كلام على الصورة نفسها (اختياري)"
@@ -1269,7 +1347,10 @@ class ChatActivity : AppCompatActivity() {
                 sheet.dismiss()
                 val overlayText = etOverlay.text?.toString()?.trim().orEmpty()
                 val caption = etCaption.text?.toString()?.trim().orEmpty()
-                sendPreparedImage(uri, overlayText, caption, replySnap, fromCamera)
+                sendPreparedImage(
+                    uri, overlayText, caption, replySnap, fromCamera,
+                    editRotation, editFlip, editCropSquare, editFilter
+                )
             }
         }
         root.addView(btnSend)
@@ -1277,7 +1358,12 @@ class ChatActivity : AppCompatActivity() {
         sheet.show()
     }
 
-    private fun sendPreparedImage(uri: Uri, overlayText: String, caption: String, replySnap: ReplyRef?, fromCamera: Boolean = false) {
+    private fun sendPreparedImage(
+        uri: Uri, overlayText: String, caption: String, replySnap: ReplyRef?,
+        fromCamera: Boolean = false,
+        editRotation: Int = 0, editFlip: Boolean = false,
+        editCropSquare: Boolean = false, editFilter: Int = 0
+    ) {
         Toast.makeText(this, "جاري تجهيز وتشفير الصورة...", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val compressed = withContext(Dispatchers.IO) {
@@ -1287,10 +1373,30 @@ class ChatActivity : AppCompatActivity() {
                 Toast.makeText(this@ChatActivity, "تعذر قراءة الصورة أو حجمها كبير جداً", Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            val finalB64 = if (overlayText.isBlank()) {
-                compressed.base64
+            val editedB64 = if (!fromCamera && (editRotation != 0 || editFlip || editCropSquare || editFilter != 0)) {
+                withContext(Dispatchers.IO) {
+                    try {
+                        val raw = android.util.Base64.decode(compressed.base64, android.util.Base64.DEFAULT)
+                        val decoded = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size)
+                        if (decoded == null) {
+                            compressed.base64
+                        } else {
+                            val edited = applyImageEdits(decoded, editRotation, editFlip, editCropSquare, editFilter)
+                            val out = java.io.ByteArrayOutputStream()
+                            edited.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+                            android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                        }
+                    } catch (_: Throwable) {
+                        compressed.base64
+                    }
+                }
             } else {
-                withContext(Dispatchers.IO) { burnTextOnImage(compressed.base64, overlayText) } ?: compressed.base64
+                compressed.base64
+            }
+            val finalB64 = if (overlayText.isBlank()) {
+                editedB64
+            } else {
+                withContext(Dispatchers.IO) { burnTextOnImage(editedB64, overlayText) } ?: editedB64
             }
             if (caption.isNotEmpty() && caption == b.etMessage.text?.toString()?.trim()) {
                 b.etMessage.setText("")
@@ -1312,6 +1418,74 @@ class ChatActivity : AppCompatActivity() {
             )
             dispatchOptimisticMessage(msg)
         }
+    }
+
+    /**
+     * Pre-send edits chosen in the editor sheet: center square crop,
+     * rotation/flip, and a color filter (1 = B&W, 2 = warm, 3 = vivid).
+     * Only ever applied to gallery picks, never to in-app camera shots.
+     */
+    private fun applyImageEdits(
+        src: android.graphics.Bitmap, rotation: Int, flip: Boolean,
+        cropSquare: Boolean, filter: Int
+    ): android.graphics.Bitmap {
+        var result = src
+        if (cropSquare && result.width != result.height) {
+            val side = minOf(result.width, result.height)
+            val cropped = android.graphics.Bitmap.createBitmap(
+                result, (result.width - side) / 2, (result.height - side) / 2, side, side
+            )
+            if (cropped !== result && result !== src) result.recycle()
+            result = cropped
+        }
+        if (rotation % 360 != 0 || flip) {
+            val matrix = android.graphics.Matrix().apply {
+                if (flip) postScale(-1f, 1f)
+                if (rotation % 360 != 0) postRotate(rotation.toFloat())
+            }
+            val turned = android.graphics.Bitmap.createBitmap(
+                result, 0, 0, result.width, result.height, matrix, true
+            )
+            if (turned !== result && result !== src) result.recycle()
+            result = turned
+        }
+        if (filter != 0) {
+            val cm = android.graphics.ColorMatrix()
+            when (filter) {
+                1 -> cm.setSaturation(0f)
+                2 -> cm.set(
+                    floatArrayOf(
+                        1.07f, 0.10f, 0.02f, 0f, 8f,
+                        0.05f, 0.95f, 0.03f, 0f, 4f,
+                        0.02f, 0.05f, 0.85f, 0f, -6f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+                else -> {
+                    cm.setSaturation(1.45f)
+                    val contrast = android.graphics.ColorMatrix(
+                        floatArrayOf(
+                            1.08f, 0f, 0f, 0f, -6f,
+                            0f, 1.08f, 0f, 0f, -6f,
+                            0f, 0f, 1.08f, 0f, -6f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                    cm.postConcat(contrast)
+                }
+            }
+            val filtered = android.graphics.Bitmap.createBitmap(
+                result.width, result.height, android.graphics.Bitmap.Config.ARGB_8888
+            )
+            val canvas = android.graphics.Canvas(filtered)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                colorFilter = android.graphics.ColorMatrixColorFilter(cm)
+            }
+            canvas.drawBitmap(result, 0f, 0f, paint)
+            if (result !== src) result.recycle()
+            result = filtered
+        }
+        return result
     }
 
     /** Draws the user's words onto the photo (dark band + bold white text at the bottom). */

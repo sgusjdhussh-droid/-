@@ -304,6 +304,24 @@ class ChatActivity : AppCompatActivity() {
         }
         val isPhoneDm = room.isPhoneDm()
         b.headerTitleBox.setOnClickListener { showShareCodeDialog() }
+        // Presence is pulse-first now; the exact last-seen clock is one
+        // deliberate long-press away (never ambient, never a stopwatch).
+        b.headerTitleBox.setOnLongClickListener {
+            val ps = partnerStatus
+            val text = when {
+                room.isGroup -> "👥 مجموعة — الحضور بيبان من نبض الأعضاء جوه معلومات الجروب"
+                ps == null -> "لسه بيتصل بالخادم…"
+                ps.isOnline -> "🌿 متاح دلوقتي"
+                ps.lastSeenMs > 0L -> "آخر ظهور: " + TimeFormatter.formatLastSeen(ps.lastSeenMs, lastServerNowMs)
+                else -> "آخر ظهور مخفي من الطرف التاني 🌫️"
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("حضور ${room.effectiveTitle()}")
+                .setMessage(text)
+                .setPositiveButton("تمام", null)
+                .show()
+            true
+        }
         b.btnMore.setOnClickListener { anchor ->
             val menu = PopupMenu(this, anchor)
             val isAutoPaired = room.isAutoPaired()
@@ -357,7 +375,24 @@ class ChatActivity : AppCompatActivity() {
     private var lastTypingVisible: Boolean = false
     private var lastStatusText: String = ""
 
-    /** Bouncing 3-dot typing indicator + a soft slide-in when the strip appears. */
+    private val typingStripHideRunnable = Runnable { b.typingStrip.visibility = View.GONE }
+
+    /**
+     * Hides the typing strip after the ink has dried (~300 ms) instead of
+     * instantly — if typing resumes inside that window the hide is
+     * cancelled and the blot simply re-wets, never vanishing/reappearing.
+     */
+    private fun scheduleTypingStripHide() {
+        if (b.typingStrip.visibility != View.VISIBLE) return
+        b.typingStrip.removeCallbacks(typingStripHideRunnable)
+        b.typingStrip.postDelayed(typingStripHideRunnable, 320L)
+    }
+
+    private fun cancelTypingStripHide() {
+        b.typingStrip.removeCallbacks(typingStripHideRunnable)
+    }
+
+    /** Ink-blot typing indicator + a soft slide-in when the strip appears. */
     private fun updateTypingDots(active: Boolean) {
         if (!active) {
             b.recWavePartner.stop()
@@ -389,7 +424,7 @@ class ChatActivity : AppCompatActivity() {
             }
         }
         // «النبض»: a living presence dot — green breathing when available,
-        // ink-coloured while typing/recording, grey and still when away.
+        // burnt-orange while typing/recording, hollow and still when away.
         if (b.viewOnlineDot.visibility == View.VISIBLE && !presenceStaticDot) UiKit.startPulse(b.viewOnlineDot)
         else UiKit.stopPulse(b.viewOnlineDot)
     }
@@ -397,9 +432,19 @@ class ChatActivity : AppCompatActivity() {
     /** True while the presence dot shows the still grey "away" state. */
     private var presenceStaticDot = false
 
-    private fun tintPresenceDot(colorRes: Int) {
-        b.viewOnlineDot.backgroundTintList =
-            android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, colorRes))
+    /**
+     * Presence by SHAPE as well as colour (colour-blind safe):
+     * filled disc = available, hollow ring = away, orange disc with a
+     * pale core = typing/recording.
+     */
+    private fun tintPresenceDot(mode: Int) {
+        b.viewOnlineDot.setBackgroundResource(
+            when (mode) {
+                1 -> R.drawable.bg_pulse_available
+                2 -> R.drawable.bg_pulse_typing
+                else -> R.drawable.bg_pulse_away
+            }
+        )
     }
 
     private fun updateHeaderText() {
@@ -458,9 +503,10 @@ class ChatActivity : AppCompatActivity() {
             ps.isRecording -> {
                 b.viewOnlineDot.visibility = View.VISIBLE
                 presenceStaticDot = false
-                tintPresenceDot(R.color.status_typing)
+                tintPresenceDot(2)
                 b.tvPartnerStatus.text = "بيسجل رسالة صوتية... 🎙️"
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_typing))
+                cancelTypingStripHide()
                 b.typingStrip.visibility = View.VISIBLE
                 b.typingDots.visibility = View.GONE
                 b.recWavePartner.visibility = View.VISIBLE
@@ -470,9 +516,10 @@ class ChatActivity : AppCompatActivity() {
             ps.isTyping -> {
                 b.viewOnlineDot.visibility = View.VISIBLE
                 presenceStaticDot = false
-                tintPresenceDot(R.color.status_typing)
+                tintPresenceDot(2)
                 b.tvPartnerStatus.text = "يكتب الآن..."
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_typing))
+                cancelTypingStripHide()
                 b.typingStrip.visibility = View.VISIBLE
                 b.typingDots.visibility = View.VISIBLE
                 b.recWavePartner.visibility = View.GONE
@@ -482,23 +529,27 @@ class ChatActivity : AppCompatActivity() {
             ps.isOnline -> {
                 b.viewOnlineDot.visibility = View.VISIBLE
                 presenceStaticDot = false
-                tintPresenceDot(R.color.status_online)
+                tintPresenceDot(1)
                 b.tvPartnerStatus.text = "متاح 🌿"
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_online))
-                b.typingStrip.visibility = View.GONE
+                scheduleTypingStripHide()
             }
             else -> {
-                // Away: still grey pulse-dot (presence without a stopwatch).
+                // Away: hollow still ring. No ambient last-seen clock —
+                // the exact time lives behind a long-press on the header.
                 b.viewOnlineDot.visibility = View.VISIBLE
                 presenceStaticDot = true
-                tintPresenceDot(R.color.text_secondary)
-                b.tvPartnerStatus.text = TimeFormatter.formatLastSeen(ps.lastSeenMs, lastServerNowMs)
+                tintPresenceDot(3)
+                b.tvPartnerStatus.text = "مش متاح دلوقتي 💤"
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
-                b.typingStrip.visibility = View.GONE
+                scheduleTypingStripHide()
             }
         }
 
-        updateTypingDots(b.typingStrip.visibility == View.VISIBLE)
+        updateTypingDots(
+            b.typingStrip.visibility == View.VISIBLE &&
+                (ps?.isTyping == true || ps?.isRecording == true)
+        )
         animateStatusIfChanged()
         b.waitingBanner.visibility = if (!room.isAutoPaired() && memberCount < 2 && ps == null) View.VISIBLE else View.GONE
         b.tvOfflineBar.visibility = if (consecutiveFailures >= 2) View.VISIBLE else View.GONE
@@ -2086,6 +2137,10 @@ class ChatActivity : AppCompatActivity() {
                     }
                     // Immediately push updated read receipt when partner sent new messages
                     val latestId = messages.maxOfOrNull { it.id } ?: 0L
+                    if (incomingNewCount > 0) {
+                        // Paper swish for arrivals in the open chat.
+                        SoundHelper.playReceive(this@ChatActivity)
+                    }
                     if (incomingNewCount > 0 && latestId > 0L) {
                         markUnreadZeroLocally(latestId)
                         lifecycleScope.launch(Dispatchers.IO) {

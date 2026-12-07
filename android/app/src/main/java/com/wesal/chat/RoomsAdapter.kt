@@ -17,6 +17,69 @@ class RoomsAdapter(
     /** Optional public-avatar provider (room -> bitmap), set by the host. */
     var avatarProvider: ((SavedRoom) -> android.graphics.Bitmap?)? = null
 
+    /**
+     * «الطي» (fold-lite): scale down, tilt 15°, a paper crease slides
+     * across, then it glides out — no 3D physics. Used for archiving so
+     * the row feels like paper folded away, not a row being deleted.
+     */
+    fun playFoldOut(view: View, onDone: () -> Unit) {
+        if (!UiKit.animationsEnabled(view.context)) {
+            onDone()
+            return
+        }
+        view.post {
+            if (view.width <= 0 || view.height <= 0) {
+                onDone()
+                return@post
+            }
+            view.pivotX = view.width * 0.5f
+            view.pivotY = view.height * 0.5f
+            val crease = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.parseColor("#3A2B1E"),
+                    android.graphics.Color.TRANSPARENT
+                )
+            )
+            view.foreground = crease
+            val d = view.resources.displayMetrics.density
+            val anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 340L
+                interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+                addUpdateListener {
+                    val f = it.animatedValue as Float
+                    view.scaleX = 1f - 0.08f * f
+                    view.scaleY = 1f - 0.06f * f
+                    view.rotation = 15f * f
+                    view.alpha = 1f - f
+                    view.translationX = -view.width * 0.10f * f
+                    view.translationY = 26f * d * f
+                    val half = view.width * 0.05f
+                    val x = view.width * f
+                    crease.setBounds(
+                        (x - half).toInt().coerceAtLeast(0), 0,
+                        (x + half).toInt().coerceAtMost(view.width), view.height
+                    )
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        view.foreground = null
+                        view.setTag(R.id.wesal_folder_animator, null)
+                        onDone()
+                    }
+
+                    override fun onAnimationCancel(animation: android.animation.Animator) {
+                        view.foreground = null
+                        view.setTag(R.id.wesal_folder_animator, null)
+                    }
+                })
+            }
+            view.setTag(R.id.wesal_folder_animator, anim)
+            anim.start()
+        }
+    }
+
     private val seenRooms = HashSet<String>()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RoomVH {
@@ -30,6 +93,16 @@ class RoomsAdapter(
 
     inner class RoomVH(private val b: ItemRoomBinding) : RecyclerView.ViewHolder(b.root) {
         fun bind(room: SavedRoom) {
+            // Recycled rows must never inherit a fold-out transform.
+            (b.root.getTag(R.id.wesal_folder_animator) as? android.animation.ValueAnimator)?.cancel()
+            b.root.setTag(R.id.wesal_folder_animator, null)
+            b.root.alpha = 1f
+            b.root.rotation = 0f
+            b.root.scaleX = 1f
+            b.root.scaleY = 1f
+            b.root.translationX = 0f
+            b.root.translationY = 0f
+            b.root.foreground = null
             b.tvTitle.text = room.effectiveTitle()
             b.tvAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
             UiKit.avatarGradient(b.tvAvatar, room.roomHash)
@@ -44,6 +117,9 @@ class RoomsAdapter(
                 UiKit.animateEntrance(b.root)
             }
 
+            // Room list shows ONLY "available" (filled green disc); the
+            // grey away state lives in the chat header, never here.
+            b.viewOnline.setBackgroundResource(R.drawable.bg_pulse_available)
             b.viewOnline.visibility = if (room.partnerOnline) View.VISIBLE else View.GONE
             if (room.partnerOnline) UiKit.startPulse(b.viewOnline) else UiKit.stopPulse(b.viewOnline)
 

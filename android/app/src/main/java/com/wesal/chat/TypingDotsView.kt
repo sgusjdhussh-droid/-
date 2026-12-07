@@ -22,7 +22,8 @@ class TypingDotsView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.brand_primary)
+        // Deep ink blue — deliberately NOT the presence-pulse palette.
+        color = ContextCompat.getColor(context, R.color.ink_blue)
         style = Paint.Style.FILL
     }
 
@@ -30,6 +31,9 @@ class TypingDotsView @JvmOverloads constructor(
     private var phase: Float = 0f
 
     fun start() {
+        // Re-wet: a blot that was mid-dry comes straight back to wet.
+        animate().cancel()
+        alpha = 1f
         if (animator?.isRunning == true) return
         if (!UiKit.animationsEnabled(context)) {
             phase = 0f
@@ -51,8 +55,17 @@ class TypingDotsView @JvmOverloads constructor(
     fun stop() {
         animator?.cancel()
         animator = null
-        phase = 0f
-        invalidate()
+        // The ink dries over ~300 ms instead of vanishing — if typing
+        // resumes inside that window, start() re-wets it seamlessly.
+        if (UiKit.animationsEnabled(context)) {
+            animate().alpha(0f).setDuration(300L).withEndAction {
+                phase = 0f
+                invalidate()
+            }.start()
+        } else {
+            phase = 0f
+            invalidate()
+        }
     }
 
     override fun onDetachedFromWindow() {

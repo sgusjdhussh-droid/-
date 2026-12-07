@@ -63,12 +63,21 @@ object PaperInk {
         )
     }
 
+    @Volatile
+    private var lastAppliedKey: String? = null
+
     /**
      * Paints the window + the given root view with today's paper.
-     * Call from onResume so the paper follows the clock across the day.
+     * Called from onResume: the paper only ever changes when the app comes
+     * back to the foreground — never mid-conversation at a clock boundary —
+     * and identical reapplications are skipped entirely.
      */
     fun apply(activity: Activity, store: LocalStore, root: android.view.View? = null) {
         try {
+            val key = activity.javaClass.name + "|" + isDark(activity) + "|" +
+                currentPart(store).name + "|" + (root?.id ?: 0)
+            if (key == lastAppliedKey && root?.background != null) return
+            lastAppliedKey = key
             val g = gradient(activity, store)
             val (top, bottom) = if (isDark(activity)) {
                 darkGradient()

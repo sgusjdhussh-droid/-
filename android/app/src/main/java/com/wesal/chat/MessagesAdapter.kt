@@ -65,6 +65,38 @@ class MessagesAdapter(
     /** AiNote ids whose entrance/typewriter animation already played. */
     private val animatedAiNotes = HashSet<Long>()
 
+    /** Draws a fading horizontal ink stroke along the bubble's lower edge. */
+    private fun traceInkStroke(bubble: View, ctx: android.content.Context) {
+        bubble.post {
+            val h = bubble.height
+            val w = bubble.width
+            if (h <= 0 || w <= 0) return@post
+            val d = ctx.resources.displayMetrics.density
+            val ink = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    android.graphics.Color.TRANSPARENT,
+                    ContextCompat.getColor(ctx, R.color.ink_blue),
+                    android.graphics.Color.TRANSPARENT
+                )
+            )
+            val layer = android.graphics.drawable.LayerDrawable(arrayOf(ink))
+            val insetX = (10 * d).toInt()
+            layer.setLayerInset(0, insetX, h - (6 * d).toInt(), insetX, (2 * d).toInt())
+            bubble.foreground = layer
+            android.animation.ValueAnimator.ofInt(225, 0).apply {
+                duration = 2_000L
+                addUpdateListener { ink.alpha = it.animatedValue as Int }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        if (bubble.foreground === layer) bubble.foreground = null
+                    }
+                })
+                start()
+            }
+        }
+    }
+
     /** Message at an adapter position (for swipe gestures), or null for headers. */
     fun messageAt(position: Int): ChatMessage? =
         (getItem(position) as? ChatRow.Msg)?.message
@@ -100,6 +132,12 @@ class MessagesAdapter(
 
     /** Keys of long text messages the user expanded with «المزيد». */
     private val expandedTextKeys = HashSet<String>()
+
+    /** Last ink-drop time for my messages (rapid-burst animation throttle). */
+    private var lastMineAnimMs: Long = 0L
+
+    /** Reaction signature per message key, for the «الأثر» ink trace. */
+    private val reactionSigs = HashMap<String, Int>()
 
     /** Set to true by the host after the first render: only messages arriving afterwards animate in. */
     var animateNewMessages: Boolean = false
@@ -152,9 +190,18 @@ class MessagesAdapter(
                 val isNew = seenMsgKeys.add(key)
                 if (isNew && animateNewMessages) {
                     if (seenMsgKeys.size > 3000) seenMsgKeys.clear()
-                    // Motion tokens: mine pops from the bottom edge (spring),
-                    // theirs fades/slides in quietly.
-                    if (row.isMine) Motion.inkDrop(holder.itemView) else Motion.slideIn(holder.itemView)
+                    // Motion tokens: mine lands like an ink drop, theirs
+                    // fades/slides in quietly. Rapid-fire sends (<600 ms
+                    // apart) skip the swell so bursts don't look jittery.
+                    if (row.isMine) {
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - lastMineAnimMs >= 600L) {
+                            lastMineAnimMs = nowMs
+                            Motion.inkDrop(holder.itemView)
+                        }
+                    } else {
+                        Motion.slideIn(holder.itemView)
+                    }
                 }
             }
         }
@@ -210,7 +257,10 @@ class MessagesAdapter(
                     intArrayOf(oc.first, oc.second)
                 ).apply {
                     val d = ctx.resources.displayMetrics.density
-                    // Paper corner (TL, TR, BR-sharp crease, BL).
+                    // Paper corner, physical: message rows pin
+                    // layoutDirection="rtl", so my bubbles always sit on
+                    // the physical right — the sharp crease is always the
+                    // bottom-right corner, in RTL and LTR locales alike.
                     cornerRadii = floatArrayOf(18*d, 18*d, 18*d, 18*d, 3*d, 3*d, 18*d, 18*d)
                 }
             }
@@ -339,6 +389,7 @@ class MessagesAdapter(
         // Recycled-holder hygiene: location bubbles own the click, and the
         // read-more toggle must never leak into the next message.
         bubble.setOnClickListener(null)
+        bubble.foreground = null
         tvExpand.visibility = View.GONE
         tvExpand.setOnClickListener(null)
         bubble.setBackgroundResource(bubbleBgRes)
@@ -729,6 +780,16 @@ class MessagesAdapter(
                 if (tvReactions.tag != label) {
                     tvReactions.tag = label
                     UiKit.pop(tvReactions)
+                }
+                // «الأثر»: when the reaction set CHANGES on a message we
+                // have already shown, a thin ink stroke blooms under the
+                // bubble and dries out over ~2 s. First sight never traces.
+                val traceKey = m.clientMsgId.ifBlank { "id:${m.id}" }
+                val sig = m.reactions.hashCode()
+                val prevSig = reactionSigs.put(traceKey, sig)
+                if (reactionSigs.size > 600) reactionSigs.clear()
+                if (prevSig != null && prevSig != sig && UiKit.animationsEnabled(ctx)) {
+                    traceInkStroke(bubble, ctx)
                 }
                 tvReactions.text = label
                 tvReactions.setOnClickListener { onLongPress(m) }

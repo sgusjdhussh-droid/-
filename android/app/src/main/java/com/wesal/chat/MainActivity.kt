@@ -1478,14 +1478,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleArchiveRoom(room: SavedRoom) {
         val nowArchived = !room.archived
-        store.updateRoom(room.roomHash) { it.copy(archived = nowArchived) }
-        lastRoomsUiSnapshot = null
-        refreshRoomsUi()
-        Toast.makeText(
-            this,
-            if (nowArchived) "اتأرشفت 📥 — هتلاقيها في «المحادثات المؤرشفة»" else "رجعت لقائمة المحادثات 📤",
-            Toast.LENGTH_SHORT
-        ).show()
+        val applyChange = {
+            store.updateRoom(room.roomHash) { it.copy(archived = nowArchived) }
+            lastRoomsUiSnapshot = null
+            refreshRoomsUi()
+            Toast.makeText(
+                this,
+                if (nowArchived) "اتأرشفت 📥 — هتلاقيها في «المحادثات المؤرشفة»" else "رجعت لقائمة المحادثات 📤",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        // Archiving folds the paper away first («الطي» fold-lite);
+        // unarchiving stays instant.
+        if (nowArchived && ::adapter.isInitialized) {
+            val pos = adapter.currentList.indexOfFirst { it.roomHash == room.roomHash }
+            val rowView = if (pos >= 0) {
+                b.rvRooms.findViewHolderForAdapterPosition(pos)?.itemView
+            } else {
+                null
+            }
+            if (rowView != null) {
+                adapter.playFoldOut(rowView) { applyChange() }
+                return
+            }
+        }
+        applyChange()
     }
 
     private fun showRoomOptionsDialog(room: SavedRoom) {

@@ -53,7 +53,7 @@
         </LinearLayout>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="أصوات الإرسال 🔊" android:textColor="@color/text_primary" android:textSize="14.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="أصوات الورق 🍃 (إرسال واستقبال)" android:textColor="@color/text_primary" android:textSize="14.5sp" android:textStyle="bold" />
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="صوت خفيف لما رسالتك تتبعت، زي واتساب." android:textColor="@color/text_secondary" android:textSize="11.5sp" />
             </LinearLayout>
             <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swSendSound" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" />

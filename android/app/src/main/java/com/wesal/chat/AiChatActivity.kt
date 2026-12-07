@@ -160,7 +160,7 @@ class AiChatActivity : AppCompatActivity() {
                             if (decoded != null) {
                                 aiBitmapCache[fn] = decoded
                                 val idx = rows.indexOf(row)
-                                if (idx >= 0) adapter.notifyItemChanged(idx)
+                                if (idx >= 0) notifyItemChanged(idx)
                             }
                         }
                     }

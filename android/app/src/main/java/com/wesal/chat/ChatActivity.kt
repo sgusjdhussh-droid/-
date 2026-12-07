@@ -895,26 +895,39 @@ class ChatActivity : AppCompatActivity() {
             max = 100
             setPadding(56, 32, 56, 16)
         }
+        // v1.68: cancellable download — a 40 MB file over a weak network
+        // must never trap the user behind an undismissable dialog.
+        val dlJob = kotlinx.coroutines.Job()
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle("⬇️ بينزّل الملف…")
-            .setMessage("بينزّل «${message.fileName.ifBlank { "الملف" }}» ويفك تشفيره على جهازك 🔒")
+            .setMessage("بينزّل «${message.fileName.ifBlank { "الملف" }}» ويفك تشفيره على جهازك 🔒 دوس أي حاجة برّه النافذة للإلغاء — الأجزاء المنزّلة محفوظة وهيكمّل منها المرة الجاية.")
             .setView(bar)
-            .setCancelable(false)
+            .setNegativeButton("إلغاء") { _, _ -> dlJob.cancel() }
             .create()
+        dialog.setOnCancelListener { dlJob.cancel() }
         dialog.show()
-        lifecycleScope.launch {
+        lifecycleScope.launch(dlJob) {
             val ok = withContext(Dispatchers.IO) {
                 val encrypted = File(cacheDir, "opened_files/${message.clientMsgId}.enc")
-                val downloaded = FileStorage.downloadEncryptedFile(message.filePath, encrypted) { pct ->
-                    bar.post { bar.progress = pct }
-                }
-                val decrypted = downloaded && FileStorage.decryptToFile(encrypted, localFile, getOrDeriveKey())
+                val downloaded = FileStorage.downloadEncryptedFile(
+                    message.filePath, encrypted,
+                    { pct -> bar.post { bar.progress = pct } },
+                    { !dlJob.isActive }
+                )
+                val decrypted = downloaded && dlJob.isActive &&
+                    FileStorage.decryptToFile(encrypted, localFile, getOrDeriveKey())
                 encrypted.delete()
                 decrypted
             }
             dialog.dismiss()
             if (ok && localFile.isFile) openPlainFile(localFile, message.mediaMime)
-            else Toast.makeText(this@ChatActivity, "تعذر تنزيل الملف أو فك تشفيره", Toast.LENGTH_LONG).show()
+            else if (dlJob.isCancelled) {
+                Toast.makeText(
+                    this@ChatActivity,
+                    "⏸️ اتلغى تنزيل الملف — الأجزاء المنزّلة محفوظة، ودوس على الملف تاني هيكمّل من حيث وقف",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else Toast.makeText(this@ChatActivity, "تعذر تنزيل الملف أو فك تشفيره", Toast.LENGTH_LONG).show()
         }
     }
 

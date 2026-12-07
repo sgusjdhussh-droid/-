@@ -828,7 +828,21 @@ class LocalStore(context: Context) {
     fun upsertRoom(room: SavedRoom) {
         val list = getRooms().toMutableList()
         val idx = list.indexOfFirst { it.roomHash == room.roomHash }
-        if (idx >= 0) list[idx] = room else list.add(room)
+        if (idx >= 0) {
+            // v1.68 CRITICAL FIX: room-rebuild sites (background/DM sync)
+            // construct SavedRoom from remote payloads and MUST NOT wipe
+            // device-local state. Before this fix every poll un-archived
+            // rooms, removed pins and reset disappearing-message timers.
+            val prev = list[idx]
+            list[idx] = room.copy(
+                archived = room.archived || prev.archived,
+                pinnedMsgId = if (room.pinnedMsgId != 0L) room.pinnedMsgId else prev.pinnedMsgId,
+                pinnedPreview = if (room.pinnedMsgId != 0L) room.pinnedPreview else prev.pinnedPreview,
+                disappearingHours = if (room.disappearingHours != 0) room.disappearingHours else prev.disappearingHours,
+                lastMsgMine = if (room.lastMsgMine != prev.lastMsgMine) prev.lastMsgMine else room.lastMsgMine,
+                lastMsgRead = if (room.lastMsgMine != prev.lastMsgMine || room.lastMessageId > prev.lastMessageId) room.lastMsgRead else room.lastMsgRead || prev.lastMsgRead
+            )
+        } else list.add(room)
         saveRooms(list)
     }
 

@@ -119,51 +119,105 @@ object FileStorage {
 
     // ---------------------------------------------------------------- download
 
+    /**
+     * @param cancelled v1.68: polled between chunk batches — when it returns
+     * true the download stops promptly (parts stay on disk for resume).
+     */
     fun downloadEncryptedFile(
         path: String,
         encryptedFile: File,
-        onProgress: ((Int) -> Unit)? = null
+        onProgress: ((Int) -> Unit)? = null,
+        cancelled: (() -> Boolean)? = null
     ): Boolean {
         // New chunked method first; legacy bucket only for pre-v1.53 files.
-        if (downloadChunks(path, encryptedFile, onProgress)) return true
+        if (downloadChunks(path, encryptedFile, onProgress, cancelled)) return true
+        // v1.68: if the user cancelled, do NOT silently retry the legacy bucket.
+        if (cancelled?.invoke() == true) return false
         return downloadFromBucket(path, encryptedFile)
     }
 
     private fun downloadChunks(
         path: String,
         encryptedFile: File,
-        onProgress: ((Int) -> Unit)? = null
+        onProgress: ((Int) -> Unit)? = null,
+        cancelled: (() -> Boolean)? = null
     ): Boolean {
         val (roomHash, msgId) = parsePath(path) ?: return false
         return try {
             encryptedFile.parentFile?.mkdirs()
             val idxs = fetchChunkIdxs(roomHash, msgId) ?: return false
             if (idxs.isEmpty()) return false
-            // v1.60 resumable download: chunks are stored as part files
-            // next to the target. On failure the parts stay on disk, so
-            // the next attempt resumes instead of starting from zero.
+            // v1.68: the chunk set must be exactly 0..max — a missing middle
+            // row used to assemble a silently-corrupt file that only failed
+            // later at decryption with a misleading error message.
+            val orderedIdxs = idxs.sorted()
+            if (orderedIdxs.size != orderedIdxs.toSet().size ||
+                orderedIdxs.first() != 0 || orderedIdxs.last() != orderedIdxs.size - 1
+            ) {
+                // Corrupt/partial upload; do NOT fall back to the legacy
+                // bucket for something the new method owns.
+                return false
+            }
+            // v1.68: resume-friendly parallel download. Chunks are stored
+            // as part files next to the target; on failure the parts stay
+            // on disk so the next attempt resumes instead of starting over.
             val partsDir = File(encryptedFile.parentFile, encryptedFile.name + ".parts")
                 .apply { mkdirs() }
-            var done = 0
-            for (idx in idxs) {
-                val part = File(partsDir, "c_$idx.bin")
-                if (!part.isFile || part.length() == 0L) {
-                    val b64 = fetchChunkData(roomHash, msgId, idx) ?: return false
-                    val bytes = Base64.decode(b64, Base64.DEFAULT)
-                    if (bytes.isEmpty()) return false
-                    val tmpPart = File(partsDir, "c_$idx.tmp")
-                    tmpPart.writeBytes(bytes)
-                    if (!tmpPart.renameTo(part)) {
-                        tmpPart.copyTo(part, overwrite = true)
-                        tmpPart.delete()
+            val totalChunks = orderedIdxs.size
+            val doneCounter = java.util.concurrent.atomic.AtomicInteger(0)
+            val failed = java.util.concurrent.atomic.AtomicBoolean(false)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+            try {
+                val futures = orderedIdxs.map { idx ->
+                    pool.submit<Boolean> {
+                        if (failed.get() || cancelled?.invoke() == true) {
+                            failed.set(true)
+                            return@submit false
+                        }
+                        val part = File(partsDir, "c_$idx.bin")
+                        if (!part.isFile || part.length() == 0L) {
+                            val b64 = fetchChunkData(roomHash, msgId, idx)
+                            if (b64.isNullOrBlank()) {
+                                failed.set(true)
+                                return@submit false
+                            }
+                            val bytes = Base64.decode(b64, Base64.DEFAULT)
+                            if (bytes.isEmpty()) {
+                                failed.set(true)
+                                return@submit false
+                            }
+                            val tmpPart = File(partsDir, "c_$idx.tmp")
+                            tmpPart.writeBytes(bytes)
+                            if (!tmpPart.renameTo(part)) {
+                                tmpPart.copyTo(part, overwrite = true)
+                                tmpPart.delete()
+                            }
+                        }
+                        onProgress?.invoke((doneCounter.incrementAndGet() * 100) / totalChunks)
+                        true
                     }
                 }
-                done++
-                onProgress?.invoke((done * 100) / idxs.size)
+                val allOk = futures.all {
+                    try {
+                        it.get()
+                    } catch (_: Throwable) {
+                        false
+                    }
+                }
+                if (!allOk || failed.get()) return false
+            } finally {
+                pool.shutdownNow()
+            }
+            // v1.68: verify part sizes before assembly — every part except
+            // the last (which may be shorter) must be one full chunk.
+            for (idx in orderedIdxs) {
+                val partLen = File(partsDir, "c_$idx.bin").length()
+                if (partLen <= 0L) return false
+                if (idx < orderedIdxs.last() && partLen != CHUNK_BYTES.toLong()) return false
             }
             val tmpOut = File(encryptedFile.parentFile, encryptedFile.name + ".tmp")
             FileOutputStream(tmpOut).use { out ->
-                for (idx in idxs) {
+                for (idx in orderedIdxs) {
                     FileInputStream(File(partsDir, "c_$idx.bin")).use { it.copyTo(out) }
                 }
             }

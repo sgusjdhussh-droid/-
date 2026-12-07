@@ -3335,10 +3335,10 @@ class MainActivity : AppCompatActivity() {
             val info = UpdateChecker.check(current) ?: return@launch
             if (isFinishing || isDestroyed) return@launch
             // The notification (with its direct download action) is posted
-            // every time; only the popup dialog is throttled to once a day.
+            // every time; the dialog also re-appears on every launch until
+            // the update is installed — a single «لاحقًا» must not bury the
+            // update for 24 hours (it made updates feel fake/broken).
             notifyUpdateAvailable(info)
-            if (store.updatePromptHandled(info.version)) return@launch
-            store.markUpdatePrompted(info.version)
             MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle("🎉 في تحديث جديد لوصال v${info.version}")
                 .setMessage("نزل إصدار أجمد وأسرع! دوس «تحميل التحديث» ووصال هيتحقق الأول من سلامة الملف وتوافقه مع النسخة المثبتة قبل ما يفتح المثبّت.")

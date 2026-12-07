@@ -267,7 +267,9 @@ object NotificationHelper {
                         !dm.latestDeleted &&
                         dm.latestMsgId > prevNotified &&
                         dm.latestMsgId > prevRead &&
-                        WesalApp.activeRoomHash != dm.roomHash
+                        WesalApp.activeRoomHash != dm.roomHash &&
+                        // v1.68: archived rooms must never ring.
+                        existing?.archived != true
 
                     val label = existing?.customLabel?.ifBlank { null }
                         ?: contactNames[dm.partnerPhoneHash].orEmpty()

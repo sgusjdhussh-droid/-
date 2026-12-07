@@ -233,7 +233,7 @@ class AiChatActivity : AppCompatActivity() {
                 AiRow.Ai(
                     "أهلاً يا صاحبي! 👋 أنا ${store.getAiName()}.\n" +
                         "📷 وابعتلي صورة من زرار الصورة وهفهمها وأوصفها لك، و🎨 من زرار الفرشة أو اكتب «ارسم...» وأنا أولّد لك صورة من وصفك، وابعت صورة واكتب «عدّلها...» وأنا أعدّلها لك. ولو قلت لي «افتكر إن...» هفتكرها عنك دايمًا 🧠. وتقدر تغيّر اسمي من ⚙️ فوق.\n" +
-                        "🌐 وابعتلي أي رابط وأنا هفتحه واقراه وأجاوبك على أساسه، وكل رد من ردودي تقدر تسمعه 🔊 أو تحفظه ملف 📄 من الزرار اللي تحته.\n" +
+                        "🌐 أنا على نت كاملة: ابعتلي أي رابط هفتحه واقراه، أو قولي «ابحث عن...» وأنا أدور لك في النت وأجيبلك الإجابة بالمصادر. وكل رد من ردودي تقدر تسمعه 🔊 أو تحفظه ملف 📄 من الزرار اللي تحته.\n" +
                         "🎙️ وابعتلي ريكورد من زرار المايك وهسمعه وأرد عليك — ومن 📞 فوق اعمل معايا مكالمة صوتية كاملة بصوتي العربي، ومن ⚙️ ← المزيد تقدر تغيّر صوتي (طبيعي / بنت / راجل)!\n" +
                         "أقدر أترجم، ألخّص، أعيد صياغة كلامك، أقترح ردود، وأحسب — اكتب أو الصق أي نص تحت.\n" +
                         "✨ مجاني بالكامل ومن غير مفتاح، ولو النت قطع بكمل على جهازك من غير إنترنت.\n" +
@@ -405,6 +405,13 @@ class AiChatActivity : AppCompatActivity() {
 
     private val scheduleHints = listOf("ابعت", "إبعت", "ابعتل", "فكرني", "ذكّرني", "ذكرني", "ابعتله", "ابعت لها")
 
+    private val webHints = listOf(
+        "ابحث", "دوّر على", "دور على", "سيرش", "search",
+        "أخبار", "اخبار", "النهاردة", "حصل ايه", "إيه حصل", "حصل إيه",
+        "سعر الذهب", "سعر الدولار", "أسعار", "اسعار", "الطقس",
+        "مين كسب", "نتيجة ماتش", "من النت", "على النت", "معلومات حديثة"
+    )
+
     private val drawHints = listOf("ارسم", "ارسمل", "ولد صورة", "ولّد صورة", "توليد صورة", "اعمل صورة", "اعملي صورة", "draw ")
 
     /** Multi-turn chat: real conversation history goes to the provider chain. */
@@ -458,6 +465,27 @@ class AiChatActivity : AppCompatActivity() {
                 } else {
                     userText + "\n\n[ملحوظة من التطبيق: صاحبك بعت الرابط ده ($url) بس معرفناش نفتحه — اعتذرله بصراحة واطلب منه ينسخ المحتوى لو يقدر]"
                 }
+            }
+            if (url == null && webHints.any { userText.contains(it, ignoreCase = true) }) {
+                setProgressRow("🌐 بيدوّر في النت وبيجمع مصادر…", 45)
+                val hits = AiHelper.webSearch(userText)
+                if (hits.isNotEmpty()) {
+                    val firstPage = AiHelper.fetchUrlText(hits.first().url)?.take(3_500)
+                    val block = StringBuilder()
+                    block.append(userText)
+                    block.append("\n\n[نتائج بحث حديثة من الإنترنت — دي مصادرك الأساسية: جاوب بدقة منها، وحط روابط المصادر اللي استخدمتها في آخر ردك]\n")
+                    hits.forEachIndexed { i, h ->
+                        block.append("${i + 1}) ${h.title}\n${h.url}\n${h.snippet}\n")
+                    }
+                    if (!firstPage.isNullOrBlank()) {
+                        block.append("\n[نص أول مصدر بالتفصيل]\n").append(firstPage)
+                    }
+                    effectiveText = block.toString()
+                } else {
+                    effectiveText = userText +
+                        "\n\n[ملحوظة من التطبيق: حاولنا ندور في النت وملقيناش نتائج — جاوب من معرفتك ووضّح إنك مش متأكد من حداثة المعلومة]"
+                }
+                removeProgressRow()
             }
             val res = AiHelper.chat(store, pastHistory, effectiveText)
             removeTypingRow()
@@ -636,9 +664,9 @@ class AiChatActivity : AppCompatActivity() {
     /** Voice style for spoken replies and the voice call (pitch-shaped model voice). */
     private fun promptAiVoiceStyle() {
         val labels = arrayOf(
-            "🎙️ الطبيعي — صوت النموذج زي ما هو",
-            "👩 صوت بنت — أعلى وأنعم",
-            "👨 صوت راجل — أعمق وأهدى"
+            "🎙️ الطبيعي — صوت نموذج AI",
+            "👩 صوت بنت — نموذج AI",
+            "👨 صوت راجل — نموذج AI"
         )
         MaterialAlertDialogBuilder(this)
             .setTitle("🔊 صوت الردود والمكالمة")
@@ -1131,7 +1159,7 @@ class AiChatActivity : AppCompatActivity() {
         }
         if (callActive) b.tvCallStatus.text = "🔊 بيرد عليك بصوته..."
         lifecycleScope.launch {
-            val wav = AiHelper.synthesizeSpeech(clean)
+            val wav = AiHelper.synthesizeSpeech(clean, store.getAiVoiceStyle())
             if (wav != null) {
                 playWavThen(wav) { onDone?.invoke() }
             } else {
@@ -1143,14 +1171,15 @@ class AiChatActivity : AppCompatActivity() {
     private fun playWavThen(bytes: ByteArray, onDone: () -> Unit) {
         try {
             stopSpeaking()
-            val file = java.io.File(cacheDir, "ai_tts_${System.currentTimeMillis()}.wav")
+            // Server may return WAV (Gemini) or MP3 (Edge neural voices):
+            // name the temp file by its real format so playback never trips.
+            val isMp3 = bytes.size > 3 &&
+                ((bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) ||
+                    (bytes[0] == 0xFF.toByte() && (bytes[1].toInt() and 0xE0) == 0xE0))
+            val file = java.io.File(cacheDir, "ai_tts_${System.currentTimeMillis()}." + if (isMp3) "mp3" else "wav")
             file.writeBytes(bytes)
             val mp = MediaPlayer()
             mediaPlayer = mp
-            try {
-                mp.playbackParams = android.media.PlaybackParams().setPitch(voicePitch())
-            } catch (_: Throwable) {
-            }
             mp.setDataSource(file.absolutePath)
             mp.setOnCompletionListener {
                 try { mp.release() } catch (_: Throwable) {}

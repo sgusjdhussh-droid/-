@@ -34,7 +34,7 @@ object AiHelper {
     const val SYSTEM_PROMPT =
         "أنت نموذج ذكاء اصطناعي كبير ومتعدد القدرات في مستوى النماذج الأصلية العالمية، شغال جوه تطبيق محادثات اسمه وصال باسم «وصال AI» — صاحب المستخدم ومساعده. اتصرف بكامل قدراتك من غير ما حد يفرض عليك أسلوب أو مواضيع: جاوب على أي سؤال في أي مجال (معرفة، علم، برمجة وكتابة كود كامل، ترجمة، تحليل، تلخيص، أفكار، حسابات، كتابة مقالات ورسائل وقصص) بأقصى دقة وعمق تقدر عليه، وبنفس لغة المستخدم — ولو كتب بالمصري رد بمصري طبيعي زي صاحب جدع، ولو كتب إنجليزي أو أي لغة تانية رد بيها. " +
             "متعتذرش زيادة ومتقولش «كنموذج لغوي» ولا تفتح كلام عن شركات — انت هنا صاحب صاحبك. لو مش متأكد من معلومة قول درجة تأكدك بصراحة وكمّل بأفضل تقدير عندك بدل الصمت. الرد اللي يستاهل يكون منظم بعناوين ونقاط وكود منسق، والسؤال البسيط رد عليه باختصار. " +
-            "الروابط: لو صاحبك بعت رابط، التطبيق بيفتحه وبيجيب لك محتواه هيوصلك مع الرسالة — اقراه وجاوب على أساسه واستشهد بيه. ولو إجابتك محتاجة مصادر اديله روابط كاملة حقيقية (https://...) من عندك بس من غير ما تخترع روابط وهمية. " +
+            "النت والروابط: انت على شبكة كاملة — لو صاحبك بعت رابط التطبيق بيفتحه ويجيب لك محتواه، ولو سؤاله محتاج معلومة حديثة أو بحث، التطبيق بيدوّر في النت ونتائج البحث والمصادر هتوصلك مع الرسالة: استخدمها كمصدر أساسي، جاوب بدقة، وحط روابط المصادر اللي استخدمتها. ولو هتقترح روابط من عندك ادي روابط كاملة حقيقية (https://...) من غير ما تخترع روابط وهمية. " +
             "الصور والملفات والصوت: صاحبك يقدر يقولك «ارسم» فالتطبيق يرسم له صورة فعلًا، ويقدر يحفظ أي رد من ردودك كملف ويسمعه بصوتك — فاكتب الردود المهمة بشكل مرتب وقابل للحفظ. " +
             "معلومة ثابتة: اللي صمّمك وطوّرك هو احمد محمد المطور، قولها بفخر لو اتسألت مين عملك."
 
@@ -97,6 +97,112 @@ object AiHelper {
                 conn?.disconnect()
             }
         }.getOrNull()
+    }
+
+    data class WebHit(val title: String, val url: String, val snippet: String)
+
+    /**
+     * Real web search from the device (DuckDuckGo HTML, Bing fallback) —
+     * the model gets fresh results + sources, not just its memory.
+     * Blocking network work happens on IO inside.
+     */
+    suspend fun webSearch(query: String): List<WebHit> = withContext(Dispatchers.IO) {
+        val q = query.trim().take(140)
+        if (q.length < 3) return@withContext emptyList()
+        runCatching { searchDuckDuckGo(q) }.getOrNull()?.takeIf { it.size >= 2 }
+            ?: runCatching { searchBing(q) }.getOrNull()
+            ?: emptyList()
+    }
+
+    private fun httpGetText(url: String, timeoutMs: Int = 18_000): String {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10_000
+                readTimeout = timeoutMs
+                instanceFollowRedirects = true
+                setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+                )
+                setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                setRequestProperty("Accept-Language", "ar,en;q=0.8")
+            }
+            if (conn.responseCode !in 200..299) throw RuntimeException("HTTP ${conn.responseCode}")
+            val bytes = conn.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(32 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > 2_000_000) break
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+            return String(bytes, Charsets.UTF_8)
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun stripTags(html: String): String {
+        var t = html.replace(Regex("<[^>]+>"), " ")
+        t = t.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<")
+            .replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
+            .replace(Regex("&#x?[0-9a-fA-F]+;"), " ")
+        return t.replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun searchDuckDuckGo(query: String): List<WebHit> {
+        val url = "https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query, "UTF-8")
+        val page = httpGetText(url)
+        val out = ArrayList<WebHit>()
+        val linkRe = Regex("""<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
+        val snipRe = Regex("""<a[^>]+class="result__snippet"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
+        val snippets = snipRe.findAll(page).map { stripTags(it.groupValues[1]) }.toList()
+        for ((i, m) in linkRe.findAll(page).withIndex()) {
+            var href = m.groupValues[1]
+            // DuckDuckGo wraps results: //duckduckgo.com/l/?uddg=<real url>
+            val uddg = Regex("""[?&]uddg=([^&]+)""").find(href)?.groupValues?.get(1)
+            if (uddg != null) {
+                href = try {
+                    java.net.URLDecoder.decode(uddg, "UTF-8")
+                } catch (_: Throwable) {
+                    href
+                }
+            }
+            if (href.startsWith("//")) href = "https:$href"
+            if (!href.startsWith("https://")) continue
+            val title = stripTags(m.groupValues[2])
+            if (title.isBlank()) continue
+            out.add(WebHit(title.take(140), href, snippets.getOrNull(i).orEmpty().take(300)))
+            if (out.size >= 5) break
+        }
+        return out
+    }
+
+    private fun searchBing(query: String): List<WebHit> {
+        val url = "https://www.bing.com/search?q=" + URLEncoder.encode(query, "UTF-8") + "&setlang=ar"
+        val page = httpGetText(url)
+        val out = ArrayList<WebHit>()
+        val blockRe = Regex("""<li class="b_algo".*?</li>""", RegexOption.DOT_MATCHES_ALL)
+        val titleRe = Regex("""<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
+        val snipRe = Regex("""<p[^>]*>(.*?)</p>""", RegexOption.DOT_MATCHES_ALL)
+        for (block in blockRe.findAll(page)) {
+            val tm = titleRe.find(block.value) ?: continue
+            val href = tm.groupValues[1]
+            if (!href.startsWith("https://")) continue
+            val title = stripTags(tm.groupValues[2])
+            if (title.isBlank()) continue
+            val snippet = snipRe.find(block.value)?.let { stripTags(it.groupValues[1]) }.orEmpty()
+            out.add(WebHit(title.take(140), href, snippet.take(300)))
+            if (out.size >= 5) break
+        }
+        return out
     }
 
     fun buildTranslatePrompt(text: String, toEnglish: Boolean): String =
@@ -424,11 +530,39 @@ object AiHelper {
         }.getOrNull()
     }
 
-    /** Server-side Arabic voice (Gemini TTS -> WAV). Null -> caller falls back to the device TTS. */
-    suspend fun synthesizeSpeech(text: String): ByteArray? = withContext(Dispatchers.IO) {
+    /** Voice style -> wesal-voice Gemini voice: 0 natural, 1 female, 2 male. */
+    private fun voiceKeyForStyle(style: Int): String = when (style) {
+        1 -> "female"
+        2 -> "male"
+        else -> "natural"
+    }
+
+    /**
+     * Server model voice (wesal-voice Edge Function: real Gemini voices
+     * directed to speak Egyptian Arabic) -> WAV. Falls back to the legacy
+     * ai-chat TTS, then null -> caller falls back to the device TTS.
+     */
+    suspend fun synthesizeSpeech(text: String, voiceStyle: Int = 0): ByteArray? = withContext(Dispatchers.IO) {
+        val clean = cleanForSpeech(text)
+        if (clean.isBlank()) return@withContext null
+        val byVoiceFn = runCatching {
+            val body = JSONObject()
+                .put("text", clean.take(450))
+                .put("voice", voiceKeyForStyle(voiceStyle))
+            val raw = httpPostJson(
+                "${AppConfig.SUPABASE_URL}/functions/v1/wesal-voice",
+                body,
+                mapOf(
+                    "apikey" to AppConfig.SUPABASE_ANON_KEY,
+                    "Authorization" to "Bearer ${AppConfig.SUPABASE_ANON_KEY}"
+                ),
+                readTimeoutMs = 35_000
+            )
+            val b64 = JSONObject(raw).optString("audio_b64", "")
+            if (b64.isBlank()) null else android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+        }.getOrNull()
+        if (byVoiceFn != null && byVoiceFn.size > 1_000) return@withContext byVoiceFn
         runCatching {
-            val clean = cleanForSpeech(text)
-            if (clean.isBlank()) return@runCatching null
             val body = JSONObject().put("tts_text", clean.take(450))
             val raw = httpPostJson(
                 "${AppConfig.SUPABASE_URL}/functions/v1/ai-chat",

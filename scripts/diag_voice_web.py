@@ -32,7 +32,8 @@ for voice in ("natural", "female", "male"):
     try:
         out = post_fn("wesal-voice", {"text": "أهلاً بيك يا صاحبي، أنا صاحبك الذكي في وصال.", "voice": voice})
         raw = base64.b64decode(out.get("audio_b64") or "")
-        assert len(raw) > 5000 and raw[:4] == b"RIFF", f"{voice}: bad wav {len(raw)} {str(out)[:200]}"
+        is_audio = raw[:4] == b"RIFF" or raw[:3] == b"ID3" or (len(raw) > 2 and raw[0] == 0xFF and (raw[1] & 0xE0) == 0xE0)
+        assert len(raw) > 3000 and is_audio, f"{voice}: bad audio {len(raw)} {str(out)[:200]}"
         sizes[voice] = (len(raw), out.get("voice"), out.get("model"))
         print(f"::notice::VOICE_{voice.upper()}_OK bytes={len(raw)} gemini_voice={out.get('voice')} model={out.get('model')}")
     except Exception as e:

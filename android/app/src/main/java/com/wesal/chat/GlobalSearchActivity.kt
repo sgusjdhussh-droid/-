@@ -64,7 +64,7 @@ class GlobalSearchActivity : AppCompatActivity() {
                         m.msgType == "voice" -> "🎤 رسالة صوتية"
                         else -> m.summaryPreview()
                     }
-                    vb.tvHitMeta.text = TimeFormatter.formatListTime(m.createdAtMs)
+                    vb.tvHitMeta.text = TimeFormatter.formatRoomListTime(m.createdAtMs)
                     holder.itemView.setOnClickListener { openRoom(hit.room, m.id) }
                 }
             }

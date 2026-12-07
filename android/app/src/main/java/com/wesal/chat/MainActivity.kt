@@ -789,7 +789,8 @@ class MainActivity : AppCompatActivity() {
             refreshRoomsUi()
         }
         // Home search opens the global (rooms + messages) search screen.
-        b.etRoomSearch.focusable = false
+        b.etRoomSearch.keyListener = null
+        b.etRoomSearch.isCursorVisible = false
         b.etRoomSearch.setOnClickListener {
             startActivity(Intent(this, GlobalSearchActivity::class.java))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)

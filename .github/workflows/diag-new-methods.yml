@@ -20,9 +20,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run live diagnostics
         run: |
-          python3 scripts/diag_image_alt.py | tee /tmp/diag.txt
-          python3 - <<'PYEOF'
-          lines = open('/tmp/diag.txt', errors='ignore').read().splitlines()
-          msg = '%0A'.join(lines).replace('%', '%25')
-          print('::error title=New methods diagnostic::' + msg)
-          PYEOF
+          python3 scripts/diag_image_alt.py | tee /tmp/diag.txt || true
+          head -14 /tmp/diag.txt | while IFS= read -r line; do echo "::error title=diag::$line"; done

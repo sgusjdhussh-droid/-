@@ -803,6 +803,9 @@ class ChatActivity : AppCompatActivity() {
         // time app-wide; starting it stops voice notes and vice versa.
         AudioPlayerEngine.init(this)
         AudioPlayerEngine.stopExternalAudio = { VoicePlayback.stop() }
+        AudioPlayerEngine.onPlaybackError = { reason ->
+            Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+        }
         AudioPlayerEngine.listener = object : AudioPlayerEngine.Listener {
             override fun onPlaybackChanged() {
                 if (!::adapter.isInitialized) return

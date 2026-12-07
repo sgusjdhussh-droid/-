@@ -10,14 +10,21 @@ import android.os.Handler
 import android.os.Looper
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 /**
  * THE shared media engine for music previews and sticker sounds.
- * One player, one stream at a time: starting anything stops whatever
- * was playing (including voice notes, via [stopExternalAudio] which
- * the chat screen wires to its voice player). Playback survives
- * navigation between chats because the engine is app-scoped, and it
- * stops cleanly on audio-focus loss (calls, other apps).
+ *
+ * v1.89 playback core, rebuilt after on-device silence reports:
+ * URLs are DOWNLOADED to a cache file first and played from disk
+ * (streaming straight into MediaPlayer silently failed on some
+ * devices/networks), audio focus is best-effort and can no longer
+ * kill playback, and every failure is surfaced via [onPlaybackError]
+ * instead of being swallowed. One stream at a time, app-wide:
+ * starting anything stops whatever was playing (including voice
+ * notes, via [stopExternalAudio]).
  */
 object AudioPlayerEngine {
 
@@ -30,6 +37,9 @@ object AudioPlayerEngine {
     /** Wired by ChatActivity: stops the voice-note player. */
     var stopExternalAudio: (() -> Unit)? = null
 
+    /** Wired by ChatActivity: shows a friendly reason when playback fails. */
+    var onPlaybackError: ((String) -> Unit)? = null
+
     @Volatile
     var currentKey: String? = null
         private set
@@ -41,8 +51,13 @@ object AudioPlayerEngine {
     private var player: MediaPlayer? = null
     private var appContext: Context? = null
     private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
     private var ticker: Runnable? = null
     private var focusRequest: AudioFocusRequest? = null
+
+    /** Invalidates stale async downloads when a new play/stop happens. */
+    @Volatile
+    private var generation = 0
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -76,39 +91,20 @@ object AudioPlayerEngine {
         stopExternalAudio?.invoke()
         stopPlayerOnly()
         currentKey = key
-        if (!requestFocus(ctx)) {
-            currentKey = null
-            notifyChanged()
-            return
-        }
-        try {
-            val mp = MediaPlayer()
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            mp.setDataSource(url)
-            mp.setOnPreparedListener {
-                it.start()
-                playing = true
-                startTicker()
-                notifyChanged()
+        playing = false
+        requestFocus(ctx)
+        notifyChanged()
+        val gen = ++generation
+        io.execute {
+            val file = downloadToCache(ctx, key, url)
+            main.post {
+                if (gen != generation || currentKey != key) return@post
+                if (file == null) {
+                    fail("تعذر تحميل الصوت — اتأكد من الإنترنت وحاول تاني")
+                } else {
+                    startFilePlayer(key, file)
+                }
             }
-            mp.setOnCompletionListener {
-                stopAll()
-            }
-            mp.setOnErrorListener { _, _, _ ->
-                stopAll()
-                true
-            }
-            mp.prepareAsync()
-            player = mp
-            playing = false
-            notifyChanged()
-        } catch (_: Throwable) {
-            stopAll()
         }
     }
 
@@ -119,39 +115,16 @@ object AudioPlayerEngine {
         stopExternalAudio?.invoke()
         stopPlayerOnly()
         currentKey = key
-        if (!requestFocus(ctx)) {
-            currentKey = null
-            notifyChanged()
-            return
-        }
+        playing = false
+        requestFocus(ctx)
+        notifyChanged()
+        generation++
         try {
             val f = File(ctx.cacheDir, "wesal_sound_${key.hashCode()}.$extension")
             FileOutputStream(f).use { it.write(bytes) }
-            val mp = MediaPlayer()
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            mp.setDataSource(f.absolutePath)
-            mp.setOnPreparedListener {
-                it.start()
-                playing = true
-                startTicker()
-                notifyChanged()
-            }
-            mp.setOnCompletionListener { stopAll() }
-            mp.setOnErrorListener { _, _, _ ->
-                stopAll()
-                true
-            }
-            mp.prepareAsync()
-            player = mp
-            playing = false
-            notifyChanged()
+            startFilePlayer(key, f)
         } catch (_: Throwable) {
-            stopAll()
+            fail("تعذر تشغيل الصوت")
         }
     }
 
@@ -181,12 +154,87 @@ object AudioPlayerEngine {
     }
 
     fun stopAll() {
+        generation++
         stopTicker()
         stopPlayerOnly()
         currentKey = null
         playing = false
         abandonFocus()
         notifyChanged()
+    }
+
+    // ---------------- internals ----------------
+
+    private fun downloadToCache(ctx: Context, key: String, url: String): File? {
+        // Reuse a previously downloaded preview for this key.
+        val ext = when {
+            url.contains(".mp3", ignoreCase = true) -> "mp3"
+            url.contains(".m4a", ignoreCase = true) -> "m4a"
+            url.contains(".aac", ignoreCase = true) -> "aac"
+            else -> "audio"
+        }
+        val out = File(ctx.cacheDir, "wesal_audio_${key.hashCode()}.$ext")
+        if (out.exists() && out.length() > 8_000) return out
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 20_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "WesalMusic/1.0")
+            }
+            if (conn.responseCode !in 200..299) return null
+            conn.inputStream.use { input ->
+                FileOutputStream(out).use { input.copyTo(it) }
+            }
+            if (out.length() > 8_000) out else {
+                out.delete()
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun startFilePlayer(key: String, file: File) {
+        try {
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            mp.setDataSource(file.absolutePath)
+            mp.setVolume(1f, 1f)
+            mp.setOnPreparedListener {
+                try {
+                    it.start()
+                    playing = true
+                    startTicker()
+                } catch (_: Throwable) {
+                    fail("تعذر تشغيل الصوت")
+                }
+                notifyChanged()
+            }
+            mp.setOnCompletionListener { stopAll() }
+            mp.setOnErrorListener { _, _, _ ->
+                fail("تعذر تشغيل الصوت")
+                true
+            }
+            mp.prepareAsync()
+            player = mp
+            notifyChanged()
+        } catch (_: Throwable) {
+            fail("تعذر تشغيل الصوت")
+        }
+    }
+
+    private fun fail(reason: String) {
+        stopAll()
+        main.post { onPlaybackError?.invoke(reason) }
     }
 
     private fun stopPlayerOnly() {
@@ -223,38 +271,57 @@ object AudioPlayerEngine {
         main.post { listener?.onPlaybackChanged() }
     }
 
-    private fun requestFocus(ctx: Context): Boolean {
-        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
+    /**
+     * Best-effort focus: we ask, but denial or later focus events must
+     * never silently kill the sound (vendor ROMs fired transient-loss
+     * callbacks that stopped every preview). Only a permanent loss
+     * pauses, and the user can resume with one tap.
+     */
+    private fun requestFocus(ctx: Context) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                .setAudioAttributes(attrs)
-                .setOnAudioFocusChangeListener { change ->
-                    if (change == AudioManager.AUDIOFOCUS_LOSS ||
-                        change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-                    ) {
-                        stopAll()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setOnAudioFocusChangeListener { change ->
+                        if (change == AudioManager.AUDIOFOCUS_LOSS) {
+                            try {
+                                if (player?.isPlaying == true) {
+                                    player?.pause()
+                                    playing = false
+                                    notifyChanged()
+                                }
+                            } catch (_: Throwable) {
+                            }
+                        }
                     }
-                }
-                .build()
-            focusRequest = req
-            am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        } else {
-            @Suppress("DEPRECATION")
-            am.requestAudioFocus(
-                { change ->
-                    if (change == AudioManager.AUDIOFOCUS_LOSS ||
-                        change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-                    ) {
-                        stopAll()
-                    }
-                },
-                AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
-            ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+                    .build()
+                focusRequest = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(
+                    { change ->
+                        if (change == AudioManager.AUDIOFOCUS_LOSS) {
+                            try {
+                                if (player?.isPlaying == true) {
+                                    player?.pause()
+                                    playing = false
+                                    notifyChanged()
+                                }
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    },
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
+                )
+            }
+        } catch (_: Throwable) {
         }
     }
 

@@ -100,6 +100,15 @@
 
         <!-- Search stays visible; share/info lives in the menu and on the title tap. -->
         <ImageButton
+            android:id="@+id/btnCall"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="مكالمة صوتية"
+            android:padding="8dp"
+            android:src="@drawable/ic_call" />
+
+        <ImageButton
             android:id="@+id/btnSearch"
             android:layout_width="48dp"
             android:layout_height="48dp"

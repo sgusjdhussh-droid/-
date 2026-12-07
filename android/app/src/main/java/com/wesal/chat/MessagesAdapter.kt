@@ -462,6 +462,7 @@ class MessagesAdapter(
             tvBody.setTextColor(metaTextColor)
             bubble.setBackgroundResource(R.drawable.bg_date_pill)
             tvBody.text = when (m.systemEvent) {
+                "call_log" -> m.text.ifBlank { "📞 مكالمة صوتية" }
                 "screenshot" -> if (m.senderDeviceId == myDeviceId) {
                     "📸 أخذت لقطة شاشة — ووصل تنبيه للطرف الآخر"
                 } else {

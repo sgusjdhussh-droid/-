@@ -185,6 +185,7 @@ class ChatActivity : AppCompatActivity() {
         }
 
         setupHeader()
+        setupCallTransport()
         setupFocusReply()
         setupRecyclerView()
         setupComposer()
@@ -316,6 +317,9 @@ class ChatActivity : AppCompatActivity() {
             overridePendingTransition(R.anim.activity_close_enter, R.anim.activity_close_exit)
         }
         val isPhoneDm = room.isPhoneDm()
+        // 1:1 voice calls live on the header (never in groups in v1).
+        b.btnCall.visibility = if (room.isGroup) View.GONE else View.VISIBLE
+        b.btnCall.setOnClickListener { startOutgoingCall() }
         b.headerTitleBox.setOnClickListener { showShareCodeDialog() }
         // The pulse itself is tappable: tap reveals the exact last-seen
         // for 3 s, tap again hides it. Discoverable without a stopwatch.
@@ -2252,6 +2256,12 @@ class ChatActivity : AppCompatActivity() {
                         }
                     }
                     for (dm in decryptedList) {
+                        // Call signals ride this channel but are not chat
+                        // messages: route them, never store/render them.
+                        if (dm.callJson.isNotBlank()) {
+                            if (dm.senderDeviceId != deviceId) routeCallSignal(dm)
+                            continue
+                        }
                         val existingIdx = messages.indexOfFirst {
                             (it.id > 0L && it.id == dm.id) ||
                                 (dm.clientMsgId.isNotEmpty() && it.clientMsgId == dm.clientMsgId && it.senderDeviceId == dm.senderDeviceId)
@@ -3139,6 +3149,102 @@ class ChatActivity : AppCompatActivity() {
         ta.submitList(rows) {
             if (rows.isNotEmpty()) tb.rvThread.scrollToPosition(rows.size - 1)
         }
+    }
+
+    // ---------------- 📞 1:1 voice calls (signalling over E2E messages) ----------------
+
+    /** Wires CallManager's transport + end-of-call logging to this room. */
+    private fun setupCallTransport() {
+        CallManager.transport = { targetRoom, callJson ->
+            if (targetRoom == room.roomHash) {
+                val msg = ChatMessage(
+                    id = 0L,
+                    rev = 0L,
+                    clientMsgId = java.util.UUID.randomUUID().toString(),
+                    senderDeviceId = deviceId,
+                    msgType = "text",
+                    callJson = callJson,
+                    createdAtMs = System.currentTimeMillis(),
+                    sendState = SendState.SENDING
+                )
+                uploadMessage(msg)
+            }
+        }
+        CallManager.onCallEnded = { reason, callId, wasCaller, endedRoom, durationMs ->
+            if (endedRoom == room.roomHash) {
+                runOnUiThread { appendCallLog(reason, callId, wasCaller, durationMs) }
+            }
+        }
+    }
+
+    private fun startOutgoingCall() {
+        if (room.isGroup) return
+        if (CallManager.isBusy()) {
+            Toast.makeText(this, "في مكالمة شغالة بالفعل 📞", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.RECORD_AUDIO
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            androidx.core.app.ActivityCompat.requestPermissions(
+                this, arrayOf(android.Manifest.permission.RECORD_AUDIO), 9917
+            )
+            Toast.makeText(this, "محتاج إذن المايك عشان المكالمة 🎙️", Toast.LENGTH_SHORT).show()
+            return
+        }
+        CallManager.startCall(room.roomHash, room.effectiveTitle())
+        startActivity(Intent(this, CallActivity::class.java))
+    }
+
+    /** Routes an incoming call signal; opens the call screen on offers. */
+    private fun routeCallSignal(dm: ChatMessage) {
+        val fresh = System.currentTimeMillis() - dm.createdAtMs < 90_000L
+        if (!fresh) return
+        val type = try {
+            org.json.JSONObject(dm.callJson).optString("type", "")
+        } catch (_: Throwable) {
+            ""
+        }
+        val consumed = CallManager.onSignal(room.roomHash, room.effectiveTitle(), dm.callJson)
+        if (consumed && type == "offer" && CallManager.state == CallManager.State.INCOMING) {
+            startActivity(Intent(this, CallActivity::class.java))
+        }
+    }
+
+    /** Local-only call-log line (never uploaded — each side logs itself). */
+    private fun appendCallLog(reason: String, callId: String, wasCaller: Boolean, durationMs: Long) {
+        val key = "calllog_" + callId + if (wasCaller) "_out" else "_in"
+        if (messages.any { it.clientMsgId == key }) return
+        val dur = CallManager.durationText(durationMs)
+        val text = when {
+            durationMs > 0 && wasCaller -> "📞 مكالمة صوتية صادرة • $dur"
+            durationMs > 0 -> "📞 مكالمة صوتية واردة • $dur"
+            reason == "missed" && wasCaller -> "📞 مكالمة صادرة • فائتة"
+            reason == "missed" -> "📞 مكالمة فائتة"
+            reason == "declined" && wasCaller -> "📞 مكالمة صادرة • مرفوضة"
+            reason == "declined" -> "📞 مكالمة واردة • مرفوضة"
+            reason == "busy" -> "📞 مكالمة صادرة • مشغول"
+            reason == "failed" -> "⚠️ فشل الاتصال — الشبكة غير مستقرة"
+            wasCaller -> "📞 مكالمة صوتية صادرة"
+            else -> "📞 مكالمة صوتية واردة"
+        }
+        messages.add(
+            ChatMessage(
+                id = 0L,
+                rev = 0L,
+                clientMsgId = key,
+                senderDeviceId = deviceId,
+                msgType = "text",
+                text = text,
+                systemEvent = "call_log",
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENT
+            )
+        )
+        sortAndDedupeMessages()
+        persistCache()
+        renderMessages(scrollToEnd = false)
     }
 
     /** Sends a reply INSIDE the thread (never in the main timeline). */

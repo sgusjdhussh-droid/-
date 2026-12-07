@@ -173,6 +173,9 @@ data class ChatMessage(
     val reply: ReplyRef? = null,
     /** «الخيط»: clientMsgId of the thread root; blank = main timeline. */
     val threadRootId: String = "",
+    /** Call signalling payload (JSON string of the "call" object); blank
+     *  for normal messages. Signals never render as chat messages. */
+    val callJson: String = "",
     val reactions: Map<String, String> = emptyMap(),
     val isDeleted: Boolean = false,
     val forwarded: Boolean = false,
@@ -225,6 +228,12 @@ data class ChatMessage(
         }
         if (reply != null) put("r", reply.toJson())
         if (threadRootId.isNotBlank()) put("th", threadRootId)
+        if (callJson.isNotBlank()) {
+            try {
+                put("call", JSONObject(callJson))
+            } catch (_: Throwable) {
+            }
+        }
     }.toString()
 
     fun toCacheJson(): JSONObject = JSONObject().apply {

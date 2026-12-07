@@ -509,6 +509,28 @@ object CallManager {
         }
     }
 
+    /** Test-only: returns the machine to a pristine IDLE between cases. */
+    fun resetForTesting() {
+        disarmRingTimeout()
+        stopHeartbeat()
+        state = State.IDLE
+        callId = ""
+        roomHash = ""
+        peerName = ""
+        isCaller = false
+        activeSinceMs = 0L
+        remoteDurationMs = 0L
+        remoteOfferSdp = ""
+        myOfferTs = 0L
+        suppressNextLog = false
+        latestStats = null
+        seenSignals.clear()
+        engine = null
+        transport = null
+        listener = null
+        onCallEnded = null
+    }
+
     /** Duration of the just-ended call for the log line, if it was active. */
     fun durationText(durationMs: Long): String {
         val totalSec = (durationMs / 1000).toInt()

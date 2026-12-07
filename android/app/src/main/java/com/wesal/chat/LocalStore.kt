@@ -127,6 +127,18 @@ class LocalStore(context: Context) {
 
     fun isSendSoundEnabled(): Boolean = prefs.getBoolean(KEY_SEND_SOUND, true)
 
+    /** Thread roots hidden on THIS device only (their replies stay intact
+     *  for everyone else — hiding is not deleting). */
+    fun getHiddenThreadRoots(roomHash: String): Set<String> =
+        prefs.getStringSet("hidden_threads_$roomHash", emptySet()) ?: emptySet()
+
+    fun hideThreadRoot(roomHash: String, rootClientId: String) {
+        val key = "hidden_threads_$roomHash"
+        val cur = (prefs.getStringSet(key, emptySet()) ?: emptySet()).toMutableSet()
+        cur.add(rootClientId)
+        prefs.edit().putStringSet(key, cur).apply()
+    }
+
     /** «الخيط»: show thread badges under root messages (default on). */
     fun isThreadBadgesEnabled(): Boolean = prefs.getBoolean(KEY_THREAD_BADGES, true)
 

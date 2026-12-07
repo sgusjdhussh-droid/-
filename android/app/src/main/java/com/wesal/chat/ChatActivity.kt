@@ -2384,26 +2384,43 @@ class ChatActivity : AppCompatActivity() {
         val alive = messages.filter {
             !(it.disappearSec > 0 && it.id > 0L && nowMs - it.createdAtMs > it.disappearSec * 1000L)
         }
-        // «الخيط» index (in-memory, rebuilt from the decrypted list —
-        // lookups after this are O(1) by root id): counts for badges,
-        // last-reply snippets for 1-1 chats only.
-        val threadReplies = alive.filter { it.threadRootId.isNotBlank() && !it.isDeleted }
-        if (::adapter.isInitialized) {
-            adapter.threadCounts = threadReplies.groupingBy { it.threadRootId }.eachCount()
-            adapter.threadSnippets = if (!room.isGroup) {
+        // «الخيط» index: a cheap allocation-free fingerprint of the
+        // thread-relevant fields gates the real build — grouping only
+        // happens when a thread actually changed, never per render.
+        val hiddenRoots = store.getHiddenThreadRoots(room.roomHash)
+        var fp = alive.size
+        for (m in alive) {
+            fp = fp * 31 + m.clientMsgId.hashCode()
+            fp = fp * 31 + m.threadRootId.hashCode()
+            if (m.isDeleted) fp = fp * 31 + 7
+        }
+        fp = fp * 31 + hiddenRoots.hashCode()
+        if (fp != threadIndexFingerprint) {
+            threadIndexFingerprint = fp
+            val threadReplies = alive.filter {
+                it.threadRootId.isNotBlank() && !it.isDeleted &&
+                    it.threadRootId !in hiddenRoots
+            }
+            threadCountsCache = threadReplies.groupingBy { it.threadRootId }.eachCount()
+            threadSnippetsCache = if (!room.isGroup) {
                 threadReplies.groupBy { it.threadRootId }.mapValues { (_, rs) ->
                     rs.maxByOrNull { it.createdAtMs }?.summaryPreview()?.take(40).orEmpty()
                 }
             } else {
                 emptyMap()
             }
+        }
+        if (::adapter.isInitialized) {
+            adapter.threadCounts = threadCountsCache
+            adapter.threadSnippets = threadSnippetsCache
             adapter.threadBadgesEnabled = store.isThreadBadgesEnabled()
         }
 
         val visible = if (searchQuery.isNotBlank()) {
             alive.filter {
-                !it.isDeleted && (it.text.contains(searchQuery, ignoreCase = true) ||
-                    (it.msgType == "file" && it.fileName.contains(searchQuery, ignoreCase = true)))
+                !it.isDeleted && it.threadRootId !in hiddenRoots &&
+                    (it.text.contains(searchQuery, ignoreCase = true) ||
+                        (it.msgType == "file" && it.fileName.contains(searchQuery, ignoreCase = true)))
             }
         } else {
             // Thread replies live only inside their thread.
@@ -2774,6 +2791,11 @@ class ChatActivity : AppCompatActivity() {
 
     // ---------------- «الخيط» (threads, level-1, payload-embedded) ----------------
 
+    /** Cached thread index (rebuilt only when the fingerprint changes). */
+    private var threadIndexFingerprint: Int = Int.MIN_VALUE
+    private var threadCountsCache: Map<String, Int> = emptyMap()
+    private var threadSnippetsCache: Map<String, String> = emptyMap()
+
     /** Root clientMsgId of the currently open thread sheet, if any. */
     private var openThreadRootId: String? = null
     private var threadAdapter: MessagesAdapter? = null
@@ -2846,9 +2868,14 @@ class ChatActivity : AppCompatActivity() {
             root.isDeleted -> "🧵 الرسالة الأصلية اتحذفت — الردود لسه مقروءة"
             else -> "🧵 " + root.summaryPreview().take(280)
         }
-        val replies = messages
-            .filter { it.threadRootId == rootId }
-            .sortedBy { it.createdAtMs }
+        val threadHidden = rootId in store.getHiddenThreadRoots(room.roomHash)
+        val replies = if (threadHidden) {
+            emptyList()
+        } else {
+            messages
+                .filter { it.threadRootId == rootId }
+                .sortedBy { it.createdAtMs }
+        }
         tb.tvThreadEmpty.visibility = if (replies.isEmpty()) View.VISIBLE else View.GONE
         val rows = ArrayList<ChatRow>(replies.size + 4)
         var lastDay = ""
@@ -2939,22 +2966,24 @@ class ChatActivity : AppCompatActivity() {
             renderMessages(scrollToEnd = false)
             return
         }
-        // Deleting a thread root deletes its whole thread (with warning).
+        // A thread root is never promised away for everyone: my message
+        // is deleted for everyone, and the whole thread is HIDDEN here.
+        // Other people's replies remain theirs — the wording says so.
         val threadCount = if (msg.threadRootId.isBlank()) {
             messages.count { it.threadRootId == msg.clientMsgId && !it.isDeleted }
         } else {
             0
         }
         MaterialAlertDialogBuilder(this)
-            .setTitle("حذف الرسالة للجميع؟")
+            .setTitle(if (threadCount > 0) "حذف الرسالة وإخفاء الخيط؟" else "حذف الرسالة للجميع؟")
             .setMessage(
                 if (threadCount > 0) {
-                    "حذف الرسالة هيحذف الخيط بالكامل ($threadCount رد) — من عندك ومن عند الطرف الآخر."
+                    "رسالتك هتتحذف عند الكل، والخيط ($threadCount رد) هيختفي من عندك انت بس. ردود الآخرين هتفضل عندهم زي ما هي."
                 } else {
                     "سيتم مسح محتوى الرسالة نهائياً من عندك ومن عند الطرف الآخر."
                 }
             )
-            .setPositiveButton("حذف") { _, _ ->
+            .setPositiveButton(if (threadCount > 0) "حذف وإخفاء" else "حذف") { _, _ ->
                 lifecycleScope.launch {
                     when (val res = SupabaseApi.deleteMessage(room.roomHash, deviceId, msg.id)) {
                         is ApiResult.Success -> {
@@ -2968,24 +2997,12 @@ class ChatActivity : AppCompatActivity() {
                                 )
                             }
                             if (threadCount > 0) {
-                                // Cascade: every reply in the thread goes too.
-                                val replies = messages.filter {
-                                    it.threadRootId == msg.clientMsgId && !it.isDeleted && it.id > 0L
-                                }
-                                for (r in replies) {
-                                    try {
-                                        SupabaseApi.deleteMessage(room.roomHash, deviceId, r.id)
-                                    } catch (_: Throwable) {
-                                    }
-                                    val ri = messages.indexOfFirst { it.id == r.id }
-                                    if (ri >= 0) {
-                                        messages[ri] = messages[ri].copy(
-                                            isDeleted = true,
-                                            text = "",
-                                            mediaBase64 = "",
-                                            reactions = emptyMap()
-                                        )
-                                    }
+                                // Local hide only — nobody else's data moves.
+                                store.hideThreadRoot(room.roomHash, msg.clientMsgId)
+                                if (openThreadRootId == msg.clientMsgId) {
+                                    openThreadRootId = null
+                                    threadAdapter = null
+                                    threadBinding = null
                                 }
                             }
                             updateRoomSummaryFromMessages()

@@ -84,17 +84,27 @@ class MessagesAdapter(
             val insetX = (10 * d).toInt()
             layer.setLayerInset(0, insetX, h - (6 * d).toInt(), insetX, (2 * d).toInt())
             bubble.foreground = layer
-            android.animation.ValueAnimator.ofInt(225, 0).apply {
+            val traceAnim = android.animation.ValueAnimator.ofInt(225, 0).apply {
                 duration = 2_000L
                 addUpdateListener { ink.alpha = it.animatedValue as Int }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: android.animation.Animator) {
                         if (bubble.foreground === layer) bubble.foreground = null
+                        if (bubble.getTag(R.id.wesal_trace_animator) === animation) {
+                            bubble.setTag(R.id.wesal_trace_animator, null)
+                        }
                     }
                 })
-                start()
             }
+            bubble.setTag(R.id.wesal_trace_animator, traceAnim)
+            traceAnim.start()
         }
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        // A recycled row must take no running animator with it.
+        holder.itemView.animate().cancel()
+        super.onViewRecycled(holder)
     }
 
     /** Message at an adapter position (for swipe gestures), or null for headers. */
@@ -136,8 +146,12 @@ class MessagesAdapter(
     /** Last ink-drop time for my messages (rapid-burst animation throttle). */
     private var lastMineAnimMs: Long = 0L
 
-    /** Reaction signature per message key, for the «الأثر» ink trace. */
-    private val reactionSigs = HashMap<String, Int>()
+    /**
+     * Per-message (total reaction count, my emoji) — the «الأثر» ink
+     * trace fires only when the count GROWS, and inside groups only for
+     * my own reactions or reactions on my own messages.
+     */
+    private val reactionSigs = HashMap<String, Pair<Int, String>>()
 
     /** Set to true by the host after the first render: only messages arriving afterwards animate in. */
     var animateNewMessages: Boolean = false
@@ -389,6 +403,8 @@ class MessagesAdapter(
         // Recycled-holder hygiene: location bubbles own the click, and the
         // read-more toggle must never leak into the next message.
         bubble.setOnClickListener(null)
+        (bubble.getTag(R.id.wesal_trace_animator) as? android.animation.ValueAnimator)?.cancel()
+        bubble.setTag(R.id.wesal_trace_animator, null)
         bubble.foreground = null
         tvExpand.visibility = View.GONE
         tvExpand.setOnClickListener(null)
@@ -781,15 +797,23 @@ class MessagesAdapter(
                     tvReactions.tag = label
                     UiKit.pop(tvReactions)
                 }
-                // «الأثر»: when the reaction set CHANGES on a message we
-                // have already shown, a thin ink stroke blooms under the
-                // bubble and dries out over ~2 s. First sight never traces.
+                // «الأثر»: a thin ink stroke blooms under the bubble and
+                // dries over ~2 s — but ONLY when reactions actually grow
+                // (an un-react or a swap never re-traces), and in groups
+                // only around my own activity. First sight never traces.
                 val traceKey = m.clientMsgId.ifBlank { "id:${m.id}" }
-                val sig = m.reactions.hashCode()
-                val prevSig = reactionSigs.put(traceKey, sig)
+                val total = m.reactions.values.count { it.isNotBlank() }
+                val myEmoji = m.reactions[myDeviceId].orEmpty()
+                val prevSig = reactionSigs.put(traceKey, total to myEmoji)
                 if (reactionSigs.size > 600) reactionSigs.clear()
-                if (prevSig != null && prevSig != sig && UiKit.animationsEnabled(ctx)) {
-                    traceInkStroke(bubble, ctx)
+                if (prevSig != null && total > prevSig.first &&
+                    UiKit.animationsEnabled(ctx)
+                ) {
+                    val inGroup = groupSenderNames.isNotEmpty()
+                    val mineInvolved = row.isMine || myEmoji != prevSig.second
+                    if (!inGroup || mineInvolved) {
+                        traceInkStroke(bubble, ctx)
+                    }
                 }
                 tvReactions.text = label
                 tvReactions.setOnClickListener { onLongPress(m) }

@@ -2,4 +2,5 @@
 <resources>
     <item name="wesal_pulse_animator" type="id" />
     <item name="wesal_folder_animator" type="id" />
+    <item name="wesal_trace_animator" type="id" />
 </resources>

@@ -69,8 +69,24 @@ class TypingDotsView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
-        stop()
+        // Hard stop: no animator (infinite or fade) survives the window.
+        animator?.cancel()
+        animator = null
+        animate().cancel()
+        alpha = 1f
+        phase = 0f
         super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        // When an ancestor hides us (strip collapsed, activity paused),
+        // pause the loop instead of drawing into the void.
+        if (visibility != VISIBLE) {
+            animator?.pause()
+        } else if (animator?.isPaused == true) {
+            animator?.resume()
+        }
     }
 
     override fun onDraw(canvas: Canvas) {

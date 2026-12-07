@@ -25,10 +25,12 @@ object SoundHelper {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         pool = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(attrs).build()
-        val sendFile = java.io.File(app.cacheDir, "paper_send.wav")
-        val receiveFile = java.io.File(app.cacheDir, "paper_receive.wav")
-        if (!sendFile.isFile) synthPaperWav(sendFile, kind = 0)
-        if (!receiveFile.isFile) synthPaperWav(receiveFile, kind = 1)
+        // filesDir, not cacheDir: the cache can be purged by the system,
+        // which would silently kill the sounds. Missing/empty regenerates.
+        val sendFile = java.io.File(app.filesDir, "paper_send.wav")
+        val receiveFile = java.io.File(app.filesDir, "paper_receive.wav")
+        if (!sendFile.isFile || sendFile.length() == 0L) synthPaperWav(sendFile, kind = 0)
+        if (!receiveFile.isFile || receiveFile.length() == 0L) synthPaperWav(receiveFile, kind = 1)
         sendSoundId = if (sendFile.isFile) {
             pool?.load(sendFile.absolutePath, 1) ?: 0
         } else {
@@ -91,6 +93,19 @@ object SoundHelper {
                     lp * env * env * 0.9
                 }
                 pcm[i] = (sample.coerceIn(-1.0, 1.0) * 32767.0 * 0.8).toInt().toShort()
+            }
+            // Normalize: never peak above -6 dBFS on any speaker.
+            var peak = 0
+            for (s in pcm) {
+                val a = kotlin.math.abs(s.toInt())
+                if (a > peak) peak = a
+            }
+            val ceiling = (32767 * 0.5).toInt()
+            if (peak > ceiling) {
+                val gain = ceiling.toDouble() / peak
+                for (i in pcm.indices) {
+                    pcm[i] = (pcm[i] * gain).toInt().toShort()
+                }
             }
             java.io.FileOutputStream(file).use { out ->
                 // Minimal WAV header (PCM, mono, 16-bit)

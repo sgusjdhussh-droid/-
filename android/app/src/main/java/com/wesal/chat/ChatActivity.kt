@@ -272,6 +272,17 @@ class ChatActivity : AppCompatActivity() {
         aiCompanionJob?.cancel()
         aiCompanionJob = null
         WesalApp.activeRoomHash = null
+        // No infinite animator may outlive the visible chat: the ink blot
+        // and the presence pulse stop here; onResume -> updateHeaderText
+        // restarts whichever state is current.
+        try {
+            cancelTypingStripHide()
+            b.typingStrip.removeCallbacks(typingStripHideRunnable)
+            b.viewOnlineDot.removeCallbacks(lastSeenRevealRunnable)
+            b.typingDots.stop()
+            UiKit.stopPulse(b.viewOnlineDot)
+        } catch (_: Throwable) {
+        }
         super.onPause()
     }
 
@@ -304,6 +315,17 @@ class ChatActivity : AppCompatActivity() {
         }
         val isPhoneDm = room.isPhoneDm()
         b.headerTitleBox.setOnClickListener { showShareCodeDialog() }
+        // The pulse itself is tappable: tap reveals the exact last-seen
+        // for 3 s, tap again hides it. Discoverable without a stopwatch.
+        b.viewOnlineDot.setOnClickListener {
+            if (room.isGroup) return@setOnClickListener
+            lastSeenRevealed = !lastSeenRevealed
+            b.viewOnlineDot.removeCallbacks(lastSeenRevealRunnable)
+            if (lastSeenRevealed) {
+                b.viewOnlineDot.postDelayed(lastSeenRevealRunnable, 3_000L)
+            }
+            updateHeaderText()
+        }
         // Presence is pulse-first now; the exact last-seen clock is one
         // deliberate long-press away (never ambient, never a stopwatch).
         b.headerTitleBox.setOnLongClickListener {
@@ -432,6 +454,26 @@ class ChatActivity : AppCompatActivity() {
     /** True while the presence dot shows the still grey "away" state. */
     private var presenceStaticDot = false
 
+    /** Exact last-seen temporarily revealed by tapping the pulse dot. */
+    private var lastSeenRevealed = false
+    private val lastSeenRevealRunnable = Runnable {
+        lastSeenRevealed = false
+        updateHeaderText()
+    }
+
+    /** One-line presence summary for info screens (always visible there). */
+    private fun presenceInfoLine(): String {
+        val ps = partnerStatus
+        return when {
+            room.isGroup -> "👥 الحضور الفردي بيبان من قائمة الأعضاء"
+            ps == null -> "🕐 آخر ظهور: لسه بيتصل بالخادم…"
+            ps.isOnline -> "🌿 متاح دلوقتي"
+            ps.lastSeenMs > 0L -> "🕐 آخر ظهور: " +
+                TimeFormatter.formatLastSeen(ps.lastSeenMs, lastServerNowMs)
+            else -> "🌫️ آخر ظهور مخفي من الطرف التاني"
+        }
+    }
+
     /**
      * Presence by SHAPE as well as colour (colour-blind safe):
      * filled disc = available, hollow ring = away, orange disc with a
@@ -540,7 +582,12 @@ class ChatActivity : AppCompatActivity() {
                 b.viewOnlineDot.visibility = View.VISIBLE
                 presenceStaticDot = true
                 tintPresenceDot(3)
-                b.tvPartnerStatus.text = "مش متاح دلوقتي 💤"
+                b.tvPartnerStatus.text = when {
+                    lastSeenRevealed && ps.lastSeenMs > 0L ->
+                        "آخر ظهور: " + TimeFormatter.formatLastSeen(ps.lastSeenMs, lastServerNowMs)
+                    lastSeenRevealed -> "آخر ظهور مخفي 🌫️"
+                    else -> "مش متاح دلوقتي 💤"
+                }
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
                 scheduleTypingStripHide()
             }
@@ -4246,6 +4293,9 @@ class ChatActivity : AppCompatActivity() {
             if (!room.isGroup && room.partnerAbout.isNotBlank()) {
                 append(room.partnerAbout).append("\n\n")
             }
+            if (!room.isGroup) {
+                append(presenceInfoLine()).append("\n\n")
+            }
             append("🔒 مشفّرة طرف لطرف (ECDH P-256 + AES-256-GCM)\nالمفاتيح على الأجهزة فقط — ولا حتى السيرفر يقدر يقرأ الرسائل")
             if (room.iBlocked) append("\n\n⚠️ أنت حظرت هذا الاتصال")
             if (room.blockedMe) append("\n\n⚠️ هذا الاتصال حظرك")
@@ -4367,6 +4417,7 @@ class ChatActivity : AppCompatActivity() {
                 .setTitle("🔒 محادثة خاصة ومشفّرة")
                 .setMessage(
                     "مربوطة تلقائياً ومقفولة على جهازك وجهاز «${room.effectiveTitle()}» فقط.\n\n" +
+                        presenceInfoLine() + "\n\n" +
                         "• تبادل المفاتيح: ECDH P-256\n" +
                         "• التشفير: AES-256-GCM (طرف لطرف)\n" +
                         "• بصمة الغرفة: ${room.roomHash.take(12).uppercase()}"

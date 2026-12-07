@@ -1476,28 +1476,43 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Last fold-out time: rapid successive archives skip the animation. */
+    private var lastFoldMs: Long = 0L
+
     private fun toggleArchiveRoom(room: SavedRoom) {
         val nowArchived = !room.archived
         val applyChange = {
             store.updateRoom(room.roomHash) { it.copy(archived = nowArchived) }
             lastRoomsUiSnapshot = null
             refreshRoomsUi()
-            Toast.makeText(
-                this,
-                if (nowArchived) "اتأرشفت 📥 — هتلاقيها في «المحادثات المؤرشفة»" else "رجعت لقائمة المحادثات 📤",
-                Toast.LENGTH_SHORT
-            ).show()
+            if (nowArchived) {
+                // Archiving always offers an immediate way back.
+                com.google.android.material.snackbar.Snackbar.make(
+                    b.rvRooms,
+                    "اتأرشفت «${room.effectiveTitle()}» 📥",
+                    com.google.android.material.snackbar.Snackbar.LENGTH_LONG
+                ).setAction("تراجع") {
+                    store.updateRoom(room.roomHash) { it.copy(archived = false) }
+                    lastRoomsUiSnapshot = null
+                    refreshRoomsUi()
+                }.show()
+            } else {
+                Toast.makeText(this, "رجعت لقائمة المحادثات 📤", Toast.LENGTH_SHORT).show()
+            }
         }
         // Archiving folds the paper away first («الطي» fold-lite);
-        // unarchiving stays instant.
+        // unarchiving stays instant. Bursts (<500 ms apart) skip the
+        // fold so successive archives don't shake the list.
         if (nowArchived && ::adapter.isInitialized) {
+            val nowMs = System.currentTimeMillis()
             val pos = adapter.currentList.indexOfFirst { it.roomHash == room.roomHash }
             val rowView = if (pos >= 0) {
                 b.rvRooms.findViewHolderForAdapterPosition(pos)?.itemView
             } else {
                 null
             }
-            if (rowView != null) {
+            if (rowView != null && nowMs - lastFoldMs >= 500L) {
+                lastFoldMs = nowMs
                 adapter.playFoldOut(rowView) { applyChange() }
                 return
             }

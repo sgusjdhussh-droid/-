@@ -25,6 +25,36 @@ object NotificationHelper {
     const val CHANNEL_UPDATES = "wesal_updates_v1"
     const val SERVICE_NOTIF_ID = 9001
 
+    /**
+     * True when a decrypted payload is a call signal. Signals must never
+     * surface as raw JSON in room previews or fire message alerts.
+     */
+    fun isCallSignalPayload(plain: String): Boolean = try {
+        JSONObject(plain).has("call")
+    } catch (_: Throwable) {
+        false
+    }
+
+    /** Room-list preview for a decrypted payload (call-aware). */
+    fun payloadPreview(plain: String): String = try {
+        val o = JSONObject(plain)
+        val call = o.optJSONObject("call")
+        when {
+            call != null -> when (call.optString("type")) {
+                "end" -> {
+                    val d = call.optLong("duration", 0L)
+                    if (d > 0) "📞 مكالمة صوتية • " + CallManager.durationText(d) else "📞 مكالمة"
+                }
+                "decline", "busy" -> "📞 مكالمة لم تكتمل"
+                else -> "📞 مكالمة صوتية"
+            }
+            o.optString("sys") == "screenshot" -> "📸 تنبيه: حد أخذ لقطة شاشة من المحادثة"
+            else -> o.optString("t", plain).ifBlank { "رسالة جديدة" }
+        }
+    } catch (_: Throwable) {
+        plain
+    }
+
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -244,17 +274,7 @@ object NotificationHelper {
                         dm.latestMsgType == "location" -> "📍 موقع"
                         dm.latestPayloadEnc.isNotEmpty() -> {
                             val plain = CryptoManager.decryptString(dm.latestPayloadEnc, key)
-                            if (plain != null) {
-                                try {
-                                    val pObj = JSONObject(plain)
-                                    if (pObj.optString("sys") == "screenshot") "📸 تنبيه: حد أخذ لقطة شاشة من المحادثة"
-                                    else pObj.optString("t", plain).ifBlank { "رسالة جديدة" }
-                                } catch (_: Throwable) {
-                                    plain
-                                }
-                            } else {
-                                "رسالة مشفّرة جديدة"
-                            }
+                            if (plain != null) payloadPreview(plain) else "رسالة مشفّرة جديدة"
                         }
                         else -> existing?.lastPreview.orEmpty()
                     }
@@ -262,7 +282,11 @@ object NotificationHelper {
                     val prevNotified = existing?.lastNotifiedId ?: 0L
                     val prevRead = maxOf(existing?.lastReadId ?: 0L, dm.myLastReadId)
                     val isFromPartner = dm.latestSenderId.isNotEmpty() && dm.latestSenderId != deviceId
-                    val shouldAlert = !dm.iBlocked &&
+                    val latestIsCall = dm.latestPayloadEnc.isNotEmpty() &&
+                        !store.isChatLocked(dm.roomHash) &&
+                        (CryptoManager.decryptString(dm.latestPayloadEnc, key)
+                            ?.let { isCallSignalPayload(it) } == true)
+                    val shouldAlert = !latestIsCall && !dm.iBlocked &&
                         isFromPartner &&
                         dm.unreadCount > 0 &&
                         !dm.latestDeleted &&
@@ -360,10 +384,7 @@ object NotificationHelper {
                         g.latestMsgType == "location" -> "📍 موقع"
                         g.latestPayloadEnc.isNotEmpty() -> {
                             val plain = CryptoManager.decryptString(g.latestPayloadEnc, groupKey)
-                            if (plain != null) {
-                                try { JSONObject(plain).optString("t", plain).ifBlank { "رسالة جديدة" } }
-                                catch (_: Throwable) { plain }
-                            } else "رسالة مشفّرة جديدة"
+                            if (plain != null) payloadPreview(plain) else "رسالة مشفّرة جديدة"
                         }
                         else -> existing?.lastPreview.orEmpty()
                     }
@@ -431,21 +452,16 @@ object NotificationHelper {
                 info.latestMsgType == "location" -> "📍 موقع"
                 info.latestPayloadEnc.isNotEmpty() -> {
                     val plain = CryptoManager.decryptString(info.latestPayloadEnc, key)
-                    if (plain != null) {
-                        try {
-                            JSONObject(plain).optString("t", plain).ifBlank { "رسالة جديدة" }
-                        } catch (_: Throwable) {
-                            plain
-                        }
-                    } else {
-                        "رسالة مشفّرة جديدة"
-                    }
+                    if (plain != null) payloadPreview(plain) else "رسالة مشفّرة جديدة"
                 }
                 else -> saved.lastPreview
             }
 
             val isFromPartner = info.latestSenderId.isNotEmpty() && info.latestSenderId != deviceId
-            val shouldAlert = isFromPartner &&
+            val latestIsCall = info.latestPayloadEnc.isNotEmpty() &&
+                (CryptoManager.decryptString(info.latestPayloadEnc, key)
+                    ?.let { isCallSignalPayload(it) } == true)
+            val shouldAlert = !latestIsCall && isFromPartner &&
                 info.unreadCount > 0 &&
                 !info.latestDeleted &&
                 info.latestMsgId > saved.lastNotifiedId &&

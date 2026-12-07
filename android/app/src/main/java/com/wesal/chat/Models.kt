@@ -188,6 +188,7 @@ data class ChatMessage(
     val decryptFailed: Boolean = false
 ) {
     fun summaryPreview(): String = when {
+        callJson.isNotBlank() -> "📞 مكالمة صوتية"
         systemEvent == "screenshot" -> "📸 تنبيه: لقطة شاشة من المحادثة"
         isDeleted -> "🚫 رسالة محذوفة"
         decryptFailed -> "🔒 رسالة مشفّرة"

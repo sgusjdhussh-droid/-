@@ -23,6 +23,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wesal.chat.databinding.ActivityAiChatBinding
 import com.wesal.chat.databinding.ItemAiAiBinding
+import com.wesal.chat.databinding.ItemAiImageBinding
 import com.wesal.chat.databinding.ItemAiTypingBinding
 import com.wesal.chat.databinding.ItemAiUserBinding
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ class AiChatActivity : AppCompatActivity() {
     private sealed interface AiRow {
         data class User(val text: String) : AiRow
         data class Ai(val text: String) : AiRow
+        data class AiImage(val fileName: String, val prompt: String) : AiRow
         data object Typing : AiRow
     }
 
@@ -103,6 +105,7 @@ class AiChatActivity : AppCompatActivity() {
         override fun getItemViewType(position: Int): Int = when (rows[position]) {
             is AiRow.User -> 0
             is AiRow.Ai -> 1
+            is AiRow.AiImage -> 3
             AiRow.Typing -> 2
         }
 
@@ -111,6 +114,7 @@ class AiChatActivity : AppCompatActivity() {
             return when (viewType) {
                 0 -> object : RecyclerView.ViewHolder(ItemAiUserBinding.inflate(inflater, parent, false).root) {}
                 1 -> object : RecyclerView.ViewHolder(ItemAiAiBinding.inflate(inflater, parent, false).root) {}
+                3 -> object : RecyclerView.ViewHolder(ItemAiImageBinding.inflate(inflater, parent, false).root) {}
                 else -> object : RecyclerView.ViewHolder(ItemAiTypingBinding.inflate(inflater, parent, false).root) {}
             }
         }
@@ -130,6 +134,23 @@ class AiChatActivity : AppCompatActivity() {
                     vb.tvAiAiText.text = row.text
                     copyOnLongPress(vb.tvAiAiText, row.text)
                     if (animatedRows.add(position)) UiKit.animateEntrance(holder.itemView, fromEnd = true)
+                }
+                is AiRow.AiImage -> {
+                    val vb = ItemAiImageBinding.bind(holder.itemView)
+                    val file = aiImageFile(row.fileName)
+                    val bmp = try {
+                        if (file.isFile) android.graphics.BitmapFactory.decodeFile(file.absolutePath) else null
+                    } catch (_: Throwable) { null }
+                    if (bmp != null) vb.imgAiGenerated.setImageBitmap(bmp)
+                    vb.tvAiImgCaption.text = "🎨 «${row.prompt}» — دوس على الصورة لتكبيرها"
+                    vb.imgAiGenerated.setOnClickListener {
+                        startActivity(
+                            Intent(this@AiChatActivity, ImageViewerActivity::class.java)
+                                .putExtra(ImageViewerActivity.EXTRA_IMAGE_PATH, file.absolutePath)
+                                .putExtra(ImageViewerActivity.EXTRA_META, "🎨 صورة مولّدة: ${row.prompt}")
+                        )
+                    }
+                    if (animatedRows.add(position)) UiKit.animateEntrance(holder.itemView, fromEnd = false)
                 }
                 AiRow.Typing -> {
                     val vb = ItemAiTypingBinding.bind(holder.itemView)
@@ -182,7 +203,7 @@ class AiChatActivity : AppCompatActivity() {
             rows.add(
                 AiRow.Ai(
                     "أهلاً يا صاحبي! 👋 أنا ${store.getAiName()}.\n" +
-                        "📷 وابعتلي صورة من زرار الصورة وهفهمها وأوصفها لك. وتقدر تغيّر اسمي من ⚙️ فوق.\n" +
+                        "📷 وابعتلي صورة من زرار الصورة وهفهمها وأوصفها لك، و🎨 من زرار الفرشة أو اكتب «ارسم...» وأنا أولّد لك صورة من وصفك. وتقدر تغيّر اسمي من ⚙️ فوق.\n" +
                         "🎙️ وابعتلي ريكورد من زرار المايك وهسمعه وأرد عليك — ومن 📞 فوق اعمل معايا مكالمة صوتية كاملة بصوتي العربي!\n" +
                         "أقدر أترجم، ألخّص، أعيد صياغة كلامك، أقترح ردود، وأحسب — اكتب أو الصق أي نص تحت.\n" +
                         "✨ مجاني بالكامل ومن غير مفتاح، ولو النت قطع بكمل على جهازك من غير إنترنت.\n" +
@@ -190,7 +211,14 @@ class AiChatActivity : AppCompatActivity() {
                 )
             )
         } else {
-            for ((role, text) in history) rows.add(if (role == "user") AiRow.User(text) else AiRow.Ai(text))
+            for ((role, text) in history) {
+                val img = if (role == "ai") parseAiImageToken(text) else null
+                when {
+                    img != null -> rows.add(AiRow.AiImage(img.first, img.second))
+                    role == "user" -> rows.add(AiRow.User(text))
+                    else -> rows.add(AiRow.Ai(text))
+                }
+            }
         }
         adapter.notifyDataSetChanged()
         scrollToEnd(instant = true)
@@ -202,6 +230,8 @@ class AiChatActivity : AppCompatActivity() {
         }
         b.btnAiSettings.setOnClickListener { showAiSettings() }
         b.btnAiSend.setOnClickListener { sendCurrent() }
+        b.btnAiDraw.setOnClickListener { onDrawButton() }
+        Motion.pressable(b.btnAiDraw)
         b.tvAiTitle.text = store.getAiName()
         b.tvAiTitle.setOnClickListener { promptAiName() }
         b.btnAiImage.setOnClickListener {
@@ -326,9 +356,16 @@ class AiChatActivity : AppCompatActivity() {
 
     private val scheduleHints = listOf("ابعت", "إبعت", "ابعتل", "فكرني", "ذكّرني", "ذكرني", "ابعتله", "ابعت لها")
 
+    private val drawHints = listOf("ارسم", "ارسمل", "ولد صورة", "ولّد صورة", "توليد صورة", "اعمل صورة", "اعملي صورة", "draw ")
+
     /** Multi-turn chat: real conversation history goes to the provider chain. */
     private fun sendChat(userText: String) {
         if (sending) return
+        val trimmed = userText.trim()
+        if (drawHints.any { trimmed.startsWith(it) }) {
+            generateImageFlow(trimmed)
+            return
+        }
         if (scheduleHints.any { userText.contains(it) }) {
             attemptSchedule(userText)
             return
@@ -587,6 +624,87 @@ class AiChatActivity : AppCompatActivity() {
         pendingAiImageB64 = null
         pendingAiImageBmp = null
         b.aiImagePreview.visibility = View.GONE
+    }
+
+    private fun aiImageDir(): java.io.File = java.io.File(cacheDir, "ai_images").apply { mkdirs() }
+
+    private fun aiImageFile(fileName: String): java.io.File = java.io.File(aiImageDir(), fileName)
+
+    private fun parseAiImageToken(text: String): Pair<String, String>? {
+        if (!text.startsWith("[[AIIMG:")) return null
+        val rest = text.removePrefix("[[AIIMG:")
+        val fileName = rest.substringBefore("]]", "")
+        if (fileName.isBlank()) return null
+        return fileName to rest.substringAfter("]]", "")
+    }
+
+    private fun onDrawButton() {
+        val typed = b.etAiInput.text?.toString()?.trim().orEmpty()
+        if (typed.isNotBlank()) {
+            b.etAiInput.text?.clear()
+            generateImageFlow(typed)
+            return
+        }
+        val input = android.widget.EditText(this).apply {
+            hint = "اوصف الصورة اللي في دماغك… مثال: قطة لابسة نضارة على البحر وقت الغروب"
+            setSingleLine(false)
+            maxLines = 3
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🎨 أولّد لك صورة")
+            .setView(input)
+            .setPositiveButton("ولّد 🎨") { _, _ ->
+                val desc = input.text?.toString()?.trim().orEmpty()
+                if (desc.isNotBlank()) generateImageFlow(desc)
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Text-to-image: user describes it, the AI paints and shows it inline. */
+    private fun generateImageFlow(rawPrompt: String) {
+        if (sending) return
+        var prompt = rawPrompt.trim()
+        for (hint in drawHints) {
+            if (prompt.startsWith(hint)) {
+                prompt = prompt.removePrefix(hint).trim().trimStart(':', '：', '-', ' ').trim()
+                break
+            }
+        }
+        if (prompt.isBlank()) {
+            Toast.makeText(this, "اوصف الصورة الأول 🎨", Toast.LENGTH_SHORT).show()
+            return
+        }
+        sending = true
+        addRow(AiRow.User("🎨 ارسم لي: $prompt"))
+        history.add("user" to "🎨 طلب توليد صورة: $prompt")
+        addRow(AiRow.Typing)
+        Toast.makeText(this, "🎨 جاري توليد الصورة… ثواني", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val bytes = AiHelper.generateImage(prompt)
+            removeTypingRow()
+            sending = false
+            if (bytes != null) {
+                val fileName = "ai_${System.currentTimeMillis()}.jpg"
+                val saved = withContext(Dispatchers.IO) {
+                    try {
+                        aiImageFile(fileName).writeBytes(bytes)
+                        true
+                    } catch (_: Throwable) {
+                        false
+                    }
+                }
+                if (saved) {
+                    addRow(AiRow.AiImage(fileName, prompt))
+                    history.add("ai" to "[[AIIMG:$fileName]]$prompt")
+                } else {
+                    addRow(AiRow.Ai("🎨 الصورة اتولدت بس مقدرتش أحفظها على الجهاز. جرّب تاني."))
+                }
+            } else {
+                addRow(AiRow.Ai("🎨 خدمة توليد الصور مشغولة اللحظة دي. جرّب تاني كمان شوية، أو غيّر الوصف شوية."))
+            }
+            store.saveAiHistory(history)
+        }
     }
 
     /** Sends the pending photo (with optional caption) to vision. */

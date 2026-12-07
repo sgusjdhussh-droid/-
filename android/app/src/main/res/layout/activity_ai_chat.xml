@@ -167,6 +167,16 @@
             android:paddingVertical="6dp">
 
             <ImageButton
+                android:id="@+id/btnAiDraw"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="bottom"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="توليد صورة بالذكاء الاصطناعي"
+                android:padding="9dp"
+                android:src="@drawable/ic_draw" />
+
+            <ImageButton
                 android:id="@+id/btnAiImage"
                 android:layout_width="48dp"
                 android:layout_height="48dp"

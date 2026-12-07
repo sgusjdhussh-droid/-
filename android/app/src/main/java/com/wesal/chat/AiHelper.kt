@@ -90,6 +90,57 @@ object AiHelper {
         ApiResult.Success("📷 الصورة وصلت، بس خدمة تحليل الصور مشغولة اللحظة دي. جرّب تاني كمان شوية — وأنا أقدر أساعدك في أي كلام على طول ✨")
     }
 
+    /**
+     * Text-to-image generation (keyless Pollinations image service, Flux
+     * first then Turbo). Returns real image bytes (JPEG/PNG) or null.
+     */
+    suspend fun generateImage(prompt: String): ByteArray? = withContext(Dispatchers.IO) {
+        val clean = prompt.trim().take(400)
+        if (clean.isBlank()) return@withContext null
+        val enc = try {
+            java.net.URLEncoder.encode(clean, "UTF-8")
+        } catch (_: Throwable) {
+            return@withContext null
+        }
+        val seed = (clean.hashCode() and 0x7fffffff) % 100_000
+        val urls = listOf(
+            "https://image.pollinations.ai/prompt/$enc?width=1024&height=1024&seed=$seed&nologo=true&model=flux",
+            "https://image.pollinations.ai/prompt/$enc?width=768&height=768&seed=${seed + 7}&nologo=true&model=flux"
+        )
+        for (url in urls) {
+            val bytes = runCatching { httpGetBytes(url, 90_000) }.getOrNull()
+            if (bytes != null && bytes.size > 8_000 && isImageBytes(bytes)) return@withContext bytes
+        }
+        null
+    }
+
+    private fun isImageBytes(bytes: ByteArray): Boolean {
+        if (bytes.size < 4) return false
+        val jpeg = bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
+        val png = bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
+        return jpeg || png
+    }
+
+    private fun httpGetBytes(url: String, timeoutMs: Int): ByteArray {
+        var conn: java.net.HttpURLConnection? = null
+        try {
+            conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15_000
+                readTimeout = timeoutMs
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "WesalApp Android")
+                setRequestProperty("Accept", "image/*")
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) throw RuntimeException("HTTP $code")
+            return conn.inputStream.use { it.readBytes() }
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     data class AudioReply(val answer: String, val transcript: String)
 
     /**

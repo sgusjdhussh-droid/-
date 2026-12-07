@@ -17,7 +17,10 @@ data class MusicTrack(
     val album: String,
     val durationMs: Long,
     val artworkUrl: String,
-    val previewUrl: String
+    val previewUrl: String,
+    /** "itunes" (stable preview links) or "deezer" (links expire —
+     *  refreshed at play time). */
+    val source: String = "itunes"
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("trackId", trackId)
@@ -27,6 +30,7 @@ data class MusicTrack(
         put("durationMs", durationMs)
         put("artworkUrl", artworkUrl)
         put("previewUrl", previewUrl)
+        put("source", source)
     }
 
     fun durationText(): String {
@@ -43,7 +47,8 @@ data class MusicTrack(
                 album = o.optString("album"),
                 durationMs = o.optLong("durationMs", 30_000L),
                 artworkUrl = o.optString("artworkUrl"),
-                previewUrl = o.optString("previewUrl")
+                previewUrl = o.optString("previewUrl"),
+                source = o.optString("source", "itunes")
             )
         } catch (_: Throwable) {
             null
@@ -66,9 +71,78 @@ data class MusicTrack(
 object MusicApi {
 
     suspend fun search(term: String, limit: Int = 25): List<MusicTrack> {
-        val first = searchStore(term, limit, "EG")
-        return if (first.isNotEmpty()) first else searchStore(term, limit, null)
+        val eg = searchStore(term, limit, "EG")
+        if (eg.size >= 4) return eg
+        val world = searchStore(term, limit, null)
+        if (world.isNotEmpty()) return world
+        if (eg.isNotEmpty()) return eg
+        return searchDeezer(term, limit)
     }
+
+    /** Deezer: no key, rich Arabic catalogue, official 30 s MP3
+     *  previews. Preview links are signed and expire, so tracks from
+     *  here carry source="deezer" and get a fresh link at play time. */
+    private suspend fun searchDeezer(term: String, limit: Int): List<MusicTrack> =
+        withContext(Dispatchers.IO) {
+            val q = URLEncoder.encode(term.trim(), "UTF-8")
+            if (q.isBlank()) return@withContext emptyList()
+            val conn = (URL("https://api.deezer.com/search?q=$q&limit=$limit").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 12_000
+                setRequestProperty("User-Agent", "WesalMusic/1.0")
+            }
+            try {
+                if (conn.responseCode != 200) return@withContext emptyList()
+                val body = conn.inputStream.bufferedReader().readText()
+                val data = JSONObject(body).optJSONArray("data")
+                    ?: return@withContext emptyList()
+                val out = ArrayList<MusicTrack>()
+                for (i in 0 until data.length()) {
+                    val r = data.optJSONObject(i) ?: continue
+                    val preview = r.optString("preview")
+                    if (preview.isBlank()) continue
+                    val artist = r.optJSONObject("artist")?.optString("name").orEmpty()
+                    val albumObj = r.optJSONObject("album")
+                    out.add(
+                        MusicTrack(
+                            trackId = r.optLong("id", 0L),
+                            title = r.optString("title"),
+                            artist = artist,
+                            album = albumObj?.optString("title").orEmpty(),
+                            durationMs = r.optLong("duration", 30L) * 1000L,
+                            artworkUrl = albumObj?.optString("cover_medium").orEmpty(),
+                            previewUrl = preview,
+                            source = "deezer"
+                        )
+                    )
+                }
+                out
+            } catch (_: Throwable) {
+                emptyList()
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+    /** Fresh Deezer preview link for a previously shared track. */
+    suspend fun refreshPreview(track: MusicTrack): String? =
+        withContext(Dispatchers.IO) {
+            if (track.source != "deezer" || track.trackId == 0L) return@withContext null
+            val conn = (URL("https://api.deezer.com/track/${track.trackId}").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 10_000
+                setRequestProperty("User-Agent", "WesalMusic/1.0")
+            }
+            try {
+                if (conn.responseCode != 200) return@withContext null
+                val body = conn.inputStream.bufferedReader().readText()
+                JSONObject(body).optString("preview").takeIf { it.isNotBlank() }
+            } catch (_: Throwable) {
+                null
+            } finally {
+                conn.disconnect()
+            }
+        }
 
     private suspend fun searchStore(term: String, limit: Int, country: String?): List<MusicTrack> =
         withContext(Dispatchers.IO) {

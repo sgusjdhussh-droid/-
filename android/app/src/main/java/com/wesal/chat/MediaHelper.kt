@@ -24,6 +24,21 @@ object MediaHelper {
 
     data class CompressedImage(val base64: String, val mime: String, val byteSize: Int)
 
+    /**
+     * Copies a picked content:// URI into a private cache file and
+     * returns it. Handing a File (not the picker URI) to other
+     * activities avoids read-grant losses between screens.
+     */
+    fun copyUriToCacheFile(context: Context, uri: Uri, prefix: String): java.io.File? = try {
+        val f = java.io.File(context.cacheDir, prefix + "_" + System.currentTimeMillis() + ".jpg")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            f.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (f.length() > 0) f else null
+    } catch (_: Throwable) {
+        null
+    }
+
     data class SoundClip(val base64: String, val mime: String, val durationSec: Int)
 
     /** Max downloadable sound size: keeps the encrypted payload under the server limit. */

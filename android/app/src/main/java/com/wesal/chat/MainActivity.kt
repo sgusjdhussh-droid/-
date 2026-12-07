@@ -425,10 +425,21 @@ class MainActivity : AppCompatActivity() {
             ).apply { topMargin = dp(12) }
             setOnClickListener {
                 dialogRef?.dismiss()
-                statusEditorLauncher.launch(
-                    Intent(this@MainActivity, PhotoEditorActivity::class.java)
-                        .putExtra(PhotoEditorActivity.EXTRA_URI, uri.toString())
-                )
+                // Cache file, not the picker URI (read grants get lost
+                // between activities and the editor then cannot open it).
+                lifecycleScope.launch {
+                    val file = withContext(Dispatchers.IO) {
+                        MediaHelper.copyUriToCacheFile(this@MainActivity, uri, "wesal_status_src")
+                    }
+                    if (file == null) {
+                        Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة للتعديل", Toast.LENGTH_SHORT).show()
+                    } else {
+                        statusEditorLauncher.launch(
+                            Intent(this@MainActivity, PhotoEditorActivity::class.java)
+                                .putExtra(PhotoEditorActivity.EXTRA_URI, android.net.Uri.fromFile(file).toString())
+                        )
+                    }
+                }
             }
         }
         root.addView(btnEdit)

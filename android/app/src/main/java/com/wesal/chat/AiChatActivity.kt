@@ -288,11 +288,30 @@ class AiChatActivity : AppCompatActivity() {
         }
         b.btnAiImageRemove.setOnClickListener { clearPendingAiImage() }
         b.btnAiEditImage.setOnClickListener {
-            val uri = pendingAiImageUri ?: return@setOnClickListener
-            aiEditorLauncher.launch(
-                android.content.Intent(this, PhotoEditorActivity::class.java)
-                    .putExtra(PhotoEditorActivity.EXTRA_URI, uri.toString())
-            )
+            val bmp = pendingAiImageBmp ?: return@setOnClickListener
+            // Cache file, not the picker URI (read grants get lost
+            // between activities and the editor then cannot open it).
+            lifecycleScope.launch {
+                val file = withContext(Dispatchers.IO) {
+                    try {
+                        val f = java.io.File(cacheDir, "wesal_ai_src_" + System.currentTimeMillis() + ".jpg")
+                        java.io.FileOutputStream(f).use {
+                            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it)
+                        }
+                        f
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+                if (file == null) {
+                    Toast.makeText(this@AiChatActivity, "تعذر تجهيز الصورة للتعديل", Toast.LENGTH_SHORT).show()
+                } else {
+                    aiEditorLauncher.launch(
+                        android.content.Intent(this@AiChatActivity, PhotoEditorActivity::class.java)
+                            .putExtra(PhotoEditorActivity.EXTRA_URI, android.net.Uri.fromFile(file).toString())
+                    )
+                }
+            }
         }
         b.btnAiMic.setOnClickListener { checkMicAndRecord() }
         b.btnAiRecDelete.setOnClickListener { cancelAiRecording() }

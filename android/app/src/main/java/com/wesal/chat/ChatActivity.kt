@@ -1391,7 +1391,19 @@ class ChatActivity : AppCompatActivity() {
     private fun toggleMusicMessage(msg: ChatMessage) {
         val track = MusicTrack.parse(msg.musicJson) ?: return
         val key = "mus_" + msg.clientMsgId.ifBlank { "id:${msg.id}" }
-        AudioPlayerEngine.toggleUrl(key, track.previewUrl)
+        if (AudioPlayerEngine.isCurrent(key)) {
+            AudioPlayerEngine.toggleUrl(key, track.previewUrl)
+            return
+        }
+        if (track.source == "deezer") {
+            // Deezer preview links expire — mint a fresh one, then play.
+            lifecycleScope.launch {
+                val fresh = MusicApi.refreshPreview(track) ?: track.previewUrl
+                AudioPlayerEngine.playUrl(key, fresh)
+            }
+        } else {
+            AudioPlayerEngine.playUrl(key, track.previewUrl)
+        }
     }
 
     private fun playStickerPreview(sticker: SoundSticker) {
@@ -1772,8 +1784,8 @@ class ChatActivity : AppCompatActivity() {
             }
         })
         row.addView(TextView(this).apply {
-            text = "▶️"
-            textSize = 20f
+            text = "▶️ سماع"
+            textSize = 14f
             setPadding((8 * d).toInt(), 0, (4 * d).toInt(), 0)
             setOnClickListener {
                 AudioPlayerEngine.toggleUrl("prev_" + track.trackId, track.previewUrl)
@@ -2246,10 +2258,22 @@ class ChatActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { topMargin = dp(10) }
                 setOnClickListener {
-                    fullPhotoEditorLauncher.launch(
-                        android.content.Intent(this@ChatActivity, PhotoEditorActivity::class.java)
-                            .putExtra(PhotoEditorActivity.EXTRA_URI, uri.toString())
-                    )
+                    // Hand the editor a cache FILE, not the picker URI:
+                    // content:// read grants get lost between activities
+                    // and the editor then fails to open the photo.
+                    lifecycleScope.launch {
+                        val file = withContext(Dispatchers.IO) {
+                            MediaHelper.copyUriToCacheFile(this@ChatActivity, uri, "wesal_edit_src")
+                        }
+                        if (file == null) {
+                            Toast.makeText(this@ChatActivity, "تعذر تجهيز الصورة للتعديل", Toast.LENGTH_SHORT).show()
+                        } else {
+                            fullPhotoEditorLauncher.launch(
+                                android.content.Intent(this@ChatActivity, PhotoEditorActivity::class.java)
+                                    .putExtra(PhotoEditorActivity.EXTRA_URI, android.net.Uri.fromFile(file).toString())
+                            )
+                        }
+                    }
                 }
             }
             root.addView(btnEditPhoto)

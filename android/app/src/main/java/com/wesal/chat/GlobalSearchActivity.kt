@@ -29,6 +29,11 @@ class GlobalSearchActivity : AppCompatActivity() {
     private lateinit var b: ActivityGlobalSearchBinding
     private lateinit var store: LocalStore
     private var searchJob: Job? = null
+    private var allHits: List<Hit> = emptyList()
+    private var lastQuery: String = ""
+
+    // 0 = all, 1 = rooms, 2 = messages, 3 = files
+    private var filterMode: Int = 0
 
     private sealed interface Hit {
         data class RoomHit(val room: SavedRoom) : Hit
@@ -87,6 +92,44 @@ class GlobalSearchActivity : AppCompatActivity() {
             }
         })
         b.etGlobalSearch.requestFocus()
+        val chipIds = listOf(b.chipAll, b.chipRooms, b.chipMsgs, b.chipFiles)
+        val chipLabels = listOf("الكل", "💬 محادثات", "✉️ رسائل", "📎 ملفات")
+        chipIds.forEachIndexed { idx, chip ->
+            chip.setOnClickListener {
+                filterMode = idx
+                chipIds.forEachIndexed { i, c ->
+                    c.text = if (i == idx) "✅ ${chipLabels[i]}" else chipLabels[i]
+                }
+                applyFilter()
+            }
+        }
+    }
+
+    private fun filteredHits(): List<Hit> = when (filterMode) {
+        1 -> allHits.filterIsInstance<Hit.RoomHit>()
+        2 -> allHits.filter { it is Hit.MsgHit && it.message.msgType != "file" }
+        3 -> allHits.filter { it is Hit.MsgHit && it.message.msgType == "file" }
+        else -> allHits
+    }
+
+    private fun applyFilter() {
+        val shown = filteredHits()
+        b.rvSearchResults.adapter = HitAdapter(shown)
+        when {
+            lastQuery.length < 2 -> {
+                b.tvSearchEmpty.text = "اكتب حرفين على الأقل للبحث 🔍"
+                b.tvSearchEmpty.visibility = View.VISIBLE
+            }
+            allHits.isEmpty() -> {
+                b.tvSearchEmpty.text = "لا توجد نتائج لـ «$lastQuery»"
+                b.tvSearchEmpty.visibility = View.VISIBLE
+            }
+            shown.isEmpty() -> {
+                b.tvSearchEmpty.text = "مفيش نتائج من النوع ده لـ «$lastQuery»"
+                b.tvSearchEmpty.visibility = View.VISIBLE
+            }
+            else -> b.tvSearchEmpty.visibility = View.GONE
+        }
     }
 
     private fun openRoom(room: SavedRoom, highlightId: Long) {
@@ -99,18 +142,16 @@ class GlobalSearchActivity : AppCompatActivity() {
 
     private fun scheduleSearch(query: String) {
         searchJob?.cancel()
+        lastQuery = query
         if (query.length < 2) {
-            b.rvSearchResults.adapter = HitAdapter(emptyList())
-            b.tvSearchEmpty.text = "اكتب حرفين على الأقل للبحث 🔍"
-            b.tvSearchEmpty.visibility = View.VISIBLE
+            allHits = emptyList()
+            applyFilter()
             return
         }
         searchJob = lifecycleScope.launch {
             delay(220L)
-            val hits = withContext(Dispatchers.IO) { runSearch(query) }
-            b.rvSearchResults.adapter = HitAdapter(hits)
-            b.tvSearchEmpty.text = if (hits.isEmpty()) "لا توجد نتائج لـ «$query»" else ""
-            b.tvSearchEmpty.visibility = if (hits.isEmpty()) View.VISIBLE else View.GONE
+            allHits = withContext(Dispatchers.IO) { runSearch(query) }
+            applyFilter()
         }
     }
 

@@ -40,6 +40,50 @@
             android:textSize="15sp" />
     </LinearLayout>
 
+    <LinearLayout
+        android:id="@+id/chipsRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingBottom="6dp">
+
+        <Button
+            android:id="@+id/chipAll"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:text="✅ الكل"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/chipRooms"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:text="💬 محادثات"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/chipMsgs"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:text="✉️ رسائل"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/chipFiles"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:text="📎 ملفات"
+            android:textSize="12sp" />
+    </LinearLayout>
+
     <TextView
         android:id="@+id/tvSearchEmpty"
         android:layout_width="match_parent"

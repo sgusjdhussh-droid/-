@@ -60,6 +60,7 @@ object BackupManager {
                     "profile", JSONObject()
                         .put("displayName", store.getDisplayName())
                         .put("about", store.getAbout())
+                        .put("photoB64", profilePhotoB64(store))
                 )
             val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
             val key = deriveKey(password, salt, ITERATIONS)
@@ -73,6 +74,17 @@ object BackupManager {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    private fun profilePhotoB64(store: LocalStore): String = try {
+        val f = store.profilePhotoFile()
+        if (f.isFile && f.length() in 1..3_000_000L) {
+            CryptoManager.encodeBase64(f.readBytes())
+        } else {
+            ""
+        }
+    } catch (_: Throwable) {
+        ""
     }
 
     /**
@@ -144,6 +156,23 @@ object BackupManager {
                     ?.let { store.setDisplayName(it) }
                 profile.optString("about").takeIf { it.isNotBlank() }
                     ?.let { store.setAbout(it) }
+                val photoB64 = profile.optString("photoB64")
+                if (photoB64.isNotBlank()) {
+                    try {
+                        val bytes = CryptoManager.decodeBase64(photoB64)
+                        if (bytes.isNotEmpty() && bytes.size <= 3_000_000) {
+                            val target = store.profilePhotoFile()
+                            val tmp = java.io.File(target.parentFile, target.name + ".tmp")
+                            tmp.writeBytes(bytes)
+                            if (!tmp.renameTo(target)) {
+                                tmp.copyTo(target, overwrite = true)
+                                tmp.delete()
+                            }
+                            store.bumpProfilePhotoVersion()
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
             }
             RestoreResult(rooms = roomCount, caches = cacheCount)
         } catch (_: Throwable) {

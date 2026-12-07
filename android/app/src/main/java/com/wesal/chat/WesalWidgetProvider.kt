@@ -122,6 +122,22 @@ class WesalWidgetProvider : AppWidgetProvider() {
                     context, 99, openIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
+                val aiPi = PendingIntent.getActivity(
+                    context, 97,
+                    Intent(context, AiChatActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.widgetBtnAi, aiPi)
+                val searchPi = PendingIntent.getActivity(
+                    context, 98,
+                    Intent(context, GlobalSearchActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.widgetBtnSearch, searchPi)
                 views.setOnClickPendingIntent(R.id.widgetRoot, openPi)
                 views.setOnClickPendingIntent(R.id.widgetHeader, openPi)
                 views.setOnClickPendingIntent(R.id.widgetEmpty, openPi)

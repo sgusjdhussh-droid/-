@@ -129,13 +129,17 @@ class RoomsAdapter(
                 else -> "في انتظار انضمام الطرف الآخر • ${room.displayCode}"
             }
             if (room.lastMsgMine && !room.isGroup && preview.isNotBlank()) {
-                val ticks = "✓✓ "
-                val span = android.text.SpannableString(ticks + preview)
-                val tickColor = if (room.lastMsgRead) {
-                    android.graphics.Color.rgb(0x35, 0xB6, 0xE8)
-                } else {
-                    ContextCompat.getColor(b.root.context, R.color.text_secondary)
+                // EXACTLY the chat's three tick states, derived from the
+                // same signals as inside (partner read marker + online):
+                // ✓✓ blue = read, ✓✓ grey = delivered, ✓ = only sent.
+                // (This used to always draw ✓✓, so a merely-sent message
+                // looked delivered on the home list.)
+                val (ticks, tickColor) = when {
+                    room.lastMsgRead -> "✓✓ " to ContextCompat.getColor(b.root.context, R.color.status_read)
+                    room.partnerOnline -> "✓✓ " to ContextCompat.getColor(b.root.context, R.color.text_secondary)
+                    else -> "✓ " to ContextCompat.getColor(b.root.context, R.color.text_secondary)
                 }
+                val span = android.text.SpannableString(ticks + preview)
                 span.setSpan(
                     android.text.style.ForegroundColorSpan(tickColor),
                     0, ticks.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE

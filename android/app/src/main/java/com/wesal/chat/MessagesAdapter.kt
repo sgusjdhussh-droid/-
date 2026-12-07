@@ -118,6 +118,19 @@ class MessagesAdapter(
     /** accountId -> display name, used to label senders inside group chats. */
     var groupSenderNames: Map<String, String> = emptyMap()
 
+    // ---- «الخيط» (threads) ----
+    /** Root clientMsgId -> visible reply count. */
+    var threadCounts: Map<String, Int> = emptyMap()
+
+    /** Root clientMsgId -> last-reply snippet (1-1 chats only). */
+    var threadSnippets: Map<String, String> = emptyMap()
+
+    /** Settings gate for thread badges (default on). */
+    var threadBadgesEnabled: Boolean = true
+
+    /** Badge tap: open the thread for this message (root or reply). */
+    var onThreadOpen: ((ChatMessage) -> Unit)? = null
+
     /** Optional per-chat bubble gradient for outgoing messages (start,end colors). */
     var outBubbleColors: Pair<Int, Int>? = null
 
@@ -255,6 +268,7 @@ class MessagesAdapter(
                 tvExpand = b.tvExpand,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
+                tvThread = b.tvThread,
                 pollBox = b.pollBox,
                 tvSenderName = null,
                 bubbleBgRes = R.drawable.bg_bubble_out,
@@ -354,6 +368,7 @@ class MessagesAdapter(
                 tvExpand = b.tvExpand,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
+                tvThread = b.tvThread,
                 pollBox = b.pollBox,
                 tvSenderName = b.tvSenderName,
                 bubbleBgRes = R.drawable.bg_bubble_in,
@@ -390,6 +405,7 @@ class MessagesAdapter(
         tvExpand: TextView,
         tvTime: TextView,
         tvReactions: TextView,
+        tvThread: TextView,
         pollBox: LinearLayout,
         tvSenderName: TextView?,
         bubbleBgRes: Int,
@@ -822,6 +838,37 @@ class MessagesAdapter(
             }
         } else {
             tvReactions.visibility = View.GONE
+        }
+
+        // «الخيط» badge: roots show their reply count (tap opens the
+        // thread); a thread reply surfacing in search identifies itself.
+        when {
+            m.threadRootId.isNotBlank() && row.searchQuery.isNotBlank() -> {
+                tvThread.visibility = View.VISIBLE
+                tvThread.text = "🧵 نتيجة داخل خيط — اضغط للفتح"
+                tvThread.setOnClickListener { onThreadOpen?.invoke(m) }
+            }
+            m.threadRootId.isBlank() && threadBadgesEnabled &&
+                (threadCounts[m.clientMsgId] ?: 0) > 0 -> {
+                val count = threadCounts.getValue(m.clientMsgId)
+                val label = when (count) {
+                    1 -> "🧵 رد واحد"
+                    2 -> "🧵 ردان"
+                    else -> "🧵 $count ردود"
+                }
+                val snippet = threadSnippets[m.clientMsgId].orEmpty()
+                tvThread.visibility = View.VISIBLE
+                tvThread.text = if (snippet.isNotBlank()) {
+                    "$label\nآخر رد: $snippet"
+                } else {
+                    label
+                }
+                tvThread.setOnClickListener { onThreadOpen?.invoke(m) }
+            }
+            else -> {
+                tvThread.visibility = View.GONE
+                tvThread.setOnClickListener(null)
+            }
         }
 
         bubble.setOnLongClickListener {

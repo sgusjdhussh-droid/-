@@ -127,6 +127,13 @@ class LocalStore(context: Context) {
 
     fun isSendSoundEnabled(): Boolean = prefs.getBoolean(KEY_SEND_SOUND, true)
 
+    /** «الخيط»: show thread badges under root messages (default on). */
+    fun isThreadBadgesEnabled(): Boolean = prefs.getBoolean(KEY_THREAD_BADGES, true)
+
+    fun setThreadBadgesEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_THREAD_BADGES, value).apply()
+    }
+
     /** Data saver: lighter images + slower status refresh = less mobile data. */
     fun isDataSaver(): Boolean = prefs.getBoolean(KEY_DATA_SAVER, false)
 
@@ -1064,6 +1071,7 @@ class LocalStore(context: Context) {
         private const val KEY_ACCOUNT_PRIVATE = "account_private"
         private const val KEY_ACCENT = "accent_key"
         private const val KEY_SEND_SOUND = "send_sound_enabled"
+        private const val KEY_THREAD_BADGES = "thread_badges_enabled"
         private const val KEY_DATA_SAVER = "data_saver"
         private const val KEY_SEEN_STATUS_OWNERS = "seen_status_owners"
         private const val KEY_MY_GIFS = "my_gif_stickers_v1"

@@ -171,6 +171,8 @@ data class ChatMessage(
     val pollOptions: List<String> = emptyList(),
     val pollMulti: Boolean = false,
     val reply: ReplyRef? = null,
+    /** «الخيط»: clientMsgId of the thread root; blank = main timeline. */
+    val threadRootId: String = "",
     val reactions: Map<String, String> = emptyMap(),
     val isDeleted: Boolean = false,
     val forwarded: Boolean = false,
@@ -222,6 +224,7 @@ data class ChatMessage(
             })
         }
         if (reply != null) put("r", reply.toJson())
+        if (threadRootId.isNotBlank()) put("th", threadRootId)
     }.toString()
 
     fun toCacheJson(): JSONObject = JSONObject().apply {
@@ -247,6 +250,7 @@ data class ChatMessage(
         put("pollOptions", pollArr)
         put("pollMulti", pollMulti)
         if (reply != null) put("reply", reply.toJson())
+        put("threadRootId", threadRootId)
         val rxObj = JSONObject()
         reactions.forEach { (k, v) -> rxObj.put(k, v) }
         put("reactions", rxObj)
@@ -299,6 +303,7 @@ data class ChatMessage(
                     if (arr != null) for (i in 0 until arr.length()) add(arr.optString(i, ""))
                 },
                 reply = ReplyRef.fromJson(o.optJSONObject("reply")),
+                threadRootId = o.optString("threadRootId", ""),
                 reactions = rxMap,
                 isDeleted = o.optBoolean("isDeleted", false),
                 forwarded = o.optBoolean("forwarded", false),

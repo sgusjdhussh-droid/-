@@ -300,4 +300,18 @@
         android:textColor="@color/text_primary"
         android:textSize="13sp"
         android:visibility="gone" />
+    <!-- Thread badge («الخيط»): root reply count / in-thread search hit -->
+    <TextView
+        android:id="@+id/tvThread"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:layout_marginStart="10dp"
+        android:background="@drawable/bg_reaction_pill"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="3dp"
+        android:textColor="@color/brand_primary"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
 </LinearLayout>

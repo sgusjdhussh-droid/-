@@ -1406,6 +1406,7 @@ object SupabaseApi {
                 },
                 pollMulti = p.optJSONObject("poll")?.optInt("pm", 0) == 1,
                 reply = ReplyRef.fromJson(p.optJSONObject("r")),
+                threadRootId = p.optString("th", ""),
                 reactions = raw.reactions,
                 isDeleted = false,
                 createdAtMs = raw.createdAtMs,

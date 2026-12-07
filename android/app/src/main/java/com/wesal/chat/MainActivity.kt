@@ -1479,6 +1479,9 @@ class MainActivity : AppCompatActivity() {
     /** Last fold-out time: rapid successive archives skip the animation. */
     private var lastFoldMs: Long = 0L
 
+    /** Only one archive Snackbar at a time — a new one replaces the old. */
+    private var archiveSnackbar: com.google.android.material.snackbar.Snackbar? = null
+
     private fun toggleArchiveRoom(room: SavedRoom) {
         val nowArchived = !room.archived
         val applyChange = {
@@ -1486,8 +1489,10 @@ class MainActivity : AppCompatActivity() {
             lastRoomsUiSnapshot = null
             refreshRoomsUi()
             if (nowArchived) {
-                // Archiving always offers an immediate way back.
-                com.google.android.material.snackbar.Snackbar.make(
+                // Archiving always offers an immediate way back; a new
+                // archive Snackbar dismisses the previous one (no pile-up).
+                archiveSnackbar?.dismiss()
+                archiveSnackbar = com.google.android.material.snackbar.Snackbar.make(
                     b.rvRooms,
                     "اتأرشفت «${room.effectiveTitle()}» 📥",
                     com.google.android.material.snackbar.Snackbar.LENGTH_LONG
@@ -1495,7 +1500,8 @@ class MainActivity : AppCompatActivity() {
                     store.updateRoom(room.roomHash) { it.copy(archived = false) }
                     lastRoomsUiSnapshot = null
                     refreshRoomsUi()
-                }.show()
+                }
+                archiveSnackbar?.show()
             } else {
                 Toast.makeText(this, "رجعت لقائمة المحادثات 📤", Toast.LENGTH_SHORT).show()
             }
@@ -3269,6 +3275,10 @@ class MainActivity : AppCompatActivity() {
         sb.swSendSound.setOnCheckedChangeListener { _, checked ->
             store.setSendSoundEnabled(checked)
             if (checked) SoundHelper.playSend(this)
+        }
+        sb.swThreadBadges.isChecked = store.isThreadBadgesEnabled()
+        sb.swThreadBadges.setOnCheckedChangeListener { _, checked ->
+            store.setThreadBadgesEnabled(checked)
         }
         sb.swAwayMode.isChecked = store.isAwayMode()
         sb.swAwayMode.setOnCheckedChangeListener { _, checked ->

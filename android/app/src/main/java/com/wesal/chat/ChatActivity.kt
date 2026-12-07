@@ -35,6 +35,7 @@ import com.wesal.chat.databinding.DialogProfileBinding
 import com.wesal.chat.databinding.DialogShareCodeBinding
 import com.wesal.chat.databinding.SheetStickersBinding
 import com.wesal.chat.databinding.SheetMessageActionsBinding
+import com.wesal.chat.databinding.SheetThreadBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -634,6 +635,7 @@ class ChatActivity : AppCompatActivity() {
             onFileClick = { msg -> handleFileClick(msg) }
         )
         adapter.myDeviceId = deviceId
+        adapter.onThreadOpen = { msg -> openThreadFor(msg) }
         adapter.voiceSpeedLabel = voiceSpeedLabel()
         adapter.voiceTranscripts = store.getAllVoiceTranscripts()
         VoicePlayback.listener = VoicePlayback.Listener {
@@ -2382,13 +2384,30 @@ class ChatActivity : AppCompatActivity() {
         val alive = messages.filter {
             !(it.disappearSec > 0 && it.id > 0L && nowMs - it.createdAtMs > it.disappearSec * 1000L)
         }
+        // «الخيط» index (in-memory, rebuilt from the decrypted list —
+        // lookups after this are O(1) by root id): counts for badges,
+        // last-reply snippets for 1-1 chats only.
+        val threadReplies = alive.filter { it.threadRootId.isNotBlank() && !it.isDeleted }
+        if (::adapter.isInitialized) {
+            adapter.threadCounts = threadReplies.groupingBy { it.threadRootId }.eachCount()
+            adapter.threadSnippets = if (!room.isGroup) {
+                threadReplies.groupBy { it.threadRootId }.mapValues { (_, rs) ->
+                    rs.maxByOrNull { it.createdAtMs }?.summaryPreview()?.take(40).orEmpty()
+                }
+            } else {
+                emptyMap()
+            }
+            adapter.threadBadgesEnabled = store.isThreadBadgesEnabled()
+        }
+
         val visible = if (searchQuery.isNotBlank()) {
             alive.filter {
                 !it.isDeleted && (it.text.contains(searchQuery, ignoreCase = true) ||
                     (it.msgType == "file" && it.fileName.contains(searchQuery, ignoreCase = true)))
             }
         } else {
-            alive
+            // Thread replies live only inside their thread.
+            alive.filter { it.threadRootId.isBlank() }
         }
         b.emptyChatHint.visibility = if (visible.isEmpty() && searchQuery.isBlank()) View.VISIBLE else View.GONE
 
@@ -2446,6 +2465,7 @@ class ChatActivity : AppCompatActivity() {
                 scrollToBottom(smooth = false)
             }
         }
+        refreshOpenThread()
     }
 
     private fun scrollToBottom(smooth: Boolean) {
@@ -2578,6 +2598,10 @@ class ChatActivity : AppCompatActivity() {
         sb.actReply.setOnClickListener {
             dlg.dismiss()
             startReply(msg)
+        }
+        sb.actThread.setOnClickListener {
+            dlg.dismiss()
+            openThreadFor(msg)
         }
         sb.actForward.setOnClickListener {
             dlg.dismiss()
@@ -2748,6 +2772,129 @@ class ChatActivity : AppCompatActivity() {
         b.replyBar.visibility = View.GONE
     }
 
+    // ---------------- «الخيط» (threads, level-1, payload-embedded) ----------------
+
+    /** Root clientMsgId of the currently open thread sheet, if any. */
+    private var openThreadRootId: String? = null
+    private var threadAdapter: MessagesAdapter? = null
+    private var threadBinding: SheetThreadBinding? = null
+
+    /** Opens the thread for [msg]: for a root it IS the root; for a reply,
+     *  its root (threads are one level deep, never nested). */
+    private fun openThreadFor(msg: ChatMessage) {
+        val rootId = msg.threadRootId.ifBlank { msg.clientMsgId }
+        if (rootId.isBlank()) return
+        openThreadSheet(rootId)
+    }
+
+    private fun openThreadSheet(rootClientId: String) {
+        openThreadRootId = rootClientId
+        val tb = SheetThreadBinding.inflate(layoutInflater)
+        threadBinding = tb
+        val dlg = BottomSheetDialog(this)
+        dlg.setContentView(tb.root)
+        // ~85% of the screen: the thread is a sheet, the chat stays behind.
+        tb.root.layoutParams = tb.root.layoutParams.apply {
+            height = (resources.displayMetrics.heightPixels * 0.85).toInt()
+        }
+        val ta = MessagesAdapter(
+            scope = lifecycleScope,
+            onLongPress = { m -> showMessageActionsSheet(m) },
+            onImageClick = { m -> openImageViewer(m) },
+            onVoiceToggle = { m -> toggleVoicePlayback(m) },
+            onVoiceSpeed = { m -> cycleVoiceSpeed(m) },
+            onReplyClick = { },
+            onRetryClick = { m -> retryFailedMessage(m) },
+            onSwipeReply = { m -> startReply(m) },
+            onPollVote = { m, emoji -> votePoll(m, emoji) },
+            onDoubleTapReact = { m -> if (!m.isDeleted && m.id > 0L) sendReaction(m, "❤️") },
+            onAiNoteClick = { },
+            onFileClick = { m -> handleFileClick(m) }
+        )
+        ta.myDeviceId = deviceId
+        ta.groupSenderNames = adapter.groupSenderNames
+        ta.voiceTranscripts = store.getAllVoiceTranscripts()
+        ta.threadBadgesEnabled = false
+        threadAdapter = ta
+        tb.rvThread.layoutManager = LinearLayoutManager(this)
+        tb.rvThread.adapter = ta
+        tb.btnThreadSend.setOnClickListener {
+            val text = tb.etThreadInput.text?.toString()?.trim().orEmpty()
+            if (text.isBlank()) return@setOnClickListener
+            tb.etThreadInput.text?.clear()
+            sendThreadReply(rootClientId, text)
+        }
+        dlg.setOnDismissListener {
+            if (openThreadRootId == rootClientId) {
+                openThreadRootId = null
+                threadAdapter = null
+                threadBinding = null
+            }
+        }
+        dlg.show()
+        refreshOpenThread()
+    }
+
+    /** Rebuilds the open thread sheet (root pinned on top, replies below). */
+    private fun refreshOpenThread() {
+        val rootId = openThreadRootId ?: return
+        val tb = threadBinding ?: return
+        val ta = threadAdapter ?: return
+        val root = messages.firstOrNull { it.clientMsgId == rootId }
+        tb.tvThreadRoot.text = when {
+            root == null -> "🧵 الرسالة الأصلية غير متاحة على الجهاز"
+            root.isDeleted -> "🧵 الرسالة الأصلية اتحذفت — الردود لسه مقروءة"
+            else -> "🧵 " + root.summaryPreview().take(280)
+        }
+        val replies = messages
+            .filter { it.threadRootId == rootId }
+            .sortedBy { it.createdAtMs }
+        tb.tvThreadEmpty.visibility = if (replies.isEmpty()) View.VISIBLE else View.GONE
+        val rows = ArrayList<ChatRow>(replies.size + 4)
+        var lastDay = ""
+        for (m in replies) {
+            val dayKey = TimeFormatter.formatDayKey(m.createdAtMs)
+            if (dayKey != lastDay) {
+                lastDay = dayKey
+                rows.add(ChatRow.DateHeader(dayKey, TimeFormatter.formatDateHeader(m.createdAtMs)))
+            }
+            val isMine = m.senderDeviceId == deviceId && !m.isAi
+            rows.add(
+                ChatRow.Msg(
+                    message = m,
+                    isMine = isMine,
+                    isReadByPartner = false,
+                    isHighlighted = false,
+                    searchQuery = "",
+                    isVoicePlaying = false,
+                    voiceProgress = 0,
+                    voicePositionSec = 0,
+                    isDeliveredToPartner = true
+                )
+            )
+        }
+        ta.submitList(rows) {
+            if (rows.isNotEmpty()) tb.rvThread.scrollToPosition(rows.size - 1)
+        }
+    }
+
+    /** Sends a reply INSIDE the thread (never in the main timeline). */
+    private fun sendThreadReply(rootClientId: String, text: String) {
+        val msg = ChatMessage(
+            id = 0L,
+            rev = 0L,
+            clientMsgId = UUID.randomUUID().toString(),
+            senderDeviceId = deviceId,
+            msgType = "text",
+            text = text,
+            threadRootId = rootClientId,
+            createdAtMs = System.currentTimeMillis(),
+            sendState = SendState.SENDING
+        )
+        dispatchOptimisticMessage(msg)
+        refreshOpenThread()
+    }
+
     /** Poll vote: single-choice replaces my reaction; multi-choice toggles options. */
     private fun votePoll(msg: ChatMessage, emoji: String) {
         if (msg.id <= 0L) return
@@ -2792,9 +2939,21 @@ class ChatActivity : AppCompatActivity() {
             renderMessages(scrollToEnd = false)
             return
         }
+        // Deleting a thread root deletes its whole thread (with warning).
+        val threadCount = if (msg.threadRootId.isBlank()) {
+            messages.count { it.threadRootId == msg.clientMsgId && !it.isDeleted }
+        } else {
+            0
+        }
         MaterialAlertDialogBuilder(this)
             .setTitle("حذف الرسالة للجميع؟")
-            .setMessage("سيتم مسح محتوى الرسالة نهائياً من عندك ومن عند الطرف الآخر.")
+            .setMessage(
+                if (threadCount > 0) {
+                    "حذف الرسالة هيحذف الخيط بالكامل ($threadCount رد) — من عندك ومن عند الطرف الآخر."
+                } else {
+                    "سيتم مسح محتوى الرسالة نهائياً من عندك ومن عند الطرف الآخر."
+                }
+            )
             .setPositiveButton("حذف") { _, _ ->
                 lifecycleScope.launch {
                     when (val res = SupabaseApi.deleteMessage(room.roomHash, deviceId, msg.id)) {
@@ -2807,6 +2966,27 @@ class ChatActivity : AppCompatActivity() {
                                     mediaBase64 = "",
                                     reactions = emptyMap()
                                 )
+                            }
+                            if (threadCount > 0) {
+                                // Cascade: every reply in the thread goes too.
+                                val replies = messages.filter {
+                                    it.threadRootId == msg.clientMsgId && !it.isDeleted && it.id > 0L
+                                }
+                                for (r in replies) {
+                                    try {
+                                        SupabaseApi.deleteMessage(room.roomHash, deviceId, r.id)
+                                    } catch (_: Throwable) {
+                                    }
+                                    val ri = messages.indexOfFirst { it.id == r.id }
+                                    if (ri >= 0) {
+                                        messages[ri] = messages[ri].copy(
+                                            isDeleted = true,
+                                            text = "",
+                                            mediaBase64 = "",
+                                            reactions = emptyMap()
+                                        )
+                                    }
+                                }
                             }
                             updateRoomSummaryFromMessages()
                             persistCache()

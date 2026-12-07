@@ -65,6 +65,11 @@
         </receiver>
 
         <activity
+            android:name=".PeopleActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".FriendsActivity"
             android:exported="false" />
 

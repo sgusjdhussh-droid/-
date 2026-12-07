@@ -659,6 +659,14 @@ class LocalStore(context: Context) {
         prefs.edit().putString(KEY_MY_GIFS, arr.toString()).apply()
     }
 
+    // --- Runtime-permission bookkeeping (grant-all hub) ---
+    fun wasPermissionAsked(permission: String): Boolean =
+        prefs.getBoolean("perm_asked_" + permission, false)
+
+    fun markPermissionAsked(permission: String) {
+        prefs.edit().putBoolean("perm_asked_" + permission, true).apply()
+    }
+
     // --- Sound stickers & music libraries (local, per user) ---
     /** Favorite sticker ids (built-in pack ids). */
     fun getFavoriteStickerIds(): Set<String> {

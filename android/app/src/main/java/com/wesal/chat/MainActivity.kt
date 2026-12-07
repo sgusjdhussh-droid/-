@@ -69,31 +69,14 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
         val path = result.data?.getStringExtra(CameraActivity.EXTRA_PHOTO_PATH)
         if (result.resultCode == RESULT_OK && !path.isNullOrBlank()) {
-            val uri = android.net.Uri.fromFile(java.io.File(path))
-            lifecycleScope.launch {
-                val img = withContext(Dispatchers.IO) { MediaHelper.compressImageUri(this@MainActivity, uri) }
-                if (img == null) {
-                    Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show()
-                } else {
-                    askStatusCaption(StatusContent(kind = "photo", mediaBase64 = img.base64, mediaMime = img.mime))
-                }
-            }
+            showStatusPhotoOptions(android.net.Uri.fromFile(java.io.File(path)))
         }
     }
 
     private val statusPhotoPicker = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
-            lifecycleScope.launch {
-                val img = withContext(Dispatchers.IO) { MediaHelper.compressImageUri(this@MainActivity, uri) }
-                if (img == null) {
-                    Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show()
-                } else {
-                    askStatusCaption(StatusContent(kind = "photo", mediaBase64 = img.base64, mediaMime = img.mime))
-                }
-            }
-        }
+        if (uri != null) showStatusPhotoOptions(uri)
     }
 
     /** Standalone photo editor: pick an image -> draw/text -> gallery. */
@@ -301,6 +284,184 @@ class MainActivity : AppCompatActivity() {
         updateHeaderMeta()
     }
 
+    // ---------------- 🔐 Grant-all permissions hub ----------------
+
+    /** Runtime permissions Wesal actually needs, with why each is needed. */
+    private data class PermSpec(val permission: String, val label: String, val minSdk: Int = 1)
+
+    private val requiredPermissions = listOf(
+        PermSpec(Manifest.permission.POST_NOTIFICATIONS, "🔔 الإشعارات — تنبيهات الرسائل والمكالمات", 33),
+        PermSpec(Manifest.permission.READ_CONTACTS, "📇 جهات الاتصال — نلاقي صحابك اللي على وصال", 23),
+        PermSpec(Manifest.permission.RECORD_AUDIO, "🎤 الميكروفون — الريفويس نوتس والمكالمات الصوتية", 23),
+        PermSpec(Manifest.permission.CAMERA, "📷 الكاميرا — تصوير الصور داخل وصال", 23),
+        PermSpec(Manifest.permission.ACCESS_FINE_LOCATION, "📍 الموقع — مشاركة موقعك في المحادثات", 23)
+    )
+
+    private fun permGranted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private val allPermsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        for ((perm, _) in results) store.markPermissionAsked(perm)
+        val grantedCount = results.values.count { it }
+        Toast.makeText(
+            this,
+            if (grantedCount == results.size) "تمام — كل الأذونات اتمنحت ✅"
+            else "اتمنح $grantedCount من ${results.size} — الباقي ممكن تفعّله من إعدادات التطبيق",
+            Toast.LENGTH_LONG
+        ).show()
+        WesalApp.syncBackgroundServiceState(this)
+    }
+
+    /** One place to see and grant every permission Wesal needs. */
+    private fun showPermissionsDialog() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(6), dp(20), dp(4))
+        }
+        root.addView(TextView(this).apply {
+            text = "كل إذن وليه محتاجينه — دوس على أي سطر لمنحه لوحده، أو امنح الكل من الزرار اللي تحت."
+            textSize = 12.5f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+        })
+        val missing = mutableListOf<String>()
+        for (spec in requiredPermissions) {
+            if (Build.VERSION.SDK_INT < spec.minSdk) continue
+            val granted = permGranted(spec.permission)
+            if (!granted) missing.add(spec.permission)
+            val needsSettings = !granted && store.wasPermissionAsked(spec.permission) &&
+                !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(this, spec.permission)
+            root.addView(TextView(this).apply {
+                text = (if (granted) "✅ " else "⬜ ") + spec.label +
+                    if (needsSettings) " — من إعدادات التطبيق" else ""
+                textSize = 13.5f
+                setPadding(dp(4), dp(10), dp(4), dp(10))
+                setTextColor(
+                    ContextCompat.getColor(
+                        this@MainActivity,
+                        if (granted) R.color.text_secondary else R.color.text_primary
+                    )
+                )
+                if (!granted) {
+                    setOnClickListener {
+                        if (needsSettings) openAppSettings()
+                        else allPermsLauncher.launch(arrayOf(spec.permission))
+                    }
+                }
+            })
+        }
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle("🔐 أذونات التطبيق")
+            .setView(root)
+            .setNegativeButton("إغلاق", null)
+        if (missing.isEmpty()) {
+            root.addView(TextView(this).apply {
+                text = "كل الأذونات المطلوبة ممنوحة 🎉"
+                textSize = 13.5f
+                setPadding(dp(4), dp(10), dp(4), dp(6))
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.brand_primary))
+            })
+        } else {
+            builder.setPositiveButton("🛡️ منح جميع الأذونات (${missing.size})") { _, _ ->
+                allPermsLauncher.launch(missing.toTypedArray())
+            }
+            builder.setNeutralButton("إعدادات التطبيق") { _, _ -> openAppSettings() }
+        }
+        builder.show()
+    }
+
+    private fun openAppSettings() {
+        try {
+            startActivity(
+                Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: Throwable) {
+        }
+    }
+
+    // ---------------- 🎨 Photo editor inside the status flow ----------------
+
+    private var pendingStatusPhotoUri: android.net.Uri? = null
+
+    private val statusEditorLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val path = res.data?.getStringExtra(PhotoEditorActivity.EXTRA_RESULT_PATH)
+        if (res.resultCode == RESULT_OK && !path.isNullOrBlank()) {
+            proceedStatusPhoto(android.net.Uri.fromFile(java.io.File(path)))
+        } else {
+            Toast.makeText(this, "اتلغى التعديل — الصورة زي ما هي", Toast.LENGTH_SHORT).show()
+            pendingStatusPhotoUri?.let { showStatusPhotoOptions(it) }
+        }
+    }
+
+    /** Before a photo becomes a status: preview + edit-or-continue. */
+    private fun showStatusPhotoOptions(uri: android.net.Uri) {
+        pendingStatusPhotoUri = uri
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), dp(6))
+        }
+        val preview = android.widget.ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260))
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.bg_surface_elevated))
+            setImageURI(uri)
+        }
+        root.addView(preview)
+        var dialogRef: androidx.appcompat.app.AlertDialog? = null
+        val btnEdit = MaterialButton(this).apply {
+            text = "🎨 تعديل الصورة — رسم ونص وفلاتر"
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+            setOnClickListener {
+                dialogRef?.dismiss()
+                statusEditorLauncher.launch(
+                    Intent(this@MainActivity, PhotoEditorActivity::class.java)
+                        .putExtra(PhotoEditorActivity.EXTRA_URI, uri.toString())
+                )
+            }
+        }
+        root.addView(btnEdit)
+        val btnContinue = MaterialButton(this).apply {
+            text = "➡️ متابعة من غير تعديل"
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+            setOnClickListener {
+                dialogRef?.dismiss()
+                proceedStatusPhoto(uri)
+            }
+        }
+        root.addView(btnContinue)
+        dialogRef = MaterialAlertDialogBuilder(this)
+            .setTitle("📸 صورتك قبل ما تبقى حالة")
+            .setView(root)
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun proceedStatusPhoto(uri: android.net.Uri) {
+        lifecycleScope.launch {
+            val img = withContext(Dispatchers.IO) { MediaHelper.compressImageUri(this@MainActivity, uri) }
+            if (img == null) {
+                Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show()
+            } else {
+                askStatusCaption(StatusContent(kind = "photo", mediaBase64 = img.base64, mediaMime = img.mime))
+            }
+        }
+    }
+
+
     private var contactsSyncInProgress: Boolean = false
     private var pendingContactsAction: String = "sheet"
     private var pendingFriendSheet: SheetAddFriendBinding? = null
@@ -439,7 +600,9 @@ class MainActivity : AppCompatActivity() {
         Motion.pressable(b.navDiscover)
         Motion.pressable(b.btnNavNewChat)
         b.btnAddFriend.setOnClickListener { showAddFriendSheet() }
-        b.btnContacts.setOnClickListener { showContactsSheet() }
+        b.btnContacts.setOnClickListener {
+            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_CONTACTS))
+        }
     }
 
     private fun setupOnboarding() {
@@ -696,7 +859,7 @@ class MainActivity : AppCompatActivity() {
         wb.tvWelcomeAvatarLetter.setOnClickListener(pickPhoto)
         wb.btnWelcomePeople.setOnClickListener {
             dialog.dismiss()
-            startActivity(Intent(this, DiscoverActivity::class.java))
+            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_DISCOVER))
         }
         wb.btnWelcomeSkip.setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener {
@@ -823,7 +986,7 @@ class MainActivity : AppCompatActivity() {
         b.rvRooms.adapter = adapter
 
         b.btnPeopleHome.setOnClickListener {
-            startActivity(Intent(this, DiscoverActivity::class.java))
+            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_DISCOVER))
         }
         b.btnAi.setOnClickListener {
             startActivity(Intent(this, AiChatActivity::class.java))
@@ -834,7 +997,7 @@ class MainActivity : AppCompatActivity() {
             b.rvRooms.scrollToPosition(0)
         }
         b.navFriends.setOnClickListener {
-            startActivity(Intent(this, FriendsActivity::class.java))
+            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_FRIENDS))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
         b.navGroups.setOnClickListener {
@@ -842,7 +1005,7 @@ class MainActivity : AppCompatActivity() {
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
         b.navDiscover.setOnClickListener {
-            startActivity(Intent(this, DiscoverActivity::class.java))
+            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_DISCOVER))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
         b.navNewChat.setOnClickListener { showAddFriendSheet() }
@@ -867,7 +1030,9 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, GlobalSearchActivity::class.java))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
-        b.btnOpenContacts.setOnClickListener { showContactsSheet() }
+        b.btnOpenContacts.setOnClickListener {
+            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_CONTACTS))
+        }
         b.btnEditPhotoHome.setOnClickListener {
             photoEditorPickLauncher.launch(
                 androidx.activity.result.PickVisualMediaRequest(
@@ -888,12 +1053,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         b.btnEmptyContacts.setOnClickListener {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
-                maybeAutoSyncContacts(force = true, showToast = true)
-            } else {
-                pendingContactsAction = "discover"
-                requestContactsPermission.launch(Manifest.permission.READ_CONTACTS)
-            }
+            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_CONTACTS))
         }
         b.tvMyPhoneCard.setOnClickListener {
             val phone = store.getMyPhoneE164()
@@ -2377,7 +2537,7 @@ class MainActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this)
                 .setTitle("محتاج أصدقاء الأول 👥")
                 .setMessage("لازم يكون عندك صديقين على الأقل على وصال (من جهات الاتصال أو محادثاتك) عشان تعمل مجموعة. افتح جهات الاتصال وحدّث القائمة الأول.")
-                .setPositiveButton("فتح جهات الاتصال") { _, _ -> showContactsSheet() }
+                .setPositiveButton("فتح جهات الاتصال") { _, _ -> startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_CONTACTS)) }
                 .setNegativeButton("إلغاء", null)
                 .show()
             return
@@ -3346,6 +3506,7 @@ class MainActivity : AppCompatActivity() {
         }
         refreshAppLockButton()
         sb.btnAppLock.setOnClickListener { showAppLockDialog { refreshAppLockButton() } }
+        sb.btnPermissions.setOnClickListener { showPermissionsDialog() }
         fun refreshDayCycleButton() {
             sb.btnDayCycle.text = if (store.getDayCycleMode() == 1) {
                 "🌗 إيقاع الورق: نهار دائم — اضغط للتغيير"

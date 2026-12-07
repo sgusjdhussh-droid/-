@@ -101,6 +101,7 @@
             <com.google.android.material.button.MaterialButton android:id="@+id/btnSettingsNearby" style="@style/Widget.Material3.Button.TextButton" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1" android:text="⚡ ربط بدون رقم" android:textColor="@color/text_secondary" android:textSize="12.5sp" />
             <com.google.android.material.button.MaterialButton android:id="@+id/btnLogoutPhone" style="@style/Widget.Material3.Button.TextButton" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1" android:text="📱 تغيير رقم الهاتف" android:textColor="@color/status_danger" android:textSize="12.5sp" android:visibility="gone" />
         </LinearLayout>
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnFileSettings" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="12dp" android:text="📎 إعدادات الملفات" android:textColor="@color/brand_primary" android:textStyle="bold" app:cornerRadius="13dp" app:strokeColor="@color/brand_primary" app:strokeWidth="1.5dp" />
         <TextView android:id="@+id/tvDeviceInfo" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center" android:textColor="@color/text_secondary" android:textSize="11.5sp" />
     </LinearLayout>
 </ScrollView>

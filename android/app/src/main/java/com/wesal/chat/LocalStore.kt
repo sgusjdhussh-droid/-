@@ -168,6 +168,12 @@ class LocalStore(context: Context) {
         prefs.edit().putString("upd_prompted_ver", version).putLong("upd_prompted_at", System.currentTimeMillis()).apply()
     }
 
+    // ---- file sending settings ----
+    fun getFileMaxMb(): Int = prefs.getInt("file_max_mb", 50)
+    fun setFileMaxMb(v: Int) { prefs.edit().putInt("file_max_mb", v).apply() }
+    fun isFileWifiOnly(): Boolean = prefs.getBoolean("file_wifi_only", false)
+    fun setFileWifiOnly(v: Boolean) { prefs.edit().putBoolean("file_wifi_only", v).apply() }
+
     fun getLastUpdateCheckAt(): Long = prefs.getLong("upd_last_check_at", 0L)
     fun setLastUpdateCheckAt(v: Long) { prefs.edit().putLong("upd_last_check_at", v).apply() }
 

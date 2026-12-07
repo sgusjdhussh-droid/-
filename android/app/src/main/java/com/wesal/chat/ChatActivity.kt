@@ -139,9 +139,10 @@ class ChatActivity : AppCompatActivity() {
 
     /** Paperclip picker: truly any file type (audio, video, docs, archives…). */
     private val documentPicker = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) handleSelectedFile(uri)
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == RESULT_OK && uri != null) handleSelectedFile(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -699,7 +700,8 @@ class ChatActivity : AppCompatActivity() {
             })
         }
         // The paperclip comes first: any file at all, then capture/pick media.
-        option("📎", "إرسال أي ملف — صوت، فيديو، مستند، ZIP…") { launchDocumentPicker() }
+        option("📁", "ملف من الجهاز — صوت، فيديو، مستند، ZIP…") { launchDocumentPicker(fromDevice = true) }
+        option("☁️", "ملف من Google Drive") { launchDocumentPicker(fromDevice = false) }
         option("📸", "تصوير بكاميرا وصال") { launchAppCamera() }
         option("🖼️", "صورة من المعرض") { launchPhotoPicker("image") }
         option("🎞️", "GIF مضحكة") {
@@ -739,12 +741,46 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    private fun launchDocumentPicker() {
+    /**
+     * Opens the system file picker. By default it starts on THIS device's
+     * Downloads/storage (not Google Drive); Drive is a separate explicit
+     * choice in the attach sheet for whoever wants it.
+     */
+    private fun launchDocumentPicker(fromDevice: Boolean = true) {
         try {
-            documentPicker.launch(arrayOf("*/*"))
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
+                val authority = if (fromDevice) {
+                    "com.android.externalstorage.documents"
+                } else {
+                    "com.google.android.apps.docs.storage"
+                }
+                val docId = if (fromDevice) "primary:Download" else "root"
+                try {
+                    putExtra(
+                        android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                        android.provider.DocumentsContract.buildDocumentUri(authority, docId)
+                    )
+                } catch (_: Throwable) {
+                }
+            }
+            documentPicker.launch(intent)
         } catch (_: Throwable) {
             Toast.makeText(this, "تعذر فتح منتقي الملفات على الجهاز ده", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun isOnWifiNow(): Boolean = try {
+        val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+    } catch (_: Throwable) {
+        false
     }
 
     private fun handleSelectedFile(uri: Uri) {
@@ -769,10 +805,22 @@ class ChatActivity : AppCompatActivity() {
             }
         } catch (_: Throwable) {
         }
-        if (fileSize > FileStorage.MAX_FILE_BYTES) {
+        val maxBytes = minOf(
+            FileStorage.MAX_FILE_BYTES,
+            store.getFileMaxMb().toLong() * 1024L * 1024L
+        )
+        if (fileSize > maxBytes) {
             Toast.makeText(
                 this,
-                "الملف أكبر من الحد الحالي ${FileStorage.formatSize(FileStorage.MAX_FILE_BYTES)} — اختار نسخة أصغر",
+                "الملف أكبر من الحد الحالي ${FileStorage.formatSize(maxBytes)} — اختار نسخة أصغر أو كبّر الحد من إعدادات الملفات",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        if (store.isFileWifiOnly() && !isOnWifiNow()) {
+            Toast.makeText(
+                this,
+                "📶 إعدادات الملفات عندك: الرفع على Wi-Fi فقط — وصّل Wi-Fi أو عطّل الخيار ده من الإعدادات",
                 Toast.LENGTH_LONG
             ).show()
             return

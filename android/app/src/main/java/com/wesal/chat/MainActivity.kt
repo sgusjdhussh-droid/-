@@ -2830,6 +2830,54 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** File-sending settings: size cap, Wi-Fi-only uploads, storage info. */
+    private fun showFileSettingsDialog() {
+        val ctx = this
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(56, 24, 56, 8)
+        }
+        val info = android.widget.TextView(ctx).apply {
+            text = "📎 ملفاتك بتتشفّر على موبايلك قبل الرفع وبتتخزن على تخزين وصال (Supabase) — مش Google Drive. اللي بيستلم بينزّل الملف ويفك تشفيره ويفتحه عنده."
+            textSize = 13.5f
+        }
+        root.addView(info)
+        val label = android.widget.TextView(ctx).apply {
+            text = "\nأقصى حجم لملف واحد:"
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        root.addView(label)
+        val group = android.widget.RadioGroup(ctx)
+        val options = listOf(10, 25, 50)
+        var selectedMb = store.getFileMaxMb()
+        for (mb in options) {
+            val rb = android.widget.RadioButton(ctx).apply {
+                text = "$mb MB"
+                tag = mb
+                isChecked = selectedMb == mb
+                setOnClickListener { selectedMb = mb }
+            }
+            group.addView(rb)
+        }
+        root.addView(group)
+        val wifi = com.google.android.material.materialswitch.MaterialSwitch(ctx).apply {
+            text = "الرفع على Wi-Fi فقط 📶"
+            isChecked = store.isFileWifiOnly()
+        }
+        root.addView(wifi)
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle("📎 إعدادات الملفات")
+            .setView(root)
+            .setPositiveButton("حفظ") { _, _ ->
+                store.setFileMaxMb(selectedMb)
+                store.setFileWifiOnly(wifi.isChecked)
+                Toast.makeText(ctx, "تم حفظ إعدادات الملفات ✓ (الحد: $selectedMb MB)", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     private fun showSettingsSheet() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetSettingsBinding.inflate(layoutInflater)
@@ -2990,6 +3038,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
+        sb.btnFileSettings.setOnClickListener { showFileSettingsDialog() }
         fun refreshAppLockButton() {
             sb.btnAppLock.text = if (store.isAppLockEnabled()) "🔒 قفل التطبيق: مفعّل — اضغط للإدارة" else "🔓 قفل التطبيق: غير مفعّل — اضغط للتفعيل"
         }

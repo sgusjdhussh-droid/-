@@ -197,8 +197,8 @@ object Motion {
      * App-wide press feedback (the CSS `:active` of Wesal): walks the whole
      * view tree once and gives every tappable leaf control the squish +
      * spring-back + haptic treatment. Safe by construction:
-     *  - never touches views that already own an OnTouchListener
-     *    (hold-to-record, drawing canvas, custom gestures…);
+     *  - never touches views tagged tag_motion_protected (hold-to-record
+     *    strip, drawing canvas, custom gestures…) or non-clickable views;
      *  - never touches text fields, seek bars, scroll containers or
      *    RecyclerViews (rows get ripple + adapter-level feedback instead);
      *  - never touches near-full-screen tap zones (status paging etc.);
@@ -229,7 +229,8 @@ object Motion {
         if (v is android.view.ViewGroup) {
             for (i in 0 until v.childCount) pressTree(v.getChildAt(i), rootArea)
         }
-        if (!v.isClickable || v.hasOnTouchListeners()) return
+        if (!v.isClickable) return
+        if (v.getTag(R.id.tag_motion_protected) == true) return
         if (v.getTag(R.id.tag_motion_pressable) == true) return
         if (hasClickableDescendant(v)) return
         val area = v.width.toLong() * v.height.toLong()

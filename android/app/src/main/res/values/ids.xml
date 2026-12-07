@@ -4,4 +4,5 @@
     <item name="wesal_folder_animator" type="id" />
     <item name="wesal_trace_animator" type="id" />
     <item name="tag_motion_pressable" type="id" />
+    <item name="tag_motion_protected" type="id" />
 </resources>

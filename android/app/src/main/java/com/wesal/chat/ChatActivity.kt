@@ -2482,6 +2482,7 @@ class ChatActivity : AppCompatActivity() {
 
     private fun setupRecordingGestures() {
         val density = resources.displayMetrics.density
+        b.composerRecording.setTag(R.id.tag_motion_protected, true)
         b.composerRecording.setOnTouchListener { _, e ->
             if (!isRecording) return@setOnTouchListener false
             when (e.actionMasked) {

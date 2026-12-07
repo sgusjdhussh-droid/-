@@ -507,6 +507,17 @@ class LocalStore(context: Context) {
     // --- AI buddy name (user-renamable) ---
     fun getAiName(): String = prefs.getString(KEY_AI_NAME, "وصال AI").orEmpty().ifBlank { "وصال AI" }
 
+    /** Facts the AI buddy remembers about the user across sessions. */
+    fun getAiMemory(): String = prefs.getString("ai_memory", "").orEmpty()
+    fun setAiMemory(v: String) { prefs.edit().putString("ai_memory", v.take(2_000)).apply() }
+    fun appendAiMemory(fact: String) {
+        val clean = fact.trim().take(300)
+        if (clean.isBlank()) return
+        val current = getAiMemory()
+        if (current.contains(clean)) return
+        setAiMemory((current + "\n" + clean).trim().takeLast(2_000))
+    }
+
     fun setAiName(name: String) {
         prefs.edit().putString(KEY_AI_NAME, name.trim().take(24)).apply()
     }

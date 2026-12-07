@@ -230,7 +230,7 @@ class AiChatActivity : AppCompatActivity() {
             rows.add(
                 AiRow.Ai(
                     "أهلاً يا صاحبي! 👋 أنا ${store.getAiName()}.\n" +
-                        "📷 وابعتلي صورة من زرار الصورة وهفهمها وأوصفها لك، و🎨 من زرار الفرشة أو اكتب «ارسم...» وأنا أولّد لك صورة من وصفك، وابعت صورة واكتب «عدّلها...» وأنا أعدّلها لك. وتقدر تغيّر اسمي من ⚙️ فوق.\n" +
+                        "📷 وابعتلي صورة من زرار الصورة وهفهمها وأوصفها لك، و🎨 من زرار الفرشة أو اكتب «ارسم...» وأنا أولّد لك صورة من وصفك، وابعت صورة واكتب «عدّلها...» وأنا أعدّلها لك. ولو قلت لي «افتكر إن...» هفتكرها عنك دايمًا 🧠. وتقدر تغيّر اسمي من ⚙️ فوق.\n" +
                         "🎙️ وابعتلي ريكورد من زرار المايك وهسمعه وأرد عليك — ومن 📞 فوق اعمل معايا مكالمة صوتية كاملة بصوتي العربي!\n" +
                         "أقدر أترجم، ألخّص، أعيد صياغة كلامك، أقترح ردود، وأحسب — اكتب أو الصق أي نص تحت.\n" +
                         "✨ مجاني بالكامل ومن غير مفتاح، ولو النت قطع بكمل على جهازك من غير إنترنت.\n" +
@@ -408,6 +408,24 @@ class AiChatActivity : AppCompatActivity() {
     private fun sendChat(userText: String) {
         if (sending) return
         val trimmed = userText.trim()
+        if (trimmed.startsWith("افتكر") || trimmed.startsWith("تذكّر") || trimmed.startsWith("تذكر")) {
+            var fact = trimmed
+                .removePrefix("افتكر").removePrefix("تذكّر").removePrefix("تذكر")
+                .trim().trimStart(':', '،', ',').trim()
+            if (fact.startsWith("إن ") || fact.startsWith("ان ")) fact = fact.substring(3).trim()
+            if (fact.startsWith("إني ")) fact = fact.substring(4).trim()
+            if (fact.length >= 3) {
+                store.appendAiMemory(fact)
+                addRow(AiRow.User(userText))
+                history.add("user" to userText)
+                val reply = "حاضر يا صاحبي، هفتكر ده دايمًا 🧠: $fact"
+                addRow(AiRow.Ai(reply))
+                history.add("ai" to reply)
+                store.saveAiHistory(history)
+                speakReply(reply)
+                return
+            }
+        }
         if (drawHints.any { trimmed.startsWith(it) }) {
             generateImageFlow(trimmed)
             return
@@ -572,13 +590,57 @@ class AiChatActivity : AppCompatActivity() {
                 if (values[which] != AiHelper.PROVIDER_POLLINATIONS) promptApiKey()
             }
             .setPositiveButton("مفتاح API") { _, _ -> promptApiKey() }
-            .setNeutralButton("🗑️ مسح المحادثة") { _, _ ->
-                history.clear()
-                store.saveAiHistory(history)
-                rows.clear()
-                animatedRows.clear()
-                adapter.notifyDataSetChanged()
-                addRow(AiRow.Ai("بدأنا من جديد ✨ اسأل صاحبك أي حاجة."))
+            .setNeutralButton("المزيد") { _, _ -> showAiMoreOptions() }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun showAiMoreOptions() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("إعدادات صاحبك الذكي")
+            .setItems(arrayOf("🧠 اللي فاكره عني", "✏️ اسم صاحبك الذكي", "🗑️ مسح المحادثة")) { _, which ->
+                when (which) {
+                    0 -> promptAiMemory()
+                    1 -> promptAiName()
+                    2 -> {
+                        history.clear()
+                        store.saveAiHistory(history)
+                        rows.clear()
+                        animatedRows.clear()
+                        aiBitmapCache.clear()
+                        adapter.notifyDataSetChanged()
+                        addRow(AiRow.Ai("بدأنا من جديد ✨ اسأل صاحبك أي حاجة."))
+                    }
+                }
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    /** View/edit the facts the buddy remembers; also teach it by typing "افتكر إن…". */
+    private fun promptAiMemory() {
+        val input = EditText(this).apply {
+            hint = "مثال: اسمي أحمد، بشتغل مهندس، بحب الشاي بالنعناع"
+            setText(store.getAiMemory())
+            setSingleLine(false)
+            maxLines = 6
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🧠 اللي فاكره عنك")
+            .setMessage("دي حقائق هيستخدمها في كلامه معاك. تقدر تعدّلها هنا، أو قوله في المحادثة «افتكر إن...» وهو يحفظها.")
+            .setView(container)
+            .setPositiveButton("حفظ") { _, _ ->
+                store.setAiMemory(input.text?.toString()?.trim().orEmpty())
+                Toast.makeText(this, "اتحفظ 🧠", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("نسيان الكل") { _, _ ->
+                store.setAiMemory("")
+                Toast.makeText(this, "نسيت كل حاجة 🧠🗑️", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("إغلاق", null)
             .show()
@@ -684,6 +746,14 @@ class AiChatActivity : AppCompatActivity() {
         return fileName to rest.substringAfter("]]", "")
     }
 
+    private val drawStyles = listOf(
+        "بدون ستايل" to "",
+        "📷 واقعي" to ", photorealistic, ultra detailed, natural lighting",
+        "🎨 كرتون" to ", cute cartoon illustration style, vibrant colors",
+        "⛩️ أنمي" to ", anime style, studio quality, detailed"
+    )
+    private var drawStyleIdx = 0
+
     private fun onDrawButton() {
         val typed = b.etAiInput.text?.toString()?.trim().orEmpty()
         if (typed.isNotBlank()) {
@@ -696,19 +766,44 @@ class AiChatActivity : AppCompatActivity() {
             setSingleLine(false)
             maxLines = 3
         }
+        val styleGroup = android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.HORIZONTAL
+            drawStyles.forEachIndexed { idx, (label, _) ->
+                addView(android.widget.RadioButton(this@AiChatActivity).apply {
+                    text = label
+                    id = idx
+                    textSize = 13f
+                })
+            }
+            check(drawStyleIdx)
+        }
+        val twoCopies = android.widget.CheckBox(this).apply {
+            text = "نسختين — أختار منهم الأجمل (بياخد وقت أطول)"
+            textSize = 13.5f
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+            addView(styleGroup)
+            addView(twoCopies)
+        }
         MaterialAlertDialogBuilder(this)
             .setTitle("🎨 أولّد لك صورة")
-            .setView(input)
+            .setView(container)
             .setPositiveButton("ولّد 🎨") { _, _ ->
                 val desc = input.text?.toString()?.trim().orEmpty()
-                if (desc.isNotBlank()) generateImageFlow(desc)
+                if (desc.isNotBlank()) {
+                    drawStyleIdx = styleGroup.checkedRadioButtonId.coerceAtLeast(0)
+                    generateImageFlow(desc, drawStyles[drawStyleIdx].second, if (twoCopies.isChecked) 2 else 1)
+                }
             }
             .setNegativeButton("إلغاء", null)
             .show()
     }
 
     /** Text-to-image: user describes it, the AI paints and shows it inline. */
-    private fun generateImageFlow(rawPrompt: String) {
+    private fun generateImageFlow(rawPrompt: String, styleSuffix: String = "", copies: Int = 1) {
         if (sending) return
         var prompt = rawPrompt.trim()
         for (hint in drawHints) {
@@ -727,13 +822,14 @@ class AiChatActivity : AppCompatActivity() {
         setProgressRow("🎨 بيجهّز صورتك… 0%", 0)
         Toast.makeText(this, "🎨 جاري توليد الصورة… ممكن تاخد دقيقة", Toast.LENGTH_LONG).show()
         lifecycleScope.launch {
-            val bytes = AiHelper.generateImage(store, prompt) { pct ->
-                runOnUiThread { setProgressRow("🎨 بيرسم صورتك… $pct%", pct) }
-            }
-            removeProgressRow()
-            sending = false
-            if (bytes != null) {
-                val fileName = "ai_${System.currentTimeMillis()}.jpg"
+            var made = 0
+            for (copy in 1..copies.coerceIn(1, 2)) {
+                val tag = if (copies > 1) " (نسخة $copy من $copies)" else ""
+                val bytes = AiHelper.generateImage(store, prompt, styleSuffix) { pct ->
+                    runOnUiThread { setProgressRow("🎨 بيرسم صورتك$tag… $pct%", pct) }
+                }
+                if (bytes == null) break
+                val fileName = "ai_${System.currentTimeMillis()}_$copy.jpg"
                 val saved = withContext(Dispatchers.IO) {
                     try {
                         aiImageFile(fileName).writeBytes(bytes)
@@ -743,12 +839,14 @@ class AiChatActivity : AppCompatActivity() {
                     }
                 }
                 if (saved) {
+                    made++
                     addRow(AiRow.AiImage(fileName, prompt))
                     history.add("ai" to "[[AIIMG:$fileName]]$prompt")
-                } else {
-                    addRow(AiRow.Ai("🎨 الصورة اتولدت بس مقدرتش أحفظها على الجهاز. جرّب تاني."))
                 }
-            } else {
+            }
+            removeProgressRow()
+            sending = false
+            if (made == 0) {
                 addRow(AiRow.Ai("🎨 خدمة توليد الصور مشغولة اللحظة دي. جرّب تاني كمان شوية، أو غيّر الوصف شوية."))
             }
             store.saveAiHistory(history)

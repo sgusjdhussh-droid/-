@@ -116,12 +116,13 @@ object AiHelper {
     suspend fun generateImage(
         store: LocalStore,
         prompt: String,
+        styleSuffix: String = "",
         onProgress: ((Int) -> Unit)? = null
     ): ByteArray? {
         val clean = prompt.trim().take(600)
         if (clean.isBlank()) return null
         onProgress?.invoke(3)
-        val finalPrompt = enhanceImagePrompt(store, clean)
+        val finalPrompt = enhanceImagePrompt(store, clean) + styleSuffix
         onProgress?.invoke(8)
         return hordeGenerate(finalPrompt, sourceImageB64 = null, onProgress = onProgress)
     }
@@ -443,7 +444,11 @@ object AiHelper {
             SYSTEM_PROMPT.replace("وصال AI", aiName) +
                 " تنبيه هويّة مهم: اسمك الحالي هو «$aiName» — صاحبك هو اللي سمّاك كده. لو ناداك بـ«$aiName» أو سألك «اسمك ايه؟» رد باسمك الجديد ده على إنه اسمك فعلاً، ولو حد قالك اسم تاني صحّح له بلطف إن اسمك «$aiName»."
         } else SYSTEM_PROMPT
-        out.add("system" to prompt)
+        val memory = store.getAiMemory()
+        val finalPrompt = if (memory.isNotBlank()) {
+            prompt + "\nحقائق فاكرها عن صاحبك (استخدمها بشكل طبيعي لما تنفع، ومتسردهاش من غير داعي):\n" + memory
+        } else prompt
+        out.add("system" to finalPrompt)
         for ((role, text) in history.takeLast(12)) {
             out.add((if (role == "user") "user" else "assistant") to text.take(1200))
         }

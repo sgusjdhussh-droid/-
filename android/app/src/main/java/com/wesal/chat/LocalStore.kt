@@ -127,15 +127,38 @@ class LocalStore(context: Context) {
 
     fun isSendSoundEnabled(): Boolean = prefs.getBoolean(KEY_SEND_SOUND, true)
 
-    /** Thread roots hidden on THIS device only (their replies stay intact
-     *  for everyone else — hiding is not deleting). */
+    /**
+     * Thread roots hidden on THIS device only (their replies stay intact
+     * for everyone else — hiding is not deleting). Stored entries are
+     * "rootId|replyCountAtHide": if the count later grows, the thread
+     * resurfaces as «خيط مخفي — رد جديد» instead of staying buried.
+     */
     fun getHiddenThreadRoots(roomHash: String): Set<String> =
-        prefs.getStringSet("hidden_threads_$roomHash", emptySet()) ?: emptySet()
+        (prefs.getStringSet("hidden_threads_$roomHash", emptySet()) ?: emptySet())
+            .map { it.substringBefore('|') }
+            .toSet()
 
-    fun hideThreadRoot(roomHash: String, rootClientId: String) {
+    fun getHiddenThreadBaseline(roomHash: String, rootClientId: String): Int {
+        val raw = prefs.getStringSet("hidden_threads_$roomHash", emptySet()) ?: emptySet()
+        val entry = raw.firstOrNull { it.substringBefore('|') == rootClientId }
+            ?: return 0
+        return entry.substringAfter('|', "0").toIntOrNull() ?: 0
+    }
+
+    fun hideThreadRoot(roomHash: String, rootClientId: String, replyCount: Int) {
         val key = "hidden_threads_$roomHash"
-        val cur = (prefs.getStringSet(key, emptySet()) ?: emptySet()).toMutableSet()
-        cur.add(rootClientId)
+        val cur = (prefs.getStringSet(key, emptySet()) ?: emptySet())
+            .filter { it.substringBefore('|') != rootClientId }
+            .toMutableSet()
+        cur.add("$rootClientId|$replyCount")
+        prefs.edit().putStringSet(key, cur).apply()
+    }
+
+    fun unhideThreadRoot(roomHash: String, rootClientId: String) {
+        val key = "hidden_threads_$roomHash"
+        val cur = (prefs.getStringSet(key, emptySet()) ?: emptySet())
+            .filter { it.substringBefore('|') != rootClientId }
+            .toSet()
         prefs.edit().putStringSet(key, cur).apply()
     }
 

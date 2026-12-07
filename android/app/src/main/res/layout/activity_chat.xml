@@ -358,6 +358,19 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- «رد مطوّل» (FocusReply) pinned context strip -->
+    <TextView
+        android:id="@+id/tvFocusContext"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/bg_surface"
+        android:maxLines="2"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="6dp"
+        android:textColor="@color/text_secondary"
+        android:textSize="12.5sp"
+        android:visibility="gone" />
+
     <!-- Reply Preview Bar -->
     <LinearLayout
         android:id="@+id/replyBar"

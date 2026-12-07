@@ -128,6 +128,9 @@ class MessagesAdapter(
     /** Settings gate for thread badges (default on). */
     var threadBadgesEnabled: Boolean = true
 
+    /** Hidden roots with NEW replies — they resurface with a special badge. */
+    var threadHiddenNewRoots: Set<String> = emptySet()
+
     /** Badge tap: open the thread for this message (root or reply). */
     var onThreadOpen: ((ChatMessage) -> Unit)? = null
 
@@ -843,6 +846,11 @@ class MessagesAdapter(
         // «الخيط» badge: roots show their reply count (tap opens the
         // thread); a thread reply surfacing in search identifies itself.
         when {
+            m.threadRootId.isBlank() && m.clientMsgId in threadHiddenNewRoots -> {
+                tvThread.visibility = View.VISIBLE
+                tvThread.text = "🧵 خيط مخفي — رد جديد، اضغط للعرض"
+                tvThread.setOnClickListener { onThreadOpen?.invoke(m) }
+            }
             m.threadRootId.isNotBlank() && row.searchQuery.isNotBlank() -> {
                 tvThread.visibility = View.VISIBLE
                 tvThread.text = "🧵 نتيجة داخل خيط — اضغط للفتح"

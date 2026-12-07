@@ -185,6 +185,7 @@ class ChatActivity : AppCompatActivity() {
         }
 
         setupHeader()
+        setupFocusReply()
         setupRecyclerView()
         setupComposer()
         setupSearch()
@@ -371,6 +372,7 @@ class ChatActivity : AppCompatActivity() {
                 menu.menu.add(0, 12, 8, "👥 إدارة أعضاء الجروب والمشرفين")
             }
             menu.menu.add(0, 14, 9, "📄 تصدير المحادثة كنص")
+            menu.menu.add(0, 15, 10, if (focusReplyEnabled) "✍️ إنهاء «رد مطوّل»" else "✍️ رد مطوّل (وضع التركيز)")
             menu.menu.add(0, 3, 10, "🗑️ حذف الدردشة نهائيًا (من السيرفر)")
             menu.menu.add(0, 4, 11, "🚪 مغادرة وحذف المحادثة")
             menu.setOnMenuItemClickListener { item ->
@@ -388,6 +390,7 @@ class ChatActivity : AppCompatActivity() {
                     12 -> showGroupMembersManager()
                     13 -> if (store.isAiCompanionEnabled(room.roomHash)) confirmStopAiCompanion() else confirmStartAiCompanion()
                     14 -> confirmExportChat()
+                    15 -> toggleFocusReply()
                 }
                 true
             }
@@ -500,7 +503,9 @@ class ChatActivity : AppCompatActivity() {
                     groupPulseText = buildString {
                         append("🌿 ${res.data.onlineCount} متاح")
                         if (res.data.typingCount > 0) {
-                            append(" • ✍️ ${res.data.typingCount} بيكتب")
+                            // No number: in a 5–10 group "1 typing" would
+                            // identify the person by elimination.
+                            append(" • ✍️ حد بيكتب")
                         }
                     }
                     groupPulseFetchedAtMs = System.currentTimeMillis()
@@ -2452,6 +2457,8 @@ class ChatActivity : AppCompatActivity() {
         for (m in alive) {
             fp = fp * 31 + m.clientMsgId.hashCode()
             fp = fp * 31 + m.threadRootId.hashCode()
+            // An edited thread reply must refresh its root's snippet.
+            if (m.threadRootId.isNotBlank()) fp = fp * 31 + m.text.hashCode()
             if (m.isDeleted) fp = fp * 31 + 7
         }
         fp = fp * 31 + hiddenRoots.hashCode()
@@ -2462,6 +2469,28 @@ class ChatActivity : AppCompatActivity() {
                     it.threadRootId !in hiddenRoots
             }
             threadCountsCache = threadReplies.groupingBy { it.threadRootId }.eachCount()
+            // Hidden threads that GREW past their hide-time baseline
+            // resurface as «خيط مخفي — رد جديد» (badge only, tap unhides).
+            val hiddenNew = HashSet<String>()
+            if (hiddenRoots.isNotEmpty()) {
+                val hiddenCounts = alive
+                    .filter { it.threadRootId in hiddenRoots && !it.isDeleted }
+                    .groupingBy { it.threadRootId }
+                    .eachCount()
+                for ((root, c) in hiddenCounts) {
+                    if (c > store.getHiddenThreadBaseline(room.roomHash, root)) {
+                        hiddenNew.add(root)
+                    }
+                }
+            }
+            threadHiddenNewCache = hiddenNew
+            if (hiddenNew.isNotEmpty()) {
+                val merged = threadCountsCache.toMutableMap()
+                for (root in hiddenNew) {
+                    if ((merged[root] ?: 0) == 0) merged[root] = 1
+                }
+                threadCountsCache = merged
+            }
             threadSnippetsCache = if (!room.isGroup) {
                 threadReplies.groupBy { it.threadRootId }.mapValues { (_, rs) ->
                     rs.maxByOrNull { it.createdAtMs }?.summaryPreview()?.take(40).orEmpty()
@@ -2473,6 +2502,7 @@ class ChatActivity : AppCompatActivity() {
         if (::adapter.isInitialized) {
             adapter.threadCounts = threadCountsCache
             adapter.threadSnippets = threadSnippetsCache
+            adapter.threadHiddenNewRoots = threadHiddenNewCache
             adapter.threadBadgesEnabled = store.isThreadBadgesEnabled()
         }
 
@@ -2849,12 +2879,68 @@ class ChatActivity : AppCompatActivity() {
         b.replyBar.visibility = View.GONE
     }
 
+    // ---------------- «رد مطوّل» (FocusReply) ----------------
+
+    private var focusReplyEnabled = false
+
+    private fun setupFocusReply() {
+        b.tvFocusContext.setOnClickListener { toggleFocusReply() }
+        // Keyboard rule: with the keyboard up, the context strip folds
+        // away and the editor owns the space above the keyboard; the
+        // split only exists while you can actually see both halves.
+        ViewCompat.setOnApplyWindowInsetsListener(b.root) { _, insets ->
+            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            if (focusReplyEnabled) {
+                b.tvFocusContext.visibility = if (imeVisible) View.GONE else View.VISIBLE
+            }
+            insets
+        }
+    }
+
+    private fun toggleFocusReply() {
+        focusReplyEnabled = !focusReplyEnabled
+        applyFocusReplyLayout()
+        if (focusReplyEnabled) {
+            b.etMessage.requestFocus()
+            try {
+                val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                    as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(b.etMessage, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun applyFocusReplyLayout() {
+        val dm = resources.displayMetrics
+        val density = dm.density
+        // Under ~6" (short screens) a true split starves the timeline:
+        // the editor takes a sheet-like share instead of half the screen.
+        val smallScreen = dm.heightPixels / density < 640f
+        if (focusReplyEnabled) {
+            val contextText = when {
+                activeReply != null -> "✍️ رد مطوّل على: ${activeReply?.preview?.take(90)} (اضغط للإنهاء)"
+                messages.isNotEmpty() -> "✍️ رد مطوّل — آخر رسالة: ${messages.last().summaryPreview().take(90)} (اضغط للإنهاء)"
+                else -> "✍️ رد مطوّل (اضغط للإنهاء)"
+            }
+            b.tvFocusContext.text = contextText
+            b.tvFocusContext.visibility = View.VISIBLE
+            b.etMessage.maxLines = if (smallScreen) 14 else 10
+            b.etMessage.minHeight = (dm.heightPixels * if (smallScreen) 0.30f else 0.38f).toInt()
+        } else {
+            b.tvFocusContext.visibility = View.GONE
+            b.etMessage.maxLines = 5
+            b.etMessage.minHeight = (38 * density).toInt()
+        }
+    }
+
     // ---------------- «الخيط» (threads, level-1, payload-embedded) ----------------
 
     /** Cached thread index (rebuilt only when the fingerprint changes). */
     private var threadIndexFingerprint: Int = Int.MIN_VALUE
     private var threadCountsCache: Map<String, Int> = emptyMap()
     private var threadSnippetsCache: Map<String, String> = emptyMap()
+    private var threadHiddenNewCache: Set<String> = emptySet()
 
     /** Root clientMsgId of the currently open thread sheet, if any. */
     private var openThreadRootId: String? = null
@@ -2866,6 +2952,12 @@ class ChatActivity : AppCompatActivity() {
     private fun openThreadFor(msg: ChatMessage) {
         val rootId = msg.threadRootId.ifBlank { msg.clientMsgId }
         if (rootId.isBlank()) return
+        // Opening a resurfaced hidden thread unhides it for good.
+        if (rootId in store.getHiddenThreadRoots(room.roomHash)) {
+            store.unhideThreadRoot(room.roomHash, rootId)
+            threadIndexFingerprint = Int.MIN_VALUE
+            renderMessages(scrollToEnd = false)
+        }
         openThreadSheet(rootId)
     }
 
@@ -3058,7 +3150,7 @@ class ChatActivity : AppCompatActivity() {
                             }
                             if (threadCount > 0) {
                                 // Local hide only — nobody else's data moves.
-                                store.hideThreadRoot(room.roomHash, msg.clientMsgId)
+                                store.hideThreadRoot(room.roomHash, msg.clientMsgId, threadCount)
                                 if (openThreadRootId == msg.clientMsgId) {
                                     openThreadRootId = null
                                     threadAdapter = null

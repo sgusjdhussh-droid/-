@@ -1,0 +1,28 @@
+name: Diagnose new file and image methods
+
+on:
+  push:
+    branches:
+      - 'arena/73910536-repo'
+    paths:
+      - 'scripts/diag_new_methods.py'
+      - '.github/workflows/diag-new-methods.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run live diagnostics
+        run: |
+          python3 scripts/diag_new_methods.py | tee /tmp/diag.txt
+          python3 - <<'PYEOF'
+          lines = open('/tmp/diag.txt', errors='ignore').read().splitlines()
+          msg = '%0A'.join(lines).replace('%', '%25')
+          print('::error title=New methods diagnostic::' + msg)
+          PYEOF

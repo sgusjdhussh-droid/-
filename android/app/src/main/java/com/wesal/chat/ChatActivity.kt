@@ -500,8 +500,18 @@ class ChatActivity : AppCompatActivity() {
                     room.roomHash, store.getMyPhoneHash(), store.getAuthTokenHash()
                 )
                 if (res is ApiResult.Success && res.data.memberCount in 5..10) {
+                    val members = res.data.memberCount
+                    val online = res.data.onlineCount
                     groupPulseText = buildString {
-                        append("🌿 ${res.data.onlineCount} متاح")
+                        when {
+                            online == 0 -> append("🌿 مفيش حد متاح دلوقتي")
+                            // Anti-inference: if online members are more
+                            // than half the group, naming the count names
+                            // the offline ones by elimination. Show the
+                            // fact, never the number.
+                            members < online * 2 -> append("🌿 فيه أعضاء متاحين")
+                            else -> append("🌿 $online متاح")
+                        }
                         if (res.data.typingCount > 0) {
                             // No number: in a 5–10 group "1 typing" would
                             // identify the person by elimination.
@@ -2885,15 +2895,43 @@ class ChatActivity : AppCompatActivity() {
 
     private fun setupFocusReply() {
         b.tvFocusContext.setOnClickListener { toggleFocusReply() }
-        // Keyboard rule: with the keyboard up, the context strip folds
-        // away and the editor owns the space above the keyboard; the
-        // split only exists while you can actually see both halves.
+        // Keyboard rule: the context strip NEVER disappears while
+        // FocusReply is active — knowing what you're replying to matters
+        // most while typing. With the keyboard up it just compacts to a
+        // single ellipsized line directly above the keyboard.
         ViewCompat.setOnApplyWindowInsetsListener(b.root) { _, insets ->
             val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
             if (focusReplyEnabled) {
-                b.tvFocusContext.visibility = if (imeVisible) View.GONE else View.VISIBLE
+                b.tvFocusContext.visibility = View.VISIBLE
+                b.tvFocusContext.maxLines = if (imeVisible) 1 else 2
             }
             insets
+        }
+        // Auto-grow: the editor starts at its resting share and grows
+        // with the text up to 50% of the screen, then scrolls inside.
+        b.etMessage.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b2: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b2: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (focusReplyEnabled) growFocusEditor()
+            }
+        })
+    }
+
+    /** Grows the FocusReply editor with its content, clamped to 50%. */
+    private fun growFocusEditor() {
+        val dm = resources.displayMetrics
+        val smallScreen = dm.heightPixels / dm.density < 640f
+        val minH = (dm.heightPixels * if (smallScreen) 0.30f else 0.38f).toInt()
+        val maxH = (dm.heightPixels * 0.50f).toInt()
+        val et = b.etMessage
+        val lines = maxOf(et.lineCount, 1)
+        val desired = et.paddingTop + et.paddingBottom + lines * et.lineHeight
+        val target = desired.coerceIn(minH, maxH)
+        val lp = et.layoutParams
+        if (lp.height != target) {
+            lp.height = target
+            et.layoutParams = lp
         }
     }
 
@@ -2925,12 +2963,21 @@ class ChatActivity : AppCompatActivity() {
             }
             b.tvFocusContext.text = contextText
             b.tvFocusContext.visibility = View.VISIBLE
-            b.etMessage.maxLines = if (smallScreen) 14 else 10
-            b.etMessage.minHeight = (dm.heightPixels * if (smallScreen) 0.30f else 0.38f).toInt()
+            b.tvFocusContext.maxLines = 2
+            // Resting share: ~38% (30% on short screens); typing grows
+            // it toward 50% via growFocusEditor, then it scrolls inside.
+            b.etMessage.maxLines = Int.MAX_VALUE
+            b.etMessage.layoutParams = b.etMessage.layoutParams.apply {
+                height = (dm.heightPixels * if (smallScreen) 0.30f else 0.38f).toInt()
+            }
+            growFocusEditor()
         } else {
             b.tvFocusContext.visibility = View.GONE
             b.etMessage.maxLines = 5
             b.etMessage.minHeight = (38 * density).toInt()
+            b.etMessage.layoutParams = b.etMessage.layoutParams.apply {
+                height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            }
         }
     }
 

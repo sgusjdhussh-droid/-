@@ -16,24 +16,38 @@ UA = {"User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, 
 
 def post_fn(slug, body, timeout=60):
     req = urllib.request.Request(f"{BASE}/functions/v1/{slug}", data=json.dumps(body).encode(), headers=H, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read())
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "ignore")[:300]
+        print(f"::notice::HTTP_{e.code} {slug}: {detail}")
+        raise
 
 
 # 1) three real model voices, Egyptian text
 sizes = {}
+voice_failures = []
 for voice in ("natural", "female", "male"):
-    out = post_fn("wesal-voice", {"text": "أهلاً بيك يا صاحبي، أنا صاحبك الذكي في وصال.", "voice": voice})
-    raw = base64.b64decode(out.get("audio_b64") or "")
-    assert len(raw) > 5000 and raw[:4] == b"RIFF", f"{voice}: bad wav {len(raw)} {out}"
-    sizes[voice] = (len(raw), out.get("voice"), out.get("model"))
-    print(f"::notice::VOICE_{voice.upper()}_OK bytes={len(raw)} gemini_voice={out.get('voice')} model={out.get('model')}")
+    try:
+        out = post_fn("wesal-voice", {"text": "أهلاً بيك يا صاحبي، أنا صاحبك الذكي في وصال.", "voice": voice})
+        raw = base64.b64decode(out.get("audio_b64") or "")
+        assert len(raw) > 5000 and raw[:4] == b"RIFF", f"{voice}: bad wav {len(raw)} {str(out)[:200]}"
+        sizes[voice] = (len(raw), out.get("voice"), out.get("model"))
+        print(f"::notice::VOICE_{voice.upper()}_OK bytes={len(raw)} gemini_voice={out.get('voice')} model={out.get('model')}")
+    except Exception as e:
+        voice_failures.append(voice)
+        print(f"::notice::VOICE_{voice.upper()}_FAIL {type(e).__name__}: {str(e)[:200]}")
 
 # 2) DuckDuckGo HTML search (primary, mirrors the app parser)
 q = urllib.parse.quote("سعر الذهب اليوم في مصر")
 req = urllib.request.Request(f"https://html.duckduckgo.com/html/?q={q}", headers=UA)
-with urllib.request.urlopen(req, timeout=25) as r:
-    ddg_html = r.read().decode("utf-8", "ignore")
+try:
+    with urllib.request.urlopen(req, timeout=25) as r:
+        ddg_html = r.read().decode("utf-8", "ignore")
+except Exception as e:
+    print(f"::notice::DDG_FETCH_FAIL {type(e).__name__}: {str(e)[:160]}")
+    ddg_html = ""
 titles = re.findall(r'class="result__a"[^>]*>(.*?)</a>', ddg_html, re.S)
 snips = re.findall(r'class="result__snippet"[^>]*>(.*?)</a>', ddg_html, re.S)
 clean = lambda x: html.unescape(re.sub(r"<[^>]+>", "", x)).strip()
@@ -48,4 +62,5 @@ blocks = re.findall(r'class="b_algo"', bing_html)
 print(f"::notice::BING blocks={len(blocks)}")
 assert len(blocks) >= 3, "Bing parse failed"
 
+assert not voice_failures, f"voices failed: {voice_failures}"
 print("VOICE_WEB_ALL_OK")

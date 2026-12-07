@@ -64,6 +64,8 @@ class ChatActivity : AppCompatActivity() {
     private var memberCount: Int = 1
     private var lastServerNowMs: Long = System.currentTimeMillis()
     private var lastActivityMs: Long = System.currentTimeMillis()
+    private var lastRenderedPartnerReadId = -1L
+    private var lastRenderedPartnerTyping = false
     private var nameSyncPending: Boolean = true
 
     private var activeReply: ReplyRef? = null
@@ -1744,6 +1746,8 @@ class ChatActivity : AppCompatActivity() {
                 }
 
                 if (changed) {
+                    lastRenderedPartnerReadId = partnerStatus?.lastReadMsgId ?: 0L
+                    lastRenderedPartnerTyping = partnerStatus?.isTyping == true
                     sortAndDedupeMessages()
                     updateRoomSummaryFromMessages()
                     persistCache()
@@ -1772,8 +1776,18 @@ class ChatActivity : AppCompatActivity() {
                         queueAiCompanionReply(companionCandidates)
                     }
                 } else {
-                    // Refresh read receipts even when no new message arrived
-                    renderMessages(scrollToEnd = false)
+                    // No new messages: only re-render when something the
+                    // user can actually see changed (read receipt, partner
+                    // typing, an expiring message). Rebuilding hundreds of
+                    // rows every poll was the main source of UI heaviness.
+                    val readId = partnerStatus?.lastReadMsgId ?: 0L
+                    val typingNow = partnerStatus?.isTyping == true
+                    val hasExpiring = messages.any { it.disappearSec > 0 && it.id > 0L }
+                    if (readId != lastRenderedPartnerReadId || typingNow != lastRenderedPartnerTyping || hasExpiring) {
+                        lastRenderedPartnerReadId = readId
+                        lastRenderedPartnerTyping = typingNow
+                        renderMessages(scrollToEnd = false)
+                    }
                 }
                 updateHeaderText()
             }

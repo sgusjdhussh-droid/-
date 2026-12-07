@@ -3113,6 +3113,11 @@ class MainActivity : AppCompatActivity() {
 
     /** Tells the user (dialog + system notification) when a newer Wesal exists. */
     private fun checkForAppUpdate() {
+        // Was hitting the GitHub API on every single onResume — throttle
+        // the foreground check; the background notifier covers the rest.
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - store.getLastUpdateCheckAt() < 30 * 60_000L) return
+        store.setLastUpdateCheckAt(nowMs)
         val current = try {
             packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
         } catch (_: Throwable) {

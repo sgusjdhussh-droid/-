@@ -52,6 +52,7 @@ class AiChatActivity : AppCompatActivity() {
     private lateinit var store: LocalStore
     private val history = ArrayList<Pair<String, String>>()
     private val rows = ArrayList<AiRow>()
+    private val aiBitmapCache = HashMap<String, android.graphics.Bitmap>()
     private var sending = false
 
     // ---- voice: record -> AI listens -> AI speaks back (voice notes + call) ----
@@ -143,10 +144,26 @@ class AiChatActivity : AppCompatActivity() {
                 is AiRow.AiImage -> {
                     val vb = ItemAiImageBinding.bind(holder.itemView)
                     val file = aiImageFile(row.fileName)
-                    val bmp = try {
-                        if (file.isFile) android.graphics.BitmapFactory.decodeFile(file.absolutePath) else null
-                    } catch (_: Throwable) { null }
-                    if (bmp != null) vb.imgAiGenerated.setImageBitmap(bmp)
+                    val bmp = aiBitmapCache[row.fileName]
+                    if (bmp != null) {
+                        vb.imgAiGenerated.setImageBitmap(bmp)
+                    } else {
+                        vb.imgAiGenerated.setImageDrawable(null)
+                        val fn = row.fileName
+                        lifecycleScope.launch {
+                            val decoded = withContext(Dispatchers.Default) {
+                                try {
+                                    val f = aiImageFile(fn)
+                                    if (f.isFile) android.graphics.BitmapFactory.decodeFile(f.absolutePath) else null
+                                } catch (_: Throwable) { null }
+                            }
+                            if (decoded != null) {
+                                aiBitmapCache[fn] = decoded
+                                val idx = rows.indexOf(row)
+                                if (idx >= 0) adapter.notifyItemChanged(idx)
+                            }
+                        }
+                    }
                     vb.tvAiImgCaption.text = "🎨 «${row.prompt}» — دوس على الصورة لتكبيرها"
                     vb.imgAiGenerated.setOnClickListener {
                         startActivity(

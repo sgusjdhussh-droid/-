@@ -57,10 +57,15 @@ assert "1.65" in ans and ("ويدجت" in ans or "widget" in ans.lower()), ans[:
 print(f"::notice::LINKREAD_OK provider={prov}")
 
 # 4) model voice for calls (TTS)
-out = post({"tts_text": "أهلاً بيك في وصال، أنا صاحبك الذكي."}, timeout=45)
-b64 = out.get("audio_b64") or ""
-raw = base64.b64decode(b64) if b64 else b""
-assert len(raw) > 5000 and raw[:4] == b"RIFF", f"tts bad: {len(raw)}"
-print(f"::notice::TTS_OK bytes={len(raw)} model={out.get('model', '?')}")
+try:
+    out = post({"tts_text": "أهلاً بيك في وصال، أنا صاحبك الذكي."}, timeout=45)
+    b64 = out.get("audio_b64") or ""
+    raw = base64.b64decode(b64) if b64 else b""
+    print(f"::notice::TTS_DEBUG keys={list(out.keys())} b64len={len(b64)} rawlen={len(raw)} head={raw[:4]!r} err={str(out.get('error', ''))[:120]} details={str(out.get('details', ''))[:220]}")
+    assert len(raw) > 5000 and raw[:4] == b"RIFF", f"tts bad: {len(raw)}"
+    print(f"::notice::TTS_OK bytes={len(raw)} model={out.get('model', '?')}")
+except Exception as e:
+    print(f"::notice::TTS_EXC {type(e).__name__}: {str(e)[:220]}")
+    raise
 
 print("AI65_ALL_OK")

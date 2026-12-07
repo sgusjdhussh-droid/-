@@ -522,6 +522,11 @@ class MessagesAdapter(
         // Image / photo sticker
         if ((m.msgType == "image" || m.msgType == "sticker") && m.mediaBase64.isNotEmpty()) {
             ivPhoto.visibility = View.VISIBLE
+            // Soft themed placeholder while decoding (and behind the
+            // photo): never a dark slab on the bubble's side.
+            ivPhoto.setBackgroundColor(
+                ContextCompat.getColor(ctx, R.color.bg_surface_elevated)
+            )
             val isStickerImg = m.msgType == "sticker"
             ivPhoto.layoutParams = ivPhoto.layoutParams.apply {
                 width = ((if (isStickerImg) 188 else 230) * density).toInt()

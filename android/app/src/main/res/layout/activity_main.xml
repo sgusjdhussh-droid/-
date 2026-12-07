@@ -383,9 +383,9 @@
             <!-- 1) Search first: the fastest way back to an existing chat. -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="54dp"
+                android:layout_height="48dp"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
                 android:layout_marginBottom="2dp"
                 android:background="@drawable/bg_search_pill"
                 android:gravity="center_vertical"
@@ -419,7 +419,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:paddingHorizontal="12dp"
-                android:paddingTop="8dp"
+                android:paddingTop="6dp"
                 android:scrollbars="none">
 
                 <LinearLayout
@@ -433,43 +433,61 @@
             <TextView
                 style="@style/Widget.Wesal.SectionTitle"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="4dp"
                 android:text="ابدأ محادثة" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="14dp"
-                android:layout_marginTop="8dp"
-                android:layout_marginBottom="10dp"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="8dp"
                 android:orientation="horizontal">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPeopleHome"
                     style="@style/Widget.Wesal.Button.Primary"
                     android:layout_width="0dp"
-                    android:layout_height="52dp"
+                    android:layout_height="48dp"
+                    android:minWidth="0dp"
+                    android:maxLines="1"
+                    android:paddingHorizontal="4dp"
+                    app:insetLeft="0dp"
+                    app:insetRight="0dp"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1.25"
-                    android:text="👥 كل الأشخاص" />
+                    android:text="👥 كل الأشخاص"
+                    android:textSize="12.5sp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnOpenContacts"
                     style="@style/Widget.Wesal.Button.Secondary"
                     android:layout_width="0dp"
-                    android:layout_height="52dp"
+                    android:layout_height="48dp"
+                    android:minWidth="0dp"
+                    android:maxLines="1"
+                    android:paddingHorizontal="4dp"
+                    app:insetLeft="0dp"
+                    app:insetRight="0dp"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="📇 جهات الاتصال" />
+                    android:text="📇 جهات الاتصال"
+                    android:textSize="12.5sp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnEditPhotoHome"
                     style="@style/Widget.Wesal.Button.Secondary"
                     android:layout_width="0dp"
-                    android:layout_height="52dp"
+                    android:layout_height="48dp"
+                    android:minWidth="0dp"
+                    android:maxLines="1"
+                    android:paddingHorizontal="4dp"
+                    app:insetLeft="0dp"
+                    app:insetRight="0dp"
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
-                    android:text="🎨 تعديل صورة" />
+                    android:text="🎨 تعديل صورة"
+                    android:textSize="12.5sp" />
             </LinearLayout>
 
             <TextView
@@ -653,7 +671,7 @@
             <LinearLayout
                 android:id="@+id/bottomNav"
                 android:layout_width="match_parent"
-                android:layout_height="84dp"
+                android:layout_height="78dp"
                 android:layout_marginHorizontal="10dp"
                 android:layout_marginBottom="8dp"
                 android:background="@drawable/bg_floating_nav"

@@ -187,13 +187,22 @@ class ChatActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = !store.isDarkMode()
         }
 
-        // Edge-to-edge safe insets (Android 7 - Android 16 + smooth keyboard IME handling)
+        // THE single window-insets listener for this screen (keyboard,
+        // system bars, FocusReply strip). Nothing else may register one
+        // on the root view — a second registration silently replaces
+        // this and the composer ends up buried under the keyboard.
         ViewCompat.setOnApplyWindowInsetsListener(b.rootLayout) { _, insets ->
             val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             b.chatToolbar.setPadding(dp(6), sys.top + dp(8), dp(6), dp(8))
             val bottomPad = maxOf(sys.bottom, ime.bottom)
             b.composerWrapper.setPadding(dp(8), dp(6), dp(8), bottomPad + dp(8))
+            // FocusReply: the context strip never disappears while
+            // typing — it compacts to one line above the keyboard.
+            if (focusReplyEnabled) {
+                b.tvFocusContext.visibility = View.VISIBLE
+                b.tvFocusContext.maxLines = if (ime.bottom > 0) 1 else 2
+            }
             if (ime.bottom > 0 && isNearBottom) {
                 b.rvMessages.post { scrollToBottom(smooth = false) }
             }
@@ -2986,18 +2995,8 @@ class ChatActivity : AppCompatActivity() {
 
     private fun setupFocusReply() {
         b.tvFocusContext.setOnClickListener { toggleFocusReply() }
-        // Keyboard rule: the context strip NEVER disappears while
-        // FocusReply is active — knowing what you're replying to matters
-        // most while typing. With the keyboard up it just compacts to a
-        // single ellipsized line directly above the keyboard.
-        ViewCompat.setOnApplyWindowInsetsListener(b.root) { _, insets ->
-            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
-            if (focusReplyEnabled) {
-                b.tvFocusContext.visibility = View.VISIBLE
-                b.tvFocusContext.maxLines = if (imeVisible) 1 else 2
-            }
-            insets
-        }
+        // NOTE: no insets listener here — the keyboard behaviour of the
+        // FocusReply strip lives in the ONE root listener (onCreate).
         // Auto-grow: the editor starts at its resting share and grows
         // with the text up to 50% of the screen, then scrolls inside.
         b.etMessage.addTextChangedListener(object : android.text.TextWatcher {

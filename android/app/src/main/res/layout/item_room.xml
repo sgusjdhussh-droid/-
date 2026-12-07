@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="16dp"
-    android:layout_marginBottom="10dp"
+    android:layout_marginBottom="8dp"
     android:background="@drawable/bg_card"
     android:clickable="true"
     android:focusable="true"
@@ -12,28 +12,29 @@
     android:gravity="center_vertical"
     android:layoutDirection="rtl"
     android:orientation="horizontal"
-    android:padding="15dp">
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="11dp">
 
     <FrameLayout
-        android:layout_width="64dp"
-        android:layout_height="64dp">
+        android:layout_width="56dp"
+        android:layout_height="56dp">
 
         <TextView
             android:id="@+id/tvAvatar"
-            android:layout_width="62dp"
-            android:layout_height="62dp"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
             android:layout_gravity="center"
             android:background="@drawable/bg_avatar_circle"
             android:gravity="center"
             android:text="م"
             android:textColor="#FFFFFF"
-            android:textSize="25sp"
+            android:textSize="22sp"
             android:textStyle="bold" />
 
         <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/imgRoomAvatar"
-            android:layout_width="62dp"
-            android:layout_height="62dp"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
             android:layout_gravity="center"
             android:contentDescription="الصورة الشخصية"
             android:scaleType="centerCrop"
@@ -42,8 +43,8 @@
 
         <View
             android:id="@+id/viewOnline"
-            android:layout_width="16dp"
-            android:layout_height="16dp"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
             android:layout_gravity="bottom|end"
             android:background="@drawable/bg_online_dot"
             android:visibility="gone" />
@@ -80,7 +81,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:textColor="@color/text_secondary"
-                android:textSize="11.5sp" />
+                android:textSize="12sp" />
         </LinearLayout>
 
         <LinearLayout

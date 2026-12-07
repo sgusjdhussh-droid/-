@@ -428,6 +428,16 @@ class MainActivity : AppCompatActivity() {
         Motion.pressable(b.btnSettings)
         Motion.pressable(b.btnTheme)
         Motion.pressable(b.btnAi)
+        // Subtle scale feedback on the home actions + bottom nav
+        // (pressable never consumes the click).
+        Motion.pressable(b.btnPeopleHome)
+        Motion.pressable(b.btnOpenContacts)
+        Motion.pressable(b.btnEditPhotoHome)
+        Motion.pressable(b.navChats)
+        Motion.pressable(b.navFriends)
+        Motion.pressable(b.navGroups)
+        Motion.pressable(b.navDiscover)
+        Motion.pressable(b.btnNavNewChat)
         b.btnAddFriend.setOnClickListener { showAddFriendSheet() }
         b.btnContacts.setOnClickListener { showContactsSheet() }
     }

@@ -60,6 +60,7 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
     override fun onDestroy() {
         if (CallManager.listener === this) CallManager.listener = null
         timerTick?.let { handler.removeCallbacks(it) }
+        CallSoundHelper.stopAll()
         super.onDestroy()
     }
 
@@ -67,6 +68,7 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
         runOnUiThread {
             when (state) {
                 CallManager.State.INCOMING -> {
+                    CallSoundHelper.startIncoming(this)
                     b.tvCallKind.text = "مكالمة صوتية واردة"
                     b.tvCallStatus.text = "عايز يكلمك… اقبل أو ارفض"
                     b.btnCallAccept.visibility = View.VISIBLE
@@ -88,21 +90,25 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
                     b.btnCallAccept.visibility = View.GONE
                 }
                 CallManager.State.RINGING -> {
+                    CallSoundHelper.startRingback()
                     b.tvCallKind.text = "مكالمة صوتية صادرة"
                     b.tvCallStatus.text = "بيرن…"
                     b.btnCallAccept.visibility = View.GONE
                     startRingCountdown()
                 }
                 CallManager.State.ACCEPTING -> {
+                    CallSoundHelper.stopAll()
                     b.tvCallStatus.text = "بيجهّز الصوت…"
                     b.btnCallAccept.visibility = View.GONE
                 }
                 CallManager.State.CONNECTING -> {
+                    CallSoundHelper.stopAll()
                     b.tvCallStatus.text = "بيتصل…"
                     b.btnCallAccept.visibility = View.GONE
                     stopRingCountdown()
                 }
                 CallManager.State.ACTIVE -> {
+                    CallSoundHelper.stopAll()
                     b.tvCallKind.text = "مكالمة صوتية"
                     b.btnCallAccept.visibility = View.GONE
                     b.rowActiveControls.visibility = View.VISIBLE
@@ -112,9 +118,11 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
                     startActiveTimer()
                 }
                 CallManager.State.ENDING -> {
+                    CallSoundHelper.stopAll()
                     b.tvCallStatus.text = "بيقفل…"
                 }
                 CallManager.State.IDLE -> {
+                    CallSoundHelper.stopAll()
                     stopRingCountdown()
                     val label = when (reason.substringBefore("|")) {
                         "declined" -> "رفض المكالمة"

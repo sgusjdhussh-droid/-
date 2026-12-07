@@ -3194,20 +3194,54 @@ class ChatActivity : AppCompatActivity() {
             return
         }
         CallManager.startCall(room.roomHash, room.effectiveTitle())
+        store.setCallRole(room.roomHash, CallManager.callId, isCaller = true)
         startActivity(Intent(this, CallActivity::class.java))
     }
 
     /** Routes an incoming call signal; opens the call screen on offers. */
     private fun routeCallSignal(dm: ChatMessage) {
+        val callObj = try {
+            org.json.JSONObject(dm.callJson)
+        } catch (_: Throwable) {
+            null
+        }
+        val type = callObj?.optString("type", "") ?: ""
+        val callId = callObj?.optString("id", "") ?: ""
+
+        // Reconcile: signals for calls this device never saw live (app
+        // was closed) still owe the user a truthful log line.
+        if (callId.isNotBlank()) {
+            val hasLog = messages.any {
+                it.clientMsgId == "calllog_${callId}_in" ||
+                    it.clientMsgId == "calllog_${callId}_out"
+            }
+            if (!hasLog) {
+                when {
+                    type == "offer" &&
+                        System.currentTimeMillis() - dm.createdAtMs > 35_000L -> {
+                        // Expired offer: it rang, nobody here heard it.
+                        appendCallLog("missed", callId, wasCaller = false, durationMs = 0L)
+                        return
+                    }
+                    type == "end" && (callObj?.optLong("duration", 0L) ?: 0L) > 0L &&
+                        CallManager.callId != callId -> {
+                        // A completed call we never logged (app was away).
+                        appendCallLog(
+                            "ended", callId,
+                            wasCaller = store.getCallRole(room.roomHash, callId) ?: false,
+                            durationMs = callObj?.optLong("duration", 0L) ?: 0L
+                        )
+                        return
+                    }
+                }
+            }
+        }
+
         val fresh = System.currentTimeMillis() - dm.createdAtMs < 90_000L
         if (!fresh) return
-        val type = try {
-            org.json.JSONObject(dm.callJson).optString("type", "")
-        } catch (_: Throwable) {
-            ""
-        }
         val consumed = CallManager.onSignal(room.roomHash, room.effectiveTitle(), dm.callJson)
         if (consumed && type == "offer" && CallManager.state == CallManager.State.INCOMING) {
+            store.setCallRole(room.roomHash, CallManager.callId, isCaller = false)
             startActivity(Intent(this, CallActivity::class.java))
         }
     }

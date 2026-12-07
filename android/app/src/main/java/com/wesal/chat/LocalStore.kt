@@ -170,6 +170,17 @@ class LocalStore(context: Context) {
         prefs.edit().putInt(KEY_GROUP_PULSE_MODE, value).apply()
     }
 
+    /** Last call's role on this device (for offline log reconciliation). */
+    fun setCallRole(roomHash: String, callId: String, isCaller: Boolean) {
+        prefs.edit().putString("call_role_$roomHash", "$callId|${if (isCaller) 1 else 0}").apply()
+    }
+
+    fun getCallRole(roomHash: String, callId: String): Boolean? {
+        val raw = prefs.getString("call_role_$roomHash", null) ?: return null
+        if (raw.substringBefore('|') != callId) return null
+        return raw.substringAfter('|') == "1"
+    }
+
     /** «المزاج»: on-device conversation weather (opt-in, default off). */
     fun isMoodEnabled(): Boolean = prefs.getBoolean(KEY_MOOD_ENABLED, false)
 

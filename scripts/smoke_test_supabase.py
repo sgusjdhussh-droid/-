@@ -473,6 +473,51 @@ def test_file_chunks_flow() -> None:
         assert resp.status in (200, 204), f"chunk delete HTTP {resp.status}"
     print("FILE_CHUNKS_ROUNDTRIP_OK")
 
+    # v1.60 app transport shapes: parallel batch upserts, idx-list query,
+    # and per-chunk (resumable) downloads must reassemble byte-identically.
+    import threading as _th
+    msg2 = str(uuid.uuid4())
+    blob2 = _os.urandom(256 * 1024 * 9 + 999)
+    parts = [_b64.b64encode(blob2[i:i + ch]).decode() for i in range(0, len(blob2), ch)]
+    batches = [[{"room_hash": room, "msg_id": msg2, "idx": i + j, "data": parts[i + j]}
+                for j in range(4) if i + j < len(parts)] for i in range(0, len(parts), 4)]
+    statuses = []
+
+    def _post(batch):
+        r = urllib.request.Request(
+            f"{BASE_URL}/rest/v1/wesal_file_chunks",
+            data=json.dumps(batch).encode(),
+            headers={**headers, "Prefer": "resolution=merge-duplicates"},
+            method="POST",
+        )
+        with urllib.request.urlopen(r, timeout=30) as resp:
+            statuses.append(resp.status)
+
+    threads = [_th.Thread(target=_post, args=(b,)) for b in batches]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert statuses and all(x in (200, 201) for x in statuses), f"parallel upsert {statuses}"
+    qi = f"?room_hash=eq.{room}&msg_id=eq.{msg2}&select=idx&order=idx.asc"
+    req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{qi}", headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        idxs = [r["idx"] for r in json.loads(resp.read())]
+    assert idxs == list(range(len(parts))), f"idx list {idxs}"
+    got2 = b""
+    for idx in idxs:
+        qs = f"?room_hash=eq.{room}&msg_id=eq.{msg2}&idx=eq.{idx}&select=data"
+        req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{qs}", headers=headers)
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            rows1 = json.loads(resp.read())
+        got2 += _b64.b64decode(rows1[0]["data"])
+    assert got2 == blob2, "resumable per-chunk reassembly mismatch"
+    qd = f"?room_hash=eq.{room}&msg_id=eq.{msg2}&select=data&order=idx.asc"
+    req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{qd}", headers=headers, method="DELETE")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        assert resp.status in (200, 204), f"chunk2 delete HTTP {resp.status}"
+    print("FILE_CHUNKS_PARALLEL_RESUME_OK")
+
 
 def main() -> None:
     test_messaging_flow()

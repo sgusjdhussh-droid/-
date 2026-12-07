@@ -530,6 +530,11 @@ object AiHelper {
         }.getOrNull()
     }
 
+    /** Which engine produced the last spoken reply: edge / wesal-voice / ai-chat / null. */
+    @Volatile
+    var lastTtsSource: String? = null
+        private set
+
     /** Voice style -> wesal-voice Gemini voice: 0 natural, 1 female, 2 male. */
     private fun voiceKeyForStyle(style: Int): String = when (style) {
         1 -> "female"
@@ -546,8 +551,15 @@ object AiHelper {
         val clean = cleanForSpeech(text)
         if (clean.isBlank()) return@withContext null
         // 1) real Egyptian neural voices straight from the device (Edge ar-EG)
-        val byEdge = runCatching { EdgeTts.synthesize(clean, voiceStyle) }.getOrNull()
-        if (byEdge != null && byEdge.size > 500) return@withContext byEdge
+        var byEdge = runCatching { EdgeTts.synthesize(clean, voiceStyle) }.getOrNull()
+        if (byEdge == null) {
+            kotlinx.coroutines.delay(700L)
+            byEdge = runCatching { EdgeTts.synthesize(clean, voiceStyle) }.getOrNull()
+        }
+        if (byEdge != null && byEdge.size > 500) {
+            lastTtsSource = "edge"
+            return@withContext byEdge
+        }
         // 2) server model voices (Gemini via wesal-voice), 3) legacy ai-chat TTS
         val byVoiceFn = runCatching {
             val body = JSONObject()
@@ -563,9 +575,15 @@ object AiHelper {
                 readTimeoutMs = 35_000
             )
             val b64 = JSONObject(raw).optString("audio_b64", "")
-            if (b64.isBlank()) null else android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            if (b64.isBlank()) null else {
+                lastTtsSource = "ai-chat"
+                android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            }
         }.getOrNull()
-        if (byVoiceFn != null && byVoiceFn.size > 1_000) return@withContext byVoiceFn
+        if (byVoiceFn != null && byVoiceFn.size > 1_000) {
+            lastTtsSource = "wesal-voice"
+            return@withContext byVoiceFn
+        }
         runCatching {
             val body = JSONObject().put("tts_text", clean.take(450))
             val raw = httpPostJson(

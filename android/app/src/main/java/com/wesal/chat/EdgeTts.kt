@@ -50,6 +50,10 @@ object EdgeTts {
         else -> "ar-EG-ShakirNeural" to "0%"
     }
 
+    @Volatile
+    var lastFailure: String? = null
+        private set
+
     /** Synthesizes [text] into MP3 bytes, or null on any failure. */
     suspend fun synthesize(text: String, voiceStyle: Int): ByteArray? {
         val clean = text.trim().take(600)
@@ -60,14 +64,16 @@ object EdgeTts {
                 val connId = UUID.randomUUID().toString().replace("-", "")
                 val url = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1" +
                     "?TrustedClientToken=$TOKEN&Sec-MS-GEC=${gec()}" +
-                    "&Sec-MS-GEC-Version=1-130.0.2849.68&ConnectionId=$connId"
+                    "&Sec-MS-GEC-Version=1-143.0.3650.12&ConnectionId=$connId"
                 val request = Request.Builder().url(url)
                     .header("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
                     .header(
                         "User-Agent",
                         "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) " +
-                            "Chrome/130.0.0.0 Mobile Safari/537.36 Edg/130.0.0.0"
+                            "Chrome/143.0.3650.12 Mobile Safari/537.36 Edg/143.0.3650.12"
                     )
+                    .header("Pragma", "no-cache")
+                    .header("Cache-Control", "no-cache")
                     .build()
                 val audio = java.io.ByteArrayOutputStream()
                 var finished = false
@@ -122,6 +128,8 @@ object EdgeTts {
                     }
 
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                        lastFailure = (response?.code?.let { "HTTP $it " } ?: "") +
+                            (t.message ?: t.javaClass.simpleName)
                         finish(null)
                     }
 

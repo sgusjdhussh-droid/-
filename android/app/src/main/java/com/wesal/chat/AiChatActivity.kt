@@ -138,6 +138,14 @@ class AiChatActivity : AppCompatActivity() {
                 is AiRow.Ai -> {
                     val vb = ItemAiAiBinding.bind(holder.itemView)
                     vb.tvAiAiText.text = row.text
+                    try {
+                        android.text.util.Linkify.addLinks(
+                            vb.tvAiAiText, android.text.util.Linkify.WEB_URLS
+                        )
+                        vb.tvAiAiText.movementMethod =
+                            android.text.method.LinkMovementMethod.getInstance()
+                    } catch (_: Throwable) {
+                    }
                     copyOnLongPress(vb.tvAiAiText, row.text)
                     vb.btnAiSpeak.setOnClickListener { speakReply(row.text, force = true) }
                     vb.btnAiFile.setOnClickListener { saveAiTextAsFile(row.text) }
@@ -403,6 +411,12 @@ class AiChatActivity : AppCompatActivity() {
         sendChat(input)
     }
 
+    private val fileHints = listOf(
+        "اعمل ملف", "اعملي ملف", "اعملّي ملف", "ابعت ملف", "ابعتلي ملف",
+        "نزل ملف", "نزّل ملف", "حولها لملف", "حوّلها لملف", "اعملها ملف",
+        "ملف txt", "save as file", "make a file", "send a file"
+    )
+
     private val scheduleHints = listOf("ابعت", "إبعت", "ابعتل", "فكرني", "ذكّرني", "ذكرني", "ابعتله", "ابعت لها")
 
     private val webHints = listOf(
@@ -438,6 +452,10 @@ class AiChatActivity : AppCompatActivity() {
         }
         if (drawHints.any { trimmed.startsWith(it) }) {
             generateImageFlow(trimmed)
+            return
+        }
+        if (fileHints.any { trimmed.contains(it) }) {
+            generateFileFlow(trimmed)
             return
         }
         if (scheduleHints.any { userText.contains(it) }) {
@@ -498,6 +516,52 @@ class AiChatActivity : AppCompatActivity() {
                 }
                 // AiHelper never errors by design (local fallback), but stay safe:
                 is ApiResult.Error -> addRow(AiRow.Ai(LocalAi.respond(userText)))
+            }
+            store.saveAiHistory(history)
+        }
+    }
+
+    /**
+     * "اعملّي ملف عن كذا" -> the AI writes the content and actually sends
+     * it as a downloadable .txt file (share sheet). With no topic, the
+     * last AI answer itself becomes the file.
+     */
+    private fun generateFileFlow(raw: String) {
+        var topic = raw
+        for (h in fileHints) topic = topic.replace(h, " ")
+        topic = topic.replace("عن", " ").replace(":", " ").replace(Regex("\\s+"), " ").trim()
+        addRow(AiRow.User(raw))
+        history.add("user" to raw)
+        if (topic.length < 8) {
+            val lastAi = history.lastOrNull { it.first == "ai" }?.second.orEmpty()
+            if (lastAi.length > 40) {
+                addRow(AiRow.Ai("📄 حوّلت آخر رد لملف — اختر تحفظه أو تبعته من القائمة."))
+                history.add("ai" to "حوّلت آخر رد لملف 📄")
+                store.saveAiHistory(history)
+                saveAiTextAsFile(lastAi)
+                return
+            }
+        }
+        sending = true
+        addRow(AiRow.Typing)
+        lifecycleScope.launch {
+            val prompt = if (topic.length >= 8) {
+                "اكتب محتوى ملف نصي كامل ومنظم وجاهز للحفظ عن: $topic. اكتب المحتوى نفسه بس (عناوين ونقاط لو ينفع) من غير أي كلام قبله أو بعده."
+            } else {
+                "اكتب ملفًا نصيًا مفيدًا ومنظمًا عن أهم نصايح تنظيم الوقت والإنتاجية. اكتب المحتوى نفسه بس من غير أي كلام قبله أو بعده."
+            }
+            val res = AiHelper.ask(store, prompt)
+            removeTypingRow()
+            sending = false
+            val content = (res as? ApiResult.Success)?.data.orEmpty()
+            if (content.length < 40) {
+                addRow(AiRow.Ai("معلش، مقدرتش أجهز محتوى الملف دلوقتي. جرّب تاني كمان شوية."))
+            } else {
+                val shown = "📄 جهزت لك الملف" + (if (topic.length >= 8) " عن «$topic»" else "") +
+                    " — اختر من القائمة اللي فتحت تحفظه فين أو تبعته لمين."
+                addRow(AiRow.Ai(shown))
+                history.add("ai" to shown)
+                saveAiTextAsFile(content)
             }
             store.saveAiHistory(history)
         }
@@ -673,11 +737,37 @@ class AiChatActivity : AppCompatActivity() {
             .setSingleChoiceItems(labels, store.getAiVoiceStyle()) { dlg, which ->
                 store.setAiVoiceStyle(which)
                 dlg.dismiss()
-                Toast.makeText(this, "بقى صوتي: ${labels[which]}", Toast.LENGTH_SHORT).show()
-                speakReply("تمام يا صاحبي، ده صوتي الجديد. عجبك كده؟", force = true)
+                previewVoiceStyle(labels[which])
             }
             .setNegativeButton("إغلاق", null)
             .show()
+    }
+
+    /** Speaks a sample with the chosen style and reports the real engine used. */
+    private fun previewVoiceStyle(label: String) {
+        val sample = "تمام يا صاحبي، أنا صاحبك الذكي في وصال. ده صوتي الجديد، عجبك كده؟"
+        Toast.makeText(this, "بيجهّز معاينة: $label", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val bytes = AiHelper.synthesizeSpeech(sample, store.getAiVoiceStyle())
+            if (bytes != null) {
+                playWavThen(bytes) {}
+                val engine = when (AiHelper.lastTtsSource) {
+                    "edge" -> "الصوت المصري العصبي (من جهازك) ✅"
+                    "wesal-voice" -> "صوت نموذج Gemini من السيرفر ✅"
+                    "ai-chat" -> "صوت السيرفر الاحتياطي ✅"
+                    else -> "محرك صوت ✅"
+                }
+                Toast.makeText(this@AiChatActivity, "المحرك اللي اتكلم: $engine", Toast.LENGTH_LONG).show()
+            } else {
+                val why = EdgeTts.lastFailure?.take(60)
+                Toast.makeText(
+                    this@AiChatActivity,
+                    "الصوت العصبي مش متاح دلوقتي واشتغل صوت الجهاز" + (why?.let { " ($it)" } ?: ""),
+                    Toast.LENGTH_LONG
+                ).show()
+                speakReply(sample, force = true)
+            }
+        }
     }
 
     /** Saves an AI answer as a .txt file and opens the share sheet for it. */
@@ -1163,6 +1253,9 @@ class AiChatActivity : AppCompatActivity() {
             if (wav != null) {
                 playWavThen(wav) { onDone?.invoke() }
             } else {
+                if (callActive) {
+                    b.tvCallStatus.text = "⚠️ الصوت العصبي مش متاح اللحظة دي — بيرد بصوت الجهاز مؤقتًا"
+                }
                 speakWithDeviceTts(clean) { onDone?.invoke() }
             }
         }

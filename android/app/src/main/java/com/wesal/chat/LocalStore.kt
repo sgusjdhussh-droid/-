@@ -356,6 +356,36 @@ class LocalStore(context: Context) {
 
     fun getAuthTokenHash(): String = CryptoManager.deriveAuthTokenHash(getOrCreateAuthToken())
 
+    /**
+     * v1.69 (backup): restores the account identity cloned from an encrypted
+     * backup — same device id, auth token and ECDH identity pair, so phone
+     * DMs keep decrypting on the new device. Callers MUST only apply this
+     * when the device is unregistered or registered to the same phone hash.
+     */
+    @Synchronized
+    fun restoreAccountIdentity(
+        deviceId: String,
+        authToken: String,
+        phoneHash: String,
+        phoneE164: String,
+        hasPin: Boolean,
+        identityPrivPkcs8B64: String,
+        identityPubSpkiB64: String
+    ) {
+        val e = prefs.edit()
+        if (deviceId.isNotBlank()) e.putString(KEY_DEVICE_ID, deviceId)
+        if (authToken.isNotBlank()) e.putString(KEY_AUTH_TOKEN, authToken)
+        if (phoneHash.isNotBlank()) e.putString(KEY_PHONE_HASH, phoneHash)
+        if (phoneE164.isNotBlank()) e.putString(KEY_PHONE_E164, phoneE164)
+        e.putBoolean(KEY_HAS_PIN, hasPin)
+        e.apply()
+        if (identityPrivPkcs8B64.isNotBlank() && identityPubSpkiB64.isNotBlank()) {
+            setIdentityEcdhPair(
+                CryptoManager.EncodedEcdhPair(identityPrivPkcs8B64, identityPubSpkiB64)
+            )
+        }
+    }
+
     @Synchronized
     fun getOrCreateIdentityEcdhPair(): CryptoManager.EncodedEcdhPair {
         val priv = prefs.getString(KEY_ID_PRIV, null)
@@ -813,7 +843,14 @@ class LocalStore(context: Context) {
             val arr = JSONArray(raw)
             val list = mutableListOf<SavedRoom>()
             for (i in 0 until arr.length()) {
-                list.add(SavedRoom.fromJson(arr.getJSONObject(i)))
+                // v1.69: per-item resilience — ONE corrupt room entry used
+                // to make getRooms() return empty, and the next upsertRoom
+                // then saved that emptiness over the whole list: total,
+                // silent loss of every conversation. Skip bad items only.
+                try {
+                    list.add(SavedRoom.fromJson(arr.getJSONObject(i)))
+                } catch (_: Throwable) {
+                }
             }
             list.sortedByDescending { maxOf(it.lastMessageAt, it.createdAt) }
         } catch (_: Throwable) {
@@ -824,8 +861,22 @@ class LocalStore(context: Context) {
     @Synchronized
     fun getRoom(roomHash: String): SavedRoom? = getRooms().firstOrNull { it.roomHash == roomHash }
 
+    /** Stored rooms JSON exists and is non-empty, yet nothing parses. */
+    private fun roomsRawUnparseable(): Boolean {
+        val raw = prefs.getString(KEY_ROOMS, null) ?: return false
+        if (raw.isBlank()) return false
+        return try {
+            JSONArray(raw).length() > 0 && getRooms().isEmpty()
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
     @Synchronized
     fun upsertRoom(room: SavedRoom) {
+        // v1.69: never let a writer persist an "empty" view over stored
+        // data it failed to parse — that turns corruption into deletion.
+        if (roomsRawUnparseable()) return
         val list = getRooms().toMutableList()
         val idx = list.indexOfFirst { it.roomHash == room.roomHash }
         if (idx >= 0) {
@@ -839,8 +890,11 @@ class LocalStore(context: Context) {
                 pinnedMsgId = if (room.pinnedMsgId != 0L) room.pinnedMsgId else prev.pinnedMsgId,
                 pinnedPreview = if (room.pinnedMsgId != 0L) room.pinnedPreview else prev.pinnedPreview,
                 disappearingHours = if (room.disappearingHours != 0) room.disappearingHours else prev.disappearingHours,
-                lastMsgMine = if (room.lastMsgMine != prev.lastMsgMine) prev.lastMsgMine else room.lastMsgMine,
-                lastMsgRead = if (room.lastMsgMine != prev.lastMsgMine || room.lastMessageId > prev.lastMessageId) room.lastMsgRead else room.lastMsgRead || prev.lastMsgRead
+                // v1.69: trust the incoming ticks only when it carries a
+                // genuinely newer last message; otherwise keep the local
+                // ones (rebuilds don't model read receipts at all).
+                lastMsgMine = if (room.lastMessageId > prev.lastMessageId) room.lastMsgMine else prev.lastMsgMine,
+                lastMsgRead = if (room.lastMessageId > prev.lastMessageId) room.lastMsgRead else prev.lastMsgRead
             )
         } else list.add(room)
         saveRooms(list)
@@ -848,6 +902,7 @@ class LocalStore(context: Context) {
 
     @Synchronized
     fun updateRoom(roomHash: String, transform: (SavedRoom) -> SavedRoom) {
+        if (roomsRawUnparseable()) return
         val list = getRooms().toMutableList()
         val idx = list.indexOfFirst { it.roomHash == roomHash }
         if (idx >= 0) {
@@ -858,6 +913,7 @@ class LocalStore(context: Context) {
 
     @Synchronized
     fun deleteRoom(roomHash: String) {
+        if (roomsRawUnparseable()) return
         val list = getRooms().filterNot { it.roomHash == roomHash }
         saveRooms(list)
         File(cacheDir, "$roomHash.json").delete()
@@ -918,7 +974,12 @@ class LocalStore(context: Context) {
             val arr = JSONArray(f.readText())
             val out = ArrayList<ChatMessage>(arr.length())
             for (i in 0 until arr.length()) {
-                out.add(ChatMessage.fromCacheJson(arr.getJSONObject(i)))
+                // v1.69: skip a single corrupt cached message instead of
+                // dropping the room's whole cached history.
+                try {
+                    out.add(ChatMessage.fromCacheJson(arr.getJSONObject(i)))
+                } catch (_: Throwable) {
+                }
             }
             out
         } catch (_: Throwable) {

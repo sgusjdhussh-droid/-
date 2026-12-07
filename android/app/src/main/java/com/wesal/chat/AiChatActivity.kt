@@ -1237,33 +1237,86 @@ class AiChatActivity : AppCompatActivity() {
     }
 
     /** Speaks the reply: server model voice first, the device voice as fallback. */
+    // v1.69: incrementing this abandons any in-flight chunked narration.
+    private var speakGeneration = 0
+
     private fun speakReply(text: String, force: Boolean = false, onDone: (() -> Unit)? = null) {
         if (!force && !callActive && !store.isAiVoiceReplies()) {
             onDone?.invoke()
             return
         }
-        val clean = AiHelper.cleanForSpeech(text).take(420)
+        val clean = AiHelper.cleanForSpeech(text)
         if (clean.isBlank()) {
             onDone?.invoke()
             return
         }
+        // v1.69: speak the WHOLE reply — previously everything past ~420
+        // chars was silently cut mid-sentence. Split at sentence/clause
+        // boundaries into <=380-char chunks and play them back-to-back.
+        val chunks = chunkForSpeech(clean, 380)
+        if (chunks.isEmpty()) {
+            onDone?.invoke()
+            return
+        }
         if (callActive) b.tvCallStatus.text = "🔊 بيرد عليك بصوته..."
+        val gen = ++speakGeneration
+        speakChunks(chunks, 0, gen, onDone)
+    }
+
+    private fun speakChunks(chunks: List<String>, index: Int, gen: Int, onDone: (() -> Unit)?) {
+        if (gen != speakGeneration) return
+        if (index >= chunks.size) {
+            onDone?.invoke()
+            return
+        }
+        val chunk = chunks[index]
         lifecycleScope.launch {
-            val wav = AiHelper.synthesizeSpeech(clean, store.getAiVoiceStyle())
+            if (gen != speakGeneration) return@launch
+            val wav = AiHelper.synthesizeSpeech(chunk, store.getAiVoiceStyle())
+            if (gen != speakGeneration) return@launch
             if (wav != null) {
-                playWavThen(wav) { onDone?.invoke() }
+                playWavThen(wav) {
+                    if (gen == speakGeneration) speakChunks(chunks, index + 1, gen, onDone)
+                }
             } else {
-                if (callActive) {
+                if (callActive && index == 0) {
                     b.tvCallStatus.text = "⚠️ الصوت العصبي مش متاح اللحظة دي — بيرد بصوت الجهاز مؤقتًا"
                 }
-                speakWithDeviceTts(clean) { onDone?.invoke() }
+                speakWithDeviceTts(chunk) {
+                    if (gen == speakGeneration) speakChunks(chunks, index + 1, gen, onDone)
+                }
             }
         }
     }
 
+    /** Splits long text at sentence/clause boundaries into speakable chunks. */
+    private fun chunkForSpeech(text: String, maxLen: Int): List<String> {
+        if (text.length <= maxLen) return listOf(text)
+        val out = ArrayList<String>()
+        var rest = text.trim()
+        while (rest.length > maxLen) {
+            val window = rest.substring(0, maxLen)
+            val sentenceCut = maxOf(
+                window.lastIndexOf(". "), window.lastIndexOf("؟ "),
+                window.lastIndexOf("! "), window.lastIndexOf("، ")
+            )
+            val cut = when {
+                sentenceCut > maxLen / 3 -> sentenceCut + 1
+                window.lastIndexOf(' ') > maxLen / 3 -> window.lastIndexOf(' ')
+                else -> maxLen
+            }
+            out.add(rest.substring(0, cut).trim())
+            rest = rest.substring(cut).trim()
+        }
+        if (rest.isNotBlank()) out.add(rest)
+        return out
+    }
+
     private fun playWavThen(bytes: ByteArray, onDone: () -> Unit) {
         try {
-            stopSpeaking()
+            // Stop any previous player WITHOUT abandoning the chunk chain
+            // (stopSpeaking() would bump speakGeneration and kill it).
+            stopPlayersOnly()
             // Server may return WAV (Gemini) or MP3 (Edge neural voices):
             // name the temp file by its real format so playback never trips.
             val isMp3 = bytes.size > 3 &&
@@ -1344,6 +1397,11 @@ class AiChatActivity : AppCompatActivity() {
     }
 
     private fun stopSpeaking() {
+        speakGeneration++
+        stopPlayersOnly()
+    }
+
+    private fun stopPlayersOnly() {
         pendingSpeakDone = null
         try { mediaPlayer?.stop() } catch (_: Throwable) {}
         try { mediaPlayer?.release() } catch (_: Throwable) {}

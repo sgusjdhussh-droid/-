@@ -291,6 +291,7 @@ object NotificationHelper {
                         lastMessageAt = maxOf(existing?.lastMessageAt ?: 0L, dm.latestCreatedAtMs),
                         lastMessageId = maxOf(existing?.lastMessageId ?: 0L, dm.latestMsgId),
                         lastReadId = prevRead,
+                        lastMsgMine = dm.latestSenderId.isNotEmpty() && dm.latestSenderId == deviceId,
                         lastNotifiedId = if (shouldAlert) maxOf(prevNotified, dm.latestMsgId) else prevNotified,
                         unreadCount = if (WesalApp.activeRoomHash == dm.roomHash) 0 else dm.unreadCount,
                         partnerOnline = dm.partnerOnline,
@@ -384,6 +385,7 @@ object NotificationHelper {
                         lastMessageAt = maxOf(existing?.lastMessageAt ?: 0L, g.latestCreatedAtMs),
                         lastMessageId = maxOf(existing?.lastMessageId ?: 0L, g.latestMsgId),
                         lastReadId = prevRead,
+                        lastMsgMine = g.latestSenderId.isNotEmpty() && g.latestSenderId == deviceId,
                         lastNotifiedId = if (shouldAlert) maxOf(prevNotified, g.latestMsgId) else prevNotified,
                         unreadCount = if (WesalApp.activeRoomHash == g.roomHash) 0 else g.unreadCount,
                         createdAt = existing?.createdAt ?: System.currentTimeMillis()

@@ -576,7 +576,6 @@ object AiHelper {
             )
             val b64 = JSONObject(raw).optString("audio_b64", "")
             if (b64.isBlank()) null else {
-                lastTtsSource = "ai-chat"
                 android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
             }
         }.getOrNull()
@@ -596,7 +595,10 @@ object AiHelper {
                 readTimeoutMs = 35_000
             )
             val b64 = JSONObject(raw).optString("audio_b64", "")
-            if (b64.isBlank()) null else android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            if (b64.isBlank()) null else {
+                lastTtsSource = "ai-chat"
+                android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            }
         }.getOrNull()
     }
 

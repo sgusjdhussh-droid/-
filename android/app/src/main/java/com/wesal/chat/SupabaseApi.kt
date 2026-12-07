@@ -169,6 +169,13 @@ object SupabaseApi {
                 is ApiResult.Error -> {
                     lastError = res
                     if (res.code == "muted") return res
+                    // v1.69: retry only transient failures (network / 5xx).
+                    // Deterministic rejections (not a member, invalid…) came
+                    // back ~3.6 s late for no reason.
+                    val transient = res.code == "network" ||
+                        (res.code.startsWith("http_") &&
+                            (res.code.removePrefix("http_").toIntOrNull() ?: 0) >= 500)
+                    if (!transient) return res
                     if (attempt < 2) kotlinx.coroutines.delay(1_200L * (attempt + 1))
                 }
             }

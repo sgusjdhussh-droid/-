@@ -40,15 +40,33 @@ object BackupManager {
             val caches = JSONObject()
             var cacheCount = 0
             for (room in rooms) {
-                val raw = store.exportCacheRaw(room.roomHash) ?: continue
-                caches.put(room.roomHash, JSONArray(raw))
-                cacheCount++
+                // v1.69: one corrupt room cache must not kill the whole backup.
+                try {
+                    val raw = store.exportCacheRaw(room.roomHash) ?: continue
+                    caches.put(room.roomHash, JSONArray(raw))
+                    cacheCount++
+                } catch (_: Throwable) {
+                }
             }
             val plain = JSONObject()
                 .put("app", "wesal")
                 .put("v", 1)
                 .put("createdAt", System.currentTimeMillis())
                 .put("rooms", JSONArray(store.exportRoomsRaw()))
+                // v1.69: clone the account itself — device id, auth token
+                // and the ECDH identity pair. Without these, phone DMs
+                // restored on a new device could never decrypt again
+                // (the partner still encrypts to the OLD identity key).
+                .put(
+                    "account", JSONObject()
+                        .put("deviceId", store.getOrCreateDeviceId())
+                        .put("authToken", store.getOrCreateAuthToken())
+                        .put("phoneHash", store.getMyPhoneHash())
+                        .put("phoneE164", store.getMyPhoneE164())
+                        .put("hasPin", store.hasRecoveryPin())
+                        .put("idPriv", store.getOrCreateIdentityEcdhPair().privatePkcs8B64)
+                        .put("idPub", store.getOrCreateIdentityEcdhPair().publicSpkiB64)
+                )
                 .put("caches", caches)
                 .put(
                     "ai", JSONObject()
@@ -129,6 +147,32 @@ object BackupManager {
             val mergedArr = JSONArray()
             merged.values.forEach { mergedArr.put(it) }
             store.importRoomsRaw(mergedArr.toString())
+
+            // v1.69: restore the account identity — but only when this
+            // device is unregistered or already belongs to the same phone
+            // number. Restoring someone else's backup onto a signed-in
+            // device must never hijack the current account.
+            val account = plain.optJSONObject("account")
+            if (account != null) {
+                val backupPhoneHash = account.optString("phoneHash")
+                val currentPhoneHash = store.getMyPhoneHash()
+                if (backupPhoneHash.isNotBlank() &&
+                    (!store.isPhoneRegistered() || currentPhoneHash == backupPhoneHash)
+                ) {
+                    try {
+                        store.restoreAccountIdentity(
+                            deviceId = account.optString("deviceId"),
+                            authToken = account.optString("authToken"),
+                            phoneHash = backupPhoneHash,
+                            phoneE164 = account.optString("phoneE164"),
+                            hasPin = account.optBoolean("hasPin", false),
+                            identityPrivPkcs8B64 = account.optString("idPriv"),
+                            identityPubSpkiB64 = account.optString("idPub")
+                        )
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
 
             // Cached messages only for rooms that exist after the merge.
             val caches = plain.optJSONObject("caches")

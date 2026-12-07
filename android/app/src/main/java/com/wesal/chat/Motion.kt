@@ -1,0 +1,154 @@
+package com.wesal.chat
+
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+
+/**
+ * Wesal motion tokens — one system for the whole app.
+ *
+ * Rules (design spec):
+ *  - Every animation ≤ 250ms unless it carries meaning.
+ *  - Spring, never linear, for anything touched.
+ *  - Motion starts where the finger is (bubbles pop from the bottom edge).
+ *  - Only transform + opacity are animated (60fps or nothing).
+ *  - Everything here is a no-op when the system reduced-motion setting is on.
+ */
+object Motion {
+
+    // Durations (ms)
+    const val POP_MS = 180L        // sending a bubble
+    const val RECEIVE_MS = 160L    // receiving a bubble
+    const val ENTER_MS = 260L      // opening a chat / hero image
+    const val MENU_MS = 200L       // menus growing from their anchor
+    const val REACTION_MS = 220L   // reaction pop
+    const val BADGE_MS = 300L      // badge bounce (once)
+
+    /** cubic-bezier(.2,.9,.3,1.2) ≈ spring with a gentle overshoot. */
+    fun spring(): OvershootInterpolator = OvershootInterpolator(1.15f)
+
+    fun easeInOut(): AccelerateDecelerateInterpolator = AccelerateDecelerateInterpolator()
+
+    private fun enabled(view: View): Boolean = UiKit.animationsEnabled(view.context)
+
+    private fun dp(view: View, v: Float): Float = v * view.resources.displayMetrics.density
+
+    /** My message leaving: pops from the bottom edge, scale .9 → 1. */
+    fun popOut(view: View) {
+        if (!enabled(view)) return
+        view.alpha = 0f
+        view.translationY = dp(view, 8f)
+        view.scaleX = 0.9f
+        view.scaleY = 0.9f
+        view.animate()
+            .alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+            .setDuration(POP_MS)
+            .setInterpolator(spring())
+            .start()
+    }
+
+    /** Incoming message: fade + 8dp slide, ease-out, no overshoot. */
+    fun slideIn(view: View) {
+        if (!enabled(view)) return
+        view.alpha = 0f
+        view.translationY = dp(view, 8f)
+        view.animate()
+            .alpha(1f).translationY(0f)
+            .setDuration(RECEIVE_MS)
+            .setInterpolator(easeInOut())
+            .start()
+    }
+
+    /** Long-press "breathing": the bubble leans into your finger (scale 1.03 + haptic). */
+    fun breathe(view: View) {
+        try {
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        } catch (_: Throwable) {
+        }
+        if (!enabled(view)) return
+        view.animate().cancel()
+        view.animate()
+            .scaleX(1.03f).scaleY(1.03f)
+            .setDuration(110L)
+            .setInterpolator(easeInOut())
+            .withEndAction {
+                view.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+            }
+            .start()
+    }
+
+    /** Failed send: a small horizontal shake so the eye catches it. */
+    fun shake(view: View) {
+        if (!enabled(view)) return
+        val d = dp(view, 5f)
+        view.animate().cancel()
+        view.translationX = 0f
+        view.animate()
+            .translationX(-d).setDuration(45L)
+            .withEndAction {
+                view.animate().translationX(d).setDuration(70L)
+                    .withEndAction {
+                        view.animate().translationX(0f).setDuration(55L).start()
+                    }.start()
+            }.start()
+    }
+
+    /** Screen / hero entrance: 0.98 → 1 scale with a fade, spring-settled. */
+    fun enterScreen(view: View) {
+        if (!enabled(view)) return
+        view.alpha = 0f
+        view.scaleX = 0.98f
+        view.scaleY = 0.98f
+        view.animate()
+            .alpha(1f).scaleX(1f).scaleY(1f)
+            .setDuration(ENTER_MS)
+            .setInterpolator(spring())
+            .start()
+    }
+
+    /** Hero image entrance: grows from its thumbnail feel (0.92 → 1). */
+    fun heroIn(view: View) {
+        if (!enabled(view)) return
+        view.alpha = 0f
+        view.scaleX = 0.92f
+        view.scaleY = 0.92f
+        view.animate()
+            .alpha(1f).scaleX(1f).scaleY(1f)
+            .setDuration(ENTER_MS)
+            .setInterpolator(spring())
+            .start()
+    }
+
+    /** 3D-feel press: squish on touch-down, spring back on release. Never consumes the click. */
+    fun pressable(view: View) {
+        view.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (enabled(v)) {
+                        v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(90L).start()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (enabled(v)) {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(200L).setInterpolator(spring()).start()
+                    }
+                }
+            }
+            false
+        }
+    }
+
+    /** Quick pop for reactions / badges. */
+    fun pop(view: View) {
+        if (!enabled(view)) return
+        view.scaleX = 0.6f
+        view.scaleY = 0.6f
+        view.animate()
+            .scaleX(1f).scaleY(1f)
+            .setDuration(REACTION_MS)
+            .setInterpolator(spring())
+            .start()
+    }
+}

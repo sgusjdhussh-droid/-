@@ -1,0 +1,4010 @@
+package com.wesal.chat
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.wesal.chat.databinding.ActivityChatBinding
+import com.wesal.chat.databinding.DialogProfileBinding
+import com.wesal.chat.databinding.DialogShareCodeBinding
+import com.wesal.chat.databinding.SheetStickersBinding
+import com.wesal.chat.databinding.SheetMessageActionsBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+import javax.crypto.spec.SecretKeySpec
+
+class ChatActivity : AppCompatActivity() {
+
+    private lateinit var b: ActivityChatBinding
+    private lateinit var store: LocalStore
+    private lateinit var adapter: MessagesAdapter
+    private lateinit var layoutManager: LinearLayoutManager
+
+    private lateinit var room: SavedRoom
+    private lateinit var deviceId: String
+    private var aesKey: SecretKeySpec? = null
+
+    private val messages = mutableListOf<ChatMessage>()
+    private val aiNotes = ArrayList<ChatRow.AiNote>()
+    private var nextAiNoteId = 1L
+    private var lastRev: Long = 0L
+    private var partnerStatus: PartnerStatus? = null
+    private var memberCount: Int = 1
+    private var lastServerNowMs: Long = System.currentTimeMillis()
+    private var lastActivityMs: Long = System.currentTimeMillis()
+    private var lastRenderedPartnerReadId = -1L
+    private var lastRenderedPartnerTyping = false
+    private var nameSyncPending: Boolean = true
+
+    private var activeReply: ReplyRef? = null
+    private var highlightedMsgId: Long = -1L
+    private var searchQuery: String = ""
+    private var newMessagesBelowCount: Int = 0
+    private var isNearBottom: Boolean = true
+
+    // Typing debounce state
+    private var isCurrentlyTyping: Boolean = false
+    private var pendingTypingSignal: Boolean? = null
+    private var typingStopJob: Job? = null
+    private var recPresenceJob: Job? = null
+
+    // Sync loop
+    private var syncJob: Job? = null
+    private var consecutiveFailures: Int = 0
+
+    // Persistent AI companion (opt-in per chat; this device is the operator)
+    private var aiCompanionJob: Job? = null
+    private var aiCompanionBusy: Boolean = false
+    private val aiCompanionPending = ArrayList<ChatMessage>()
+    private val aiCompanionQueuedClientIds = HashSet<String>()
+
+    // Voice recording
+    private var voiceRecorder: MediaHelper.VoiceRecorder? = null
+    private var isRecording: Boolean = false
+    private var recTimerJob: Job? = null
+    private var didFirstRender: Boolean = false
+    private var lastSendModeHasText: Boolean? = null
+
+    // Voice playback
+    private var playingClientMsgId: String? = null
+    private var playingProgress: Int = 0
+    private var playingSec: Int = 0
+    private var playbackTickJob: Job? = null
+
+    private var photoPickerMode: String = "image"
+    private var groupMembers: List<GroupMember> = emptyList()
+
+    private val photoPicker = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            when (photoPickerMode) {
+                "sticker" -> handleStickerImage(uri)
+                "gif" -> handleGifImage(uri)
+                else -> handleSelectedImage(uri)
+            }
+            photoPickerMode = "image"
+        }
+    }
+
+    private val legacyPhotoPicker = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            when (photoPickerMode) {
+                "sticker" -> handleStickerImage(uri)
+                "gif" -> handleGifImage(uri)
+                else -> handleSelectedImage(uri)
+            }
+            photoPickerMode = "image"
+        }
+    }
+
+    private val audioPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startVoiceRecording()
+        else Toast.makeText(this, "يجب السماح بصلاحية الميكروفون لتسجيل رسالة صوتية", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Paperclip picker: truly any file type (audio, video, docs, archives…). */
+    private val documentPicker = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == RESULT_OK && uri != null) handleSelectedFile(uri)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setTheme(WesalTheme.themeRes(this))
+        store = LocalStore(this)
+        deviceId = store.getOrCreateDeviceId()
+
+        val roomHash = intent.getStringExtra(EXTRA_ROOM_HASH)
+        val loaded = roomHash?.let { store.getRoom(it) }
+        if (loaded == null) {
+            finish()
+            return
+        }
+        room = loaded
+
+        b = ActivityChatBinding.inflate(layoutInflater)
+        setContentView(b.root)
+        Motion.enterScreen(b.root)
+
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !store.isDarkMode()
+            isAppearanceLightNavigationBars = !store.isDarkMode()
+        }
+
+        // Edge-to-edge safe insets (Android 7 - Android 16 + smooth keyboard IME handling)
+        ViewCompat.setOnApplyWindowInsetsListener(b.rootLayout) { _, insets ->
+            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            b.chatToolbar.setPadding(dp(6), sys.top + dp(8), dp(6), dp(8))
+            val bottomPad = maxOf(sys.bottom, ime.bottom)
+            b.composerWrapper.setPadding(dp(8), dp(6), dp(8), bottomPad + dp(8))
+            if (ime.bottom > 0 && isNearBottom) {
+                b.rvMessages.post { scrollToBottom(smooth = false) }
+            }
+            insets
+        }
+
+        setupHeader()
+        setupRecyclerView()
+        setupComposer()
+        setupSearch()
+        setupWaitingBanner()
+        updateComposerState()
+        if (room.isGroup) loadGroupMembers()
+
+        // Load draft & cached messages instantly for zero-flicker open
+        // A status reply (from the status viewer) wins over the saved draft.
+        val incomingDraft = intent.getStringExtra(EXTRA_DRAFT_TEXT)?.takeIf { it.isNotBlank() }
+        val draft = incomingDraft ?: store.getDraft(room.roomHash)
+        if (draft.isNotEmpty()) {
+            b.etMessage.setText(draft)
+            b.etMessage.setSelection(draft.length)
+            updateSendOrMicIcon()
+        }
+
+        lastRev = store.getLastRev(room.roomHash)
+        val cached = store.loadCachedMessages(room.roomHash)
+        if (cached.isEmpty() && lastRev > 0L) {
+            // Cache lost/corrupt while the revision survived: without this,
+            // sync would only fetch brand-new messages and the older
+            // history would never come back. Refetch from the start.
+            lastRev = 0L
+            store.setLastRev(room.roomHash, 0L)
+        }
+        if (cached.isNotEmpty()) {
+            messages.clear()
+            messages.addAll(cached)
+            renderMessages(scrollToEnd = true)
+            // Messages that were mid-send when the app died would otherwise
+            // sit at "sending" forever: retry them once (the server dedupes
+            // by client id, so this can never send a message twice).
+            messages
+                .filter { it.senderDeviceId == deviceId && it.sendState == SendState.SENDING && it.id == 0L }
+                .forEach { uploadMessage(it) }
+        } else {
+            b.emptyChatHint.visibility = View.VISIBLE
+        }
+
+        // Pre-derive AES key off UI thread
+        lifecycleScope.launch(Dispatchers.Default) {
+            aesKey = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        registerScreenshotWatch()
+        WesalApp.guardWithLock(this)
+        WesalApp.activeRoomHash = room.roomHash
+        NotificationHelper.cancelRoomNotification(this, room.roomHash)
+        nameSyncPending = true
+        markUnreadZeroLocally()
+        store.clearAwayReplied(room.roomHash)
+        persistCache()
+        if (VoicePlayback.currentKey != null) {
+            playingClientMsgId = VoicePlayback.currentKey
+            startPlaybackTick()
+        }
+        startSyncLoop()
+        if (store.isAiCompanionEnabled(room.roomHash)) {
+            queueAiCompanionReply(messages.toList())
+        }
+    }
+
+    override fun onPause() {
+        unregisterScreenshotWatch()
+        store.setDraft(room.roomHash, b.etMessage.text?.toString().orEmpty())
+        if (isCurrentlyTyping) {
+            isCurrentlyTyping = false
+            // Best-effort clear typing flag
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    SupabaseApi.syncRoom(room.roomHash, deviceId, lastRev, isTyping = false)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        syncJob?.cancel()
+        aiCompanionJob?.cancel()
+        aiCompanionJob = null
+        WesalApp.activeRoomHash = null
+        super.onPause()
+    }
+
+    override fun onStop() {
+        // Voice notes keep playing in the background on purpose; only the
+        // progress ticker pauses while the chat is not visible.
+        playbackTickJob?.cancel()
+        playbackTickJob = null
+        if (isRecording) cancelVoiceRecording()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        aiCompanionJob?.cancel()
+        if (::adapter.isInitialized) adapter.clearBitmapCache()
+        super.onDestroy()
+    }
+
+    private fun setupHeader() {
+        updateHeaderText()
+        b.btnBack.setOnClickListener {
+            if (isTaskRoot) {
+                startActivity(
+                    Intent(this, MainActivity::class.java)
+                        .putExtra(MainActivity.EXTRA_STAY_HOME, true)
+                )
+            }
+            finish()
+            overridePendingTransition(R.anim.activity_close_enter, R.anim.activity_close_exit)
+        }
+        val isPhoneDm = room.isPhoneDm()
+        b.headerTitleBox.setOnClickListener { showShareCodeDialog() }
+        b.btnMore.setOnClickListener { anchor ->
+            val menu = PopupMenu(this, anchor)
+            val isAutoPaired = room.isAutoPaired()
+            // Menu order follows frequency and risk: info/tools first,
+            // privacy and management next, destructive actions last.
+            // Search is intentionally not repeated here; it has a header button.
+            menu.menu.add(0, 1, 0, if (isPhoneDm) "👤 معلومات الاتصال" else if (isAutoPaired) "🔒 معلومات التشفير" else "🔐 كود المحادثة والمشاركة")
+            menu.menu.add(0, 10, 1, "⭐ الرسائل المفضلة")
+            menu.menu.add(0, 8, 2, "🤖 لخّص ما فاتني (AI)")
+            menu.menu.add(0, 13, 3, if (store.isAiCompanionEnabled(room.roomHash)) "⏸️ إيقاف رفيق AI في المحادثة" else "🤖 تشغيل رفيق AI في المحادثة")
+            menu.menu.add(0, 9, 4, "🎨 خلفية وثيم المحادثة")
+            val disappearText = when (room.disappearingHours) {
+                24 -> "⏳ رسائل ذاتية الاختفاء: ٢٤ ساعة ✓"
+                24 * 7 -> "⏳ رسائل ذاتية الاختفاء: ٧ أيام ✓"
+                else -> "⏳ رسائل ذاتية الاختفاء: إيقاف"
+            }
+            menu.menu.add(0, 6, 5, disappearText)
+            menu.menu.add(0, 11, 6, if (store.isChatLocked(room.roomHash)) "🔓 فك قفل المحادثة" else "🔒 قفل المحادثة برمز سري")
+            if (isPhoneDm) {
+                val blockText = if (room.iBlocked) "🔓 إلغاء الحظر" else "🔒 حظر الاتصال"
+                menu.menu.add(0, 5, 7, blockText)
+            }
+            if (room.isGroup) {
+                menu.menu.add(0, 12, 8, "👥 إدارة أعضاء الجروب والمشرفين")
+            }
+            menu.menu.add(0, 3, 9, "🗑️ حذف الدردشة نهائيًا (من السيرفر)")
+            menu.menu.add(0, 4, 10, "🚪 مغادرة وحذف المحادثة")
+            menu.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> showShareCodeDialog()
+                    2 -> openSearchBar()
+                    3 -> confirmClearChat()
+                    4 -> confirmLeaveRoom()
+                    5 -> toggleBlockPhoneUser()
+                    6 -> showDisappearingDialog()
+                    8 -> confirmCatchMeUp()
+                    9 -> showChatThemeSheet()
+                    10 -> showStarredMessages()
+                    11 -> toggleChatLock()
+                    12 -> showGroupMembersManager()
+                    13 -> if (store.isAiCompanionEnabled(room.roomHash)) confirmStopAiCompanion() else confirmStartAiCompanion()
+                }
+                true
+            }
+            menu.show()
+        }
+    }
+
+    private var lastTypingVisible: Boolean = false
+    private var lastStatusText: String = ""
+
+    /** Bouncing 3-dot typing indicator + a soft slide-in when the strip appears. */
+    private fun updateTypingDots(active: Boolean) {
+        if (!active) {
+            b.recWavePartner.stop()
+            b.recWavePartner.visibility = View.GONE
+            b.typingDots.visibility = View.VISIBLE
+        }
+        if (active) {
+            b.typingDots.start()
+            if (!lastTypingVisible && UiKit.animationsEnabled(this)) {
+                b.typingStrip.alpha = 0f
+                b.typingStrip.translationY = 8f * resources.displayMetrics.density
+                b.typingStrip.animate().alpha(1f).translationY(0f).setDuration(220L).start()
+            }
+        } else {
+            b.typingDots.stop()
+        }
+        lastTypingVisible = active
+    }
+
+    /** Fades the header status (online / last seen / typing) whenever it actually changes. */
+    private fun animateStatusIfChanged() {
+        val now = b.tvPartnerStatus.text?.toString().orEmpty()
+        if (now != lastStatusText) {
+            lastStatusText = now
+            if (UiKit.animationsEnabled(this)) {
+                b.tvPartnerStatus.alpha = 0.25f
+                b.tvPartnerStatus.translationY = 3f * resources.displayMetrics.density
+                b.tvPartnerStatus.animate().alpha(1f).translationY(0f).setDuration(260L).start()
+            }
+        }
+        if (b.viewOnlineDot.visibility == View.VISIBLE) UiKit.startPulse(b.viewOnlineDot)
+        else UiKit.stopPulse(b.viewOnlineDot)
+    }
+
+    private fun updateHeaderText() {
+        val customTitle = if (!room.isGroup) store.getCustomName(room.partnerPhoneHash) else ""
+        b.tvPartnerName.text = customTitle.ifBlank { room.effectiveTitle() }
+        b.tvPartnerAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
+        UiKit.avatarGradient(b.tvPartnerAvatar, room.roomHash)
+        val partnerBmp = when {
+            room.isGroup -> store.avatarBitmap("g:" + room.roomHash)
+            room.partnerPhoneHash.isNotBlank() -> store.avatarBitmap(room.partnerPhoneHash)
+            else -> null
+        }
+        if (partnerBmp != null) {
+            b.imgPartnerAvatar.setImageBitmap(partnerBmp)
+            b.imgPartnerAvatar.visibility = View.VISIBLE
+        } else {
+            b.imgPartnerAvatar.visibility = View.GONE
+        }
+
+        if (room.iBlocked || room.blockedMe) {
+            b.viewOnlineDot.visibility = View.GONE
+            b.tvPartnerStatus.text = if (room.iBlocked) "🔒 أنت حظرت هذا الاتصال" else "🔒 هذا الاتصال حظرك"
+            b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_danger))
+            b.typingStrip.visibility = View.GONE
+            return
+        }
+
+        if (room.isGroup && partnerStatus?.isTyping != true) {
+            b.viewOnlineDot.visibility = View.GONE
+            val count = if (room.groupMemberCount > 0) room.groupMemberCount else memberCount
+            b.tvPartnerStatus.text = "👥 مجموعة • $count عضو • مشفّرة 🔒"
+            b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            b.typingStrip.visibility = View.GONE
+            b.waitingBanner.visibility = View.GONE
+            b.tvOfflineBar.visibility = if (consecutiveFailures >= 2) View.VISIBLE else View.GONE
+            updateTypingDots(false)
+            animateStatusIfChanged()
+            return
+        }
+
+        val ps = partnerStatus
+        when {
+            consecutiveFailures >= 2 -> {
+                b.viewOnlineDot.visibility = View.GONE
+                b.tvPartnerStatus.text = "جاري إعادة الاتصال..."
+                b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_warn))
+                b.typingStrip.visibility = View.GONE
+            }
+            ps == null -> {
+                b.viewOnlineDot.visibility = View.GONE
+                b.tvPartnerStatus.text = if (memberCount < 2) "في انتظار انضمام الطرف الآخر..." else "متصل بالخادم 🔒"
+                b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                b.typingStrip.visibility = View.GONE
+            }
+            ps.isRecording -> {
+                b.viewOnlineDot.visibility = View.VISIBLE
+                b.tvPartnerStatus.text = "بيسجل رسالة صوتية... 🎙️"
+                b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_typing))
+                b.typingStrip.visibility = View.VISIBLE
+                b.typingDots.visibility = View.GONE
+                b.recWavePartner.visibility = View.VISIBLE
+                b.recWavePartner.start()
+                b.tvTypingLabel.text = "${room.effectiveTitle()} بيسجل دلوقتي 🎙️"
+            }
+            ps.isTyping -> {
+                b.viewOnlineDot.visibility = View.VISIBLE
+                b.tvPartnerStatus.text = "يكتب الآن..."
+                b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_typing))
+                b.typingStrip.visibility = View.VISIBLE
+                b.typingDots.visibility = View.VISIBLE
+                b.recWavePartner.visibility = View.GONE
+                b.recWavePartner.stop()
+                b.tvTypingLabel.text = "${room.effectiveTitle()} يكتب الآن"
+            }
+            ps.isOnline -> {
+                b.viewOnlineDot.visibility = View.VISIBLE
+                b.tvPartnerStatus.text = "متصل الآن"
+                b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.status_online))
+                b.typingStrip.visibility = View.GONE
+            }
+            else -> {
+                b.viewOnlineDot.visibility = View.GONE
+                b.tvPartnerStatus.text = TimeFormatter.formatLastSeen(ps.lastSeenMs, lastServerNowMs)
+                b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                b.typingStrip.visibility = View.GONE
+            }
+        }
+
+        updateTypingDots(b.typingStrip.visibility == View.VISIBLE)
+        animateStatusIfChanged()
+        b.waitingBanner.visibility = if (!room.isAutoPaired() && memberCount < 2 && ps == null) View.VISIBLE else View.GONE
+        b.tvOfflineBar.visibility = if (consecutiveFailures >= 2) View.VISIBLE else View.GONE
+    }
+
+    private fun setupWaitingBanner() {
+        b.tvWaitingCode.text = if (room.pin.isNotEmpty()) {
+            "${room.displayCode}  •  PIN: ${room.pin}"
+        } else {
+            room.displayCode
+        }
+        b.btnBannerCopy.setOnClickListener {
+            val txt = if (room.pin.isNotEmpty()) "${room.displayCode}\nPIN: ${room.pin}" else room.displayCode
+            copyText(txt, "تم نسخ الكود ✓")
+        }
+        b.btnBannerShare.setOnClickListener { shareInvite() }
+    }
+
+    private fun setupRecyclerView() {
+        layoutManager = LinearLayoutManager(this).apply {
+            stackFromEnd = true
+        }
+        adapter = MessagesAdapter(
+            scope = lifecycleScope,
+            onLongPress = { msg -> showMessageActionsSheet(msg) },
+            onImageClick = { msg -> openImageViewer(msg) },
+            onVoiceToggle = { msg -> toggleVoicePlayback(msg) },
+            onVoiceSpeed = { msg -> cycleVoiceSpeed(msg) },
+            onReplyClick = { targetId -> jumpToMessage(targetId) },
+            onRetryClick = { msg -> retryFailedMessage(msg) },
+            onSwipeReply = { msg -> startReply(msg) },
+            onPollVote = { msg, emoji -> votePoll(msg, emoji) },
+            onDoubleTapReact = { msg -> if (!msg.isDeleted && msg.id > 0L) sendReaction(msg, "❤️") },
+            onAiNoteClick = { note -> if (!note.isTyping) copyText(note.text, "تم نسخ رد الذكاء ✓") },
+            onFileClick = { msg -> handleFileClick(msg) }
+        )
+        adapter.myDeviceId = deviceId
+        adapter.voiceSpeedLabel = voiceSpeedLabel()
+        adapter.voiceTranscripts = store.getAllVoiceTranscripts()
+        VoicePlayback.listener = VoicePlayback.Listener {
+            if (VoicePlayback.currentKey != null) startPlaybackTick()
+        }
+        attachSwipeToReply()
+        b.rvMessages.layoutManager = layoutManager
+        b.rvMessages.adapter = adapter
+        applyChatTheme()
+        adapter.starredIds = store.getStarredIds(room.roomHash)
+        enforceChatLock()
+        b.rvMessages.itemAnimator = null
+
+        b.rvMessages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                val total = adapter.itemCount
+                val lastVisible = layoutManager.findLastVisibleItemPosition()
+                val near = total == 0 || lastVisible >= total - 3
+                isNearBottom = near
+                if (near) {
+                    newMessagesBelowCount = 0
+                    b.btnScrollBottom.visibility = View.GONE
+                    b.tvNewBelowBadge.visibility = View.GONE
+                } else {
+                    b.btnScrollBottom.visibility = View.VISIBLE
+                }
+            }
+        })
+
+        b.btnScrollBottom.setOnClickListener {
+            newMessagesBelowCount = 0
+            b.btnScrollBottom.visibility = View.GONE
+            b.tvNewBelowBadge.visibility = View.GONE
+            scrollToBottom(smooth = true)
+        }
+    }
+
+    private fun setupComposer() {
+        b.btnCancelReply.setOnClickListener { clearReply() }
+
+        b.etMessage.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                updateSendOrMicIcon()
+                val hasText = !s.isNullOrBlank()
+                if (hasText) {
+                    lastActivityMs = System.currentTimeMillis()
+                    if (!isCurrentlyTyping) {
+                        isCurrentlyTyping = true
+                        pendingTypingSignal = true
+                    }
+                    typingStopJob?.cancel()
+                    typingStopJob = lifecycleScope.launch {
+                        delay(3_200L)
+                        if (isCurrentlyTyping) {
+                            isCurrentlyTyping = false
+                            pendingTypingSignal = false
+                        }
+                    }
+                } else if (isCurrentlyTyping) {
+                    isCurrentlyTyping = false
+                    pendingTypingSignal = false
+                    typingStopJob?.cancel()
+                }
+            }
+        })
+
+        b.btnSendOrMic.setOnClickListener {
+            val text = b.etMessage.text?.toString()?.trim().orEmpty()
+            if (text.isNotEmpty()) {
+                b.etMessage.setText("")
+                store.setDraft(room.roomHash, "")
+                isCurrentlyTyping = false
+                pendingTypingSignal = false
+                typingStopJob?.cancel()
+                sendTextMessage(text)
+            } else {
+                checkAudioPermAndRecord()
+            }
+        }
+
+        b.btnAttachImage.setOnClickListener { showAttachSheet() }
+        b.btnSticker.setOnClickListener { showStickersSheet() }
+        b.btnComposerAi.setOnClickListener { onComposerAiTapped() }
+        b.btnStopAiCompanion.setOnClickListener { confirmStopAiCompanion() }
+        updateAiCompanionUi()
+
+        b.btnCancelRec.setOnClickListener { trashCancelRecording() }
+        b.btnSendRec.setOnClickListener { finishAndSendVoiceRecording() }
+        setupRecordingGestures()
+        Motion.pressable(b.btnSendOrMic)
+        Motion.pressable(b.btnAttachImage)
+        Motion.pressable(b.btnSticker)
+        Motion.pressable(b.btnComposerAi)
+        b.btnSendOrMic.setOnLongClickListener {
+            showScheduleDialog()
+            true
+        }
+        b.pinnedBar.setOnClickListener {
+            if (room.pinnedMsgId > 0L) jumpToMessage(room.pinnedMsgId)
+        }
+        b.btnUnpin.setOnClickListener { pinMessage(null) }
+        b.scheduledBar.setOnClickListener { confirmCancelScheduled() }
+        updatePinnedBar()
+        updateScheduledBar()
+    }
+
+    private fun updateSendOrMicIcon() {
+        val hasText = !b.etMessage.text.isNullOrBlank()
+        b.btnSendOrMic.setImageResource(if (hasText) R.drawable.ic_send else R.drawable.ic_mic)
+        b.btnSendOrMic.contentDescription = if (hasText) "إرسال" else "تسجيل صوتي"
+        if (lastSendModeHasText != null && lastSendModeHasText != hasText) {
+            UiKit.pop(b.btnSendOrMic)
+        }
+        lastSendModeHasText = hasText
+    }
+
+    private fun setupSearch() {
+        b.btnSearch.setOnClickListener {
+            if (b.searchBar.visibility == View.VISIBLE) closeSearchBar() else openSearchBar()
+        }
+        b.btnCloseSearch.setOnClickListener { closeSearchBar() }
+        b.etSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                searchQuery = s?.toString()?.trim().orEmpty()
+                renderMessages(scrollToEnd = false)
+                if (searchQuery.isNotEmpty()) {
+                    val matches = messages.count {
+                        !it.isDeleted && it.text.contains(searchQuery, ignoreCase = true)
+                    }
+                    b.tvSearchCount.text = "$matches نتيجة"
+                } else {
+                    b.tvSearchCount.text = ""
+                }
+            }
+        })
+    }
+
+    private fun openSearchBar() {
+        b.searchBar.visibility = View.VISIBLE
+        b.etSearch.requestFocus()
+    }
+
+    private fun closeSearchBar() {
+        b.searchBar.visibility = View.GONE
+        b.etSearch.setText("")
+        searchQuery = ""
+        b.tvSearchCount.text = ""
+        renderMessages(scrollToEnd = false)
+    }
+
+    /** Attach a photo: gallery or the in-app Wesal camera. */
+    private fun showAttachSheet() {
+        val sheet = BottomSheetDialog(this)
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(22))
+        }
+        root.addView(TextView(this).apply {
+            text = "إرفاق أو إنشاء"
+            textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_primary))
+        })
+        root.addView(TextView(this).apply {
+            text = "الوسائط الأول، وبعدها أدوات إنشاء المحتوى"
+            textSize = 12.5f
+            setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(4))
+        })
+        fun option(emoji: String, label: String, action: () -> Unit) {
+            root.addView(TextView(this).apply {
+                text = "$emoji   $label"
+                textSize = 15.5f
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_primary))
+                setBackgroundResource(R.drawable.bg_card)
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                layoutParams = LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(56)
+                ).apply { topMargin = dp(8) }
+                setOnClickListener {
+                    sheet.dismiss()
+                    action()
+                }
+            })
+        }
+        // The paperclip comes first: any file at all, then capture/pick media.
+        option("📁", "ملف من الجهاز — صوت، فيديو، مستند، ZIP…") { launchDocumentPicker(fromDevice = true) }
+        option("☁️", "ملف من Google Drive") { launchDocumentPicker(fromDevice = false) }
+        option("📸", "تصوير بكاميرا وصال") { launchAppCamera() }
+        option("🖼️", "صورة من المعرض") { launchPhotoPicker("image") }
+        option("🎞️", "GIF مضحكة") {
+            GifPicker.show(this) { bytes -> sendGifBytes(bytes) }
+        }
+        option("📊", "إنشاء استطلاع رأي (اختيار واحد أو متعدد)") { showPollDialog() }
+        option("🎵", "إرسال صوت من رابط مباشر") { showSoundUrlDialog() }
+        sheet.setContentView(root)
+        sheet.show()
+    }
+
+    private val appCameraLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val path = result.data?.getStringExtra(CameraActivity.EXTRA_PHOTO_PATH)
+        if (result.resultCode == RESULT_OK && !path.isNullOrBlank()) {
+            handleSelectedImage(android.net.Uri.fromFile(java.io.File(path)), fromCamera = true)
+        }
+    }
+
+    private fun launchAppCamera() {
+        appCameraLauncher.launch(Intent(this, CameraActivity::class.java))
+    }
+
+    private fun launchPhotoPicker(mode: String) {
+        photoPickerMode = mode
+        try {
+            if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(this)) {
+                photoPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            } else {
+                legacyPhotoPicker.launch("image/*")
+            }
+        } catch (_: Throwable) {
+            legacyPhotoPicker.launch("image/*")
+        }
+    }
+
+    /**
+     * Opens the system file picker. By default it starts on THIS device's
+     * Downloads/storage (not Google Drive); Drive is a separate explicit
+     * choice in the attach sheet for whoever wants it.
+     */
+    private fun launchDocumentPicker(fromDevice: Boolean = true) {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
+                val authority = if (fromDevice) {
+                    "com.android.externalstorage.documents"
+                } else {
+                    "com.google.android.apps.docs.storage"
+                }
+                val docId = if (fromDevice) "primary:Download" else "root"
+                try {
+                    putExtra(
+                        android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                        android.provider.DocumentsContract.buildDocumentUri(authority, docId)
+                    )
+                } catch (_: Throwable) {
+                }
+            }
+            documentPicker.launch(intent)
+        } catch (_: Throwable) {
+            Toast.makeText(this, "تعذر فتح منتقي الملفات على الجهاز ده", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun isOnWifiNow(): Boolean = try {
+        val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun handleSelectedFile(uri: Uri) {
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Throwable) {
+            // Some providers only grant temporary access; sending immediately still works.
+        }
+        var fileName = "ملف مرفق"
+        var fileSize = 0L
+        try {
+            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                    if (nameIdx >= 0) fileName = cursor.getString(nameIdx)?.ifBlank { fileName } ?: fileName
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) fileSize = cursor.getLong(sizeIdx)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        val maxBytes = minOf(
+            FileStorage.MAX_FILE_BYTES,
+            store.getFileMaxMb().toLong() * 1024L * 1024L
+        )
+        if (fileSize > maxBytes) {
+            Toast.makeText(
+                this,
+                "الملف أكبر من الحد الحالي ${FileStorage.formatSize(maxBytes)} — اختار نسخة أصغر أو كبّر الحد من إعدادات الملفات",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        if (store.isFileWifiOnly() && !isOnWifiNow()) {
+            Toast.makeText(
+                this,
+                "📶 إعدادات الملفات عندك: الرفع على Wi-Fi فقط — وصّل Wi-Fi أو عطّل الخيار ده من الإعدادات",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val mime = contentResolver.getType(uri)
+            ?: android.webkit.MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(fileName.substringAfterLast('.', "").lowercase())
+            ?: "application/octet-stream"
+        val caption = b.etMessage.text?.toString()?.trim().orEmpty()
+        if (caption.isNotEmpty()) {
+            b.etMessage.setText("")
+            store.setDraft(room.roomHash, "")
+        }
+        val replySnap = activeReply
+        clearReply()
+        dispatchOptimisticMessage(
+            ChatMessage(
+                id = 0L,
+                rev = 0L,
+                clientMsgId = UUID.randomUUID().toString(),
+                senderDeviceId = deviceId,
+                msgType = "file",
+                text = caption,
+                mediaMime = mime,
+                fileName = fileName.take(180),
+                fileSize = fileSize,
+                localFileUri = uri.toString(),
+                reply = replySnap,
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+        )
+        Toast.makeText(this, "جاري تشفير ورفع الملف 📎🔒", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun handleFileClick(message: ChatMessage) {
+        if (message.sendState == SendState.FAILED) {
+            if (message.senderDeviceId == deviceId) retryFailedMessage(message)
+            else Toast.makeText(this, "الملف ده فشل إرساله عند صاحبه", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (message.sendState == SendState.SENDING) {
+            Toast.makeText(this, "الملف لسه بيترفع… استنى لما يخلص 📎", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val safeName = message.fileName
+            .ifBlank { "wesal-file" }
+            .replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_")
+            .take(120)
+        val localFile = File(
+            File(cacheDir, "opened_files"),
+            "${room.roomHash.take(12)}_${message.clientMsgId}_$safeName"
+        )
+        if (localFile.isFile && localFile.length() > 0L) {
+            openPlainFile(localFile, message.mediaMime)
+            return
+        }
+        if (message.filePath.isBlank()) {
+            Toast.makeText(this, "مسار الملف مش موجود في الرسالة دي", Toast.LENGTH_LONG).show()
+            return
+        }
+        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            setPadding(56, 32, 56, 16)
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("⬇️ بينزّل الملف…")
+            .setMessage("بينزّل «${message.fileName.ifBlank { "الملف" }}» ويفك تشفيره على جهازك 🔒")
+            .setView(bar)
+            .setCancelable(false)
+            .create()
+        dialog.show()
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                val encrypted = File(cacheDir, "opened_files/${message.clientMsgId}.enc")
+                val downloaded = FileStorage.downloadEncryptedFile(message.filePath, encrypted) { pct ->
+                    bar.post { bar.progress = pct }
+                }
+                val decrypted = downloaded && FileStorage.decryptToFile(encrypted, localFile, getOrDeriveKey())
+                encrypted.delete()
+                decrypted
+            }
+            dialog.dismiss()
+            if (ok && localFile.isFile) openPlainFile(localFile, message.mediaMime)
+            else Toast.makeText(this@ChatActivity, "تعذر تنزيل الملف أو فك تشفيره", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openPlainFile(file: File, mime: String) {
+        try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                this,
+                packageName + ".fileprovider",
+                file
+            )
+            // A generic/blank MIME makes Android claim "no app can open
+            // this" even for normal files; derive it from the extension.
+            val effectiveMime = mime.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+                ?: android.webkit.MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(file.extension.lowercase())
+                ?: "*/*"
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, effectiveMime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "فتح الملف بـ…"))
+        } catch (_: Throwable) {
+            Toast.makeText(this, "مفيش تطبيق على الجهاز يقدر يفتح نوع الملف ده", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun showStickersSheet() {
+        val dialog = BottomSheetDialog(this)
+        val sb = SheetStickersBinding.inflate(layoutInflater)
+        dialog.setContentView(sb.root)
+        sb.btnMakeSticker.setOnClickListener {
+            dialog.dismiss()
+            launchPhotoPicker("sticker")
+        }
+        sb.btnSoundFromUrl.setOnClickListener {
+            dialog.dismiss()
+            showSoundUrlDialog()
+        }
+        // My saved GIF stickers (recently sent) — tap to resend instantly
+        val myGifs = store.getMyGifStickers()
+        if (myGifs.isNotEmpty()) {
+            val title = TextView(this).apply {
+                text = "🎬 استيكراتي"
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.brand_primary))
+            }
+            val grid = android.widget.GridLayout(this).apply {
+                columnCount = 4
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            val cell = (68 * resources.displayMetrics.density).toInt()
+            for (gifB64 in myGifs) {
+                val iv = android.widget.ImageView(this).apply {
+                    layoutParams = android.widget.GridLayout.LayoutParams().apply {
+                        width = cell; height = cell; setMargins(4, 4, 4, 4)
+                    }
+                    scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                    setBackgroundResource(R.drawable.bg_sticker_chip)
+                    val bmp = runCatching {
+                        val bytes = android.util.Base64.decode(gifB64, android.util.Base64.DEFAULT)
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }.getOrNull()
+                    if (bmp != null) setImageBitmap(bmp) else setImageResource(R.drawable.ic_image)
+                    setOnClickListener {
+                        dialog.dismiss()
+                        sendGifSticker(gifB64)
+                    }
+                }
+                grid.addView(iv)
+            }
+            sb.myGifsBox.addView(title)
+            sb.myGifsBox.addView(grid)
+            sb.myGifsBox.visibility = View.VISIBLE
+        }
+
+        sb.btnGifPick.setOnClickListener {
+            dialog.dismiss()
+            launchPhotoPicker("gif")
+        }
+        sb.btnGifUrl.setOnClickListener {
+            dialog.dismiss()
+            showGifUrlDialog()
+        }
+
+        dialog.show()
+    }
+
+    private fun handleGifImage(uri: Uri) {
+        Toast.makeText(this, "جاري تجهيز الـ GIF... 🎬", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val picked = withContext(Dispatchers.IO) { MediaHelper.readUriBytes(this@ChatActivity, uri, MediaHelper.MAX_GIF_BYTES) }
+            val mime = picked?.second.orEmpty()
+            if (picked == null || !mime.equals("image/gif", ignoreCase = true)) {
+                Toast.makeText(this@ChatActivity, "اختار ملف GIF صغير (لحد ~350KB) 🎬", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            sendGifSticker(android.util.Base64.encodeToString(picked.first, android.util.Base64.NO_WRAP))
+        }
+    }
+
+    /** Sends an animated GIF sticker now and remembers it in "استيكراتي". */
+    private fun sendGifSticker(base64: String) {
+        store.addMyGifSticker(base64)
+        clearReply()
+        dispatchOptimisticMessage(
+            ChatMessage(
+                id = 0L, rev = 0L,
+                clientMsgId = UUID.randomUUID().toString(),
+                senderDeviceId = deviceId,
+                msgType = "sticker",
+                mediaBase64 = base64,
+                mediaMime = "image/gif",
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+        )
+    }
+
+    /** Asks for a direct HTTPS GIF link, downloads it and sends it as an animated sticker. */
+    private fun showGifUrlDialog() {
+        val input = EditText(this).apply {
+            hint = "https://example.com/funny.gif"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+            addView(TextView(this@ChatActivity).apply {
+                text = "رابط GIF مباشر HTTPS وصغير (~350KB) — هيتبعت كاستيكر متحرك مشفّر 🎬"
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🎬 GIF من الإنترنت")
+            .setView(container)
+            .setPositiveButton("إرسال 🎬") { _, _ ->
+                val url = input.text?.toString()?.trim().orEmpty()
+                if (!MediaHelper.isHttpsSoundUrl(url)) {
+                    Toast.makeText(this, "الرابط لازم يبدأ بـ https ويكون رابط GIF مباشر", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                Toast.makeText(this, "جاري تحميل الـ GIF... ⬇️", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    val b64 = withContext(Dispatchers.IO) { MediaHelper.downloadGif(this@ChatActivity, url) }
+                    if (b64 == null) {
+                        Toast.makeText(this@ChatActivity, "تعذر تحميل الـ GIF — اتأكد إنه رابط مباشر صغير", Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                    sendGifSticker(b64)
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Asks for a direct HTTPS audio link, downloads the clip and sends it as a voice message. */
+    private fun showSoundUrlDialog() {
+        val input = EditText(this).apply {
+            hint = "https://example.com/sound.mp3"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+            addView(TextView(this@ChatActivity).apply {
+                text = "رابط صوت مباشر HTTPS (mp3/ogg/m4a) — مقطع قصير لحد ~30 ثانية، وهيتبعت مشفّر كرسالة صوتية 🎤"
+                textSize = 12f
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🎵 صوت من الإنترنت")
+            .setView(container)
+            .setPositiveButton("إرسال 🎤") { _, _ ->
+                val url = input.text?.toString()?.trim().orEmpty()
+                if (!MediaHelper.isHttpsSoundUrl(url)) {
+                    Toast.makeText(this, "الرابط لازم يبدأ بـ https ويكون رابط صوت مباشر", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                downloadAndSendSound(url)
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun downloadAndSendSound(url: String) {
+        Toast.makeText(this, "جاري تحميل الصوت... ⬇️", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val clip = withContext(Dispatchers.IO) { MediaHelper.downloadSound(this@ChatActivity, url) }
+            if (clip == null) {
+                Toast.makeText(
+                    this@ChatActivity,
+                    "تعذر تحميل الصوت — اتأكد إنه رابط مباشر قصير (mp3) ويبدأ بـ https",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@launch
+            }
+            clearReply()
+            dispatchOptimisticMessage(
+                ChatMessage(
+                    id = 0L, rev = 0L,
+                    clientMsgId = UUID.randomUUID().toString(),
+                    senderDeviceId = deviceId,
+                    msgType = "voice",
+                    mediaBase64 = clip.base64,
+                    mediaMime = clip.mime,
+                    durationSec = clip.durationSec,
+                    createdAtMs = System.currentTimeMillis(),
+                    sendState = SendState.SENDING
+                )
+            )
+        }
+    }
+
+    private fun handleStickerImage(uri: Uri) {
+        Toast.makeText(this, "جاري تصنيع الاستيكر... ✨", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val sticker = withContext(Dispatchers.IO) { MediaHelper.makePhotoSticker(this@ChatActivity, uri) }
+            if (sticker == null) {
+                Toast.makeText(this@ChatActivity, "تعذر تصنيع الاستيكر من الصورة دي", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            clearReply()
+            dispatchOptimisticMessage(
+                ChatMessage(
+                    id = 0L, rev = 0L,
+                    clientMsgId = UUID.randomUUID().toString(),
+                    senderDeviceId = deviceId,
+                    msgType = "sticker",
+                    mediaBase64 = sticker.base64,
+                    mediaMime = sticker.mime,
+                    createdAtMs = System.currentTimeMillis(),
+                    sendState = SendState.SENDING
+                )
+            )
+        }
+    }
+
+    private fun loadGroupMembers() {
+        if (!store.isPhoneRegistered()) return
+        lifecycleScope.launch {
+            val res = SupabaseApi.groupMembers(room.roomHash, store.getMyPhoneHash(), store.getAuthTokenHash())
+            if (res is ApiResult.Success) {
+                groupMembers = res.data.members
+                groupAdminsOnly = res.data.adminsOnly
+                myGroupRole = res.data.members.firstOrNull { it.accountId == deviceId }?.role ?: "member"
+                applyAdminsOnlyGate()
+                if (::adapter.isInitialized) {
+                    adapter.groupSenderNames = res.data.members.associate { it.accountId to it.displayName }
+                }
+                if (room.groupMemberCount != res.data.members.size && res.data.members.isNotEmpty()) {
+                    room = room.copy(groupMemberCount = res.data.members.size)
+                    store.updateRoom(room.roomHash) { it.copy(groupMemberCount = res.data.members.size) }
+                }
+                updateHeaderText()
+                renderMessages(scrollToEnd = false)
+            }
+        }
+    }
+
+    // --- Sending messages ---
+
+    private fun sendTextMessage(text: String) {
+        val replySnap = activeReply
+        clearReply()
+        val msg = ChatMessage(
+            id = 0L,
+            rev = 0L,
+            clientMsgId = UUID.randomUUID().toString(),
+            senderDeviceId = deviceId,
+            msgType = "text",
+            text = text,
+            reply = replySnap,
+            createdAtMs = System.currentTimeMillis(),
+            sendState = SendState.SENDING
+        )
+        dispatchOptimisticMessage(msg)
+    }
+
+    private fun sendGifBytes(bytes: ByteArray) {
+        val msg = ChatMessage(
+            id = 0L,
+            rev = 0L,
+            clientMsgId = UUID.randomUUID().toString(),
+            senderDeviceId = deviceId,
+            msgType = "image",
+            mediaBase64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
+            mediaMime = "image/gif",
+            createdAtMs = System.currentTimeMillis(),
+            sendState = SendState.SENDING
+        )
+        dispatchOptimisticMessage(msg)
+    }
+
+    private fun handleSelectedImage(uri: Uri, fromCamera: Boolean = false) {
+        showImageEditorSheet(uri, fromCamera)
+    }
+
+    /** WhatsApp-style image editor: preview, caption, and text burned onto the photo itself. */
+    private fun showImageEditorSheet(uri: Uri, fromCamera: Boolean = false) {
+        val replySnap = activeReply
+        val sheet = BottomSheetDialog(this)
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(18))
+        }
+        val preview = android.widget.ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(240))
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(0xFF14101F.toInt())
+        }
+        root.addView(preview)
+        lifecycleScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (bmp != null) preview.setImageBitmap(bmp)
+        }
+        val etOverlay = android.widget.EditText(this).apply {
+            hint = "✍️ اكتب كلام على الصورة نفسها (اختياري)"
+            setSingleLine(false)
+            maxLines = 2
+        }
+        root.addView(etOverlay)
+        val etCaption = android.widget.EditText(this).apply {
+            hint = "تعليق على الصورة (اختياري)"
+            setText(b.etMessage.text?.toString().orEmpty())
+        }
+        root.addView(etCaption)
+        val btnSend = com.google.android.material.button.MaterialButton(this).apply {
+            text = "إرسال 📤"
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
+            setBackgroundResource(R.drawable.bg_btn_3d)
+            backgroundTintList = null
+            setTextColor(android.graphics.Color.WHITE)
+            setOnClickListener {
+                sheet.dismiss()
+                val overlayText = etOverlay.text?.toString()?.trim().orEmpty()
+                val caption = etCaption.text?.toString()?.trim().orEmpty()
+                sendPreparedImage(uri, overlayText, caption, replySnap, fromCamera)
+            }
+        }
+        root.addView(btnSend)
+        sheet.setContentView(root)
+        sheet.show()
+    }
+
+    private fun sendPreparedImage(uri: Uri, overlayText: String, caption: String, replySnap: ReplyRef?, fromCamera: Boolean = false) {
+        Toast.makeText(this, "جاري تجهيز وتشفير الصورة...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val compressed = withContext(Dispatchers.IO) {
+                MediaHelper.compressImageUri(this@ChatActivity, uri, applyExifRotation = !fromCamera)
+            }
+            if (compressed == null) {
+                Toast.makeText(this@ChatActivity, "تعذر قراءة الصورة أو حجمها كبير جداً", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val finalB64 = if (overlayText.isBlank()) {
+                compressed.base64
+            } else {
+                withContext(Dispatchers.IO) { burnTextOnImage(compressed.base64, overlayText) } ?: compressed.base64
+            }
+            if (caption.isNotEmpty() && caption == b.etMessage.text?.toString()?.trim()) {
+                b.etMessage.setText("")
+                store.setDraft(room.roomHash, "")
+            }
+            clearReply()
+            val msg = ChatMessage(
+                id = 0L,
+                rev = 0L,
+                clientMsgId = UUID.randomUUID().toString(),
+                senderDeviceId = deviceId,
+                msgType = "image",
+                text = caption,
+                mediaBase64 = finalB64,
+                mediaMime = "image/jpeg",
+                reply = replySnap,
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+            dispatchOptimisticMessage(msg)
+        }
+    }
+
+    /** Draws the user's words onto the photo (dark band + bold white text at the bottom). */
+    private fun burnTextOnImage(base64: String, text: String): String? = try {
+        val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+        val src = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val bmp = src.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+        val canvas = android.graphics.Canvas(bmp)
+        val w = bmp.width.toFloat()
+        val h = bmp.height.toFloat()
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = (w / 15f).coerceIn(28f, 92f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textAlign = android.graphics.Paint.Align.CENTER
+            setShadowLayer(6f, 0f, 2f, android.graphics.Color.BLACK)
+        }
+        val bandH = paint.textSize * 1.7f
+        val band = android.graphics.Paint().apply { color = 0x99000000.toInt() }
+        canvas.drawRect(0f, h - bandH, w, h, band)
+        canvas.drawText(text.take(60), w / 2f, h - paint.textSize * 0.52f, paint)
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+        android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun checkAudioPermAndRecord() {
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            startVoiceRecording()
+        } else {
+            audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun startVoiceRecording() {
+        stopVoicePlayback()
+        val rec = MediaHelper.VoiceRecorder(this)
+        if (!rec.start()) {
+            Toast.makeText(this, "تعذر بدء التسجيل الصوتي", Toast.LENGTH_SHORT).show()
+            return
+        }
+        voiceRecorder = rec
+        isRecording = true
+        recLocked = false
+        b.tvRecLock.text = "🔓"
+        b.tvRecHint.text = "اسحب لفوق للقفل 🔒"
+        b.composerNormal.visibility = View.GONE
+        b.composerRecording.apply {
+            visibility = View.VISIBLE
+            alpha = 1f
+            translationX = 0f
+            scaleX = 1f
+            scaleY = 1f
+        }
+        b.recWave.start()
+        // WhatsApp-style: the lock icon floats up, inviting a swipe-up lock
+        b.tvRecLock.apply {
+            translationY = 26f * resources.displayMetrics.density
+            alpha = 0f
+            animate().translationY(0f).alpha(1f).setDuration(320L)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).start()
+        }
+        b.tvRecTimer.text = "0:00"
+        // tell the partner "recording now" so they see the wave animation
+        recPresenceJob?.cancel()
+        recPresenceJob = lifecycleScope.launch {
+            while (isActive && isRecording) {
+                runCatching { SupabaseApi.syncRoom(room.roomHash, deviceId, lastRev, isRecording = true) }
+                delay(3000L)
+            }
+        }
+
+        recTimerJob?.cancel()
+        recTimerJob = lifecycleScope.launch {
+            var pulse = true
+            while (isActive && isRecording) {
+                val sec = rec.elapsedSeconds()
+                b.tvRecTimer.text = TimeFormatter.formatDuration(sec)
+                b.viewRecDot.alpha = if (pulse) 1f else 0.25f
+                pulse = !pulse
+                if (sec >= AppConfig.MAX_VOICE_SECONDS) {
+                    finishAndSendVoiceRecording()
+                    break
+                }
+                delay(500L)
+            }
+        }
+    }
+
+    private fun stopRecordingPresence() {
+        recPresenceJob?.cancel()
+        recPresenceJob = null
+        lifecycleScope.launch {
+            runCatching { SupabaseApi.syncRoom(room.roomHash, deviceId, lastRev, isRecording = false) }
+        }
+    }
+
+    // ---- WhatsApp-style record gestures: swipe up = lock, swipe sideways = trash ----
+
+    private var recLocked: Boolean = false
+    private var recDownX: Float = 0f
+    private var recDownY: Float = 0f
+
+    private fun setupRecordingGestures() {
+        val density = resources.displayMetrics.density
+        b.composerRecording.setOnTouchListener { _, e ->
+            if (!isRecording) return@setOnTouchListener false
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    recDownX = e.rawX
+                    recDownY = e.rawY
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = (e.rawX - recDownX) / density
+                    val dy = (e.rawY - recDownY) / density
+                    if (!recLocked && dy < -55f) lockRecording()
+                    if (dx < -105f || dx > 105f) trashCancelRecording()
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    private fun lockRecording() {
+        recLocked = true
+        try {
+            b.tvRecLock.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        } catch (_: Throwable) {
+        }
+        b.tvRecLock.text = "🔒"
+        b.tvRecHint.text = "اتقفلت — سيب صباعك، التسجيل شغال 🎙️"
+        Motion.pop(b.tvRecLock)
+        Toast.makeText(this, "🔒 التسجيل اتقفل — كمّل براحتك", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Cancel with the trash animation: the bar shrinks away like WhatsApp. */
+    private fun trashCancelRecording() {
+        if (!isRecording) return
+        try {
+            b.btnCancelRec.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        } catch (_: Throwable) {
+        }
+        Motion.shake(b.btnCancelRec)
+        b.composerRecording.animate()
+            .translationX(-140f * resources.displayMetrics.density)
+            .alpha(0f).scaleX(0.85f).scaleY(0.85f)
+            .setDuration(170L)
+            .withEndAction { cancelVoiceRecording() }
+            .start()
+    }
+
+    private fun cancelVoiceRecording() {
+        recLocked = false
+        b.recWave.stop()
+        recTimerJob?.cancel()
+        stopRecordingPresence()
+        voiceRecorder?.cancel()
+        voiceRecorder = null
+        isRecording = false
+        b.composerRecording.visibility = View.GONE
+        b.composerNormal.visibility = View.VISIBLE
+    }
+
+    private fun finishAndSendVoiceRecording() {
+        b.recWave.stop()
+        recTimerJob?.cancel()
+        stopRecordingPresence()
+        val rec = voiceRecorder ?: return
+        isRecording = false
+        voiceRecorder = null
+        b.composerRecording.visibility = View.GONE
+        b.composerNormal.visibility = View.VISIBLE
+
+        val replySnap = activeReply
+        clearReply()
+        lifecycleScope.launch {
+            val data = withContext(Dispatchers.IO) { rec.stopAndRead() }
+            if (data == null) {
+                Toast.makeText(this@ChatActivity, "التسجيل قصير جداً أو تعذر حفظه", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val (bytes, durationSec) = data
+            val b64 = withContext(Dispatchers.Default) { CryptoManager.encodeBase64(bytes) }
+            val msg = ChatMessage(
+                id = 0L,
+                rev = 0L,
+                clientMsgId = UUID.randomUUID().toString(),
+                senderDeviceId = deviceId,
+                msgType = "voice",
+                mediaBase64 = b64,
+                mediaMime = "audio/mp4",
+                durationSec = durationSec,
+                reply = replySnap,
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+            dispatchOptimisticMessage(msg)
+        }
+    }
+
+    private fun dispatchOptimisticMessage(rawMsg: ChatMessage) {
+        val msg = if (rawMsg.disappearSec <= 0 && room.disappearingHours > 0) {
+            rawMsg.copy(disappearSec = room.disappearingHours * 3600)
+        } else rawMsg
+        lastActivityMs = System.currentTimeMillis()
+        if (msg.systemEvent.isBlank()) SoundHelper.playSend(this)
+        messages.add(msg)
+        renderMessages(scrollToEnd = true)
+        persistCache()
+        uploadMessage(msg)
+        // My own human messages also wake the third-party companion; its own
+        // marked AI messages never do (loop prevention).
+        if (!msg.isAi) queueAiCompanionReply(listOf(msg))
+    }
+
+    private fun retryFailedMessage(msg: ChatMessage) {
+        val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
+        if (idx < 0) return
+        val updated = messages[idx].copy(sendState = SendState.SENDING)
+        messages[idx] = updated
+        renderMessages(scrollToEnd = false)
+        uploadMessage(updated)
+    }
+
+    /** Encrypts + uploads a generic file first; only its storage reference goes in the message payload. */
+    private fun prepareFileForUpload(message: ChatMessage): ChatMessage? {
+        if (message.localFileUri.isBlank()) return null
+        val path = message.filePath.ifBlank {
+            FileStorage.storagePath(room.roomHash, message.clientMsgId)
+        }
+        val uploadDir = File(cacheDir, "file_uploads").apply { mkdirs() }
+        val encryptedFile = File(uploadDir, "${message.clientMsgId}.enc")
+        return try {
+            val plainSize = contentResolver.openInputStream(Uri.parse(message.localFileUri))?.use { input ->
+                encryptedFile.outputStream().use { output ->
+                    CryptoManager.encryptStream(input, output, getOrDeriveKey(), FileStorage.MAX_FILE_BYTES)
+                }
+            } ?: return null
+            if (plainSize <= 0L || !FileStorage.uploadEncryptedFile(path, encryptedFile)) null
+            else message.copy(filePath = path, fileSize = plainSize)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            encryptedFile.delete()
+        }
+    }
+
+    private fun uploadMessage(msg: ChatMessage) {
+        lifecycleScope.launch {
+            var prepared = msg
+            if (msg.msgType == "file" && msg.filePath.isBlank()) {
+                val uploaded = withContext(Dispatchers.IO) { prepareFileForUpload(msg) }
+                if (uploaded == null) {
+                    val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
+                    if (idx >= 0) messages[idx] = messages[idx].copy(sendState = SendState.FAILED)
+                    renderMessages(scrollToEnd = false)
+                    persistCache()
+                    Toast.makeText(
+                        this@ChatActivity,
+                        "فشل رفع الملف — اتأكد من الإنترنت وإن حجمه أقل من ${FileStorage.formatSize(FileStorage.MAX_FILE_BYTES)}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                prepared = uploaded
+                val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
+                if (idx >= 0) messages[idx] = uploaded.copy(sendState = SendState.SENDING)
+                persistCache()
+            }
+            val encrypted = withContext(Dispatchers.Default) {
+                val key = getOrDeriveKey()
+                CryptoManager.encryptString(prepared.toPayloadJson(), key)
+            }
+            when (val res = SupabaseApi.sendMessage(
+                roomHash = room.roomHash,
+                deviceId = deviceId,
+                clientMsgId = prepared.clientMsgId,
+                msgType = prepared.msgType,
+                payloadEnc = encrypted
+            )) {
+                is ApiResult.Success -> {
+                    val saved = res.data
+                    val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
+                    if (idx >= 0) {
+                        messages[idx] = messages[idx].copy(
+                            id = saved.id,
+                            rev = saved.rev,
+                            createdAtMs = saved.createdAtMs,
+                            sendState = SendState.SENT
+                        )
+                    }
+                    if (!prepared.isAi && store.isAiCompanionEnabled(room.roomHash)) {
+                        // The foreground already queued this human message;
+                        // don't let the background companion answer it twice.
+                        store.setAiCompanionLastHandledId(room.roomHash, saved.id)
+                    }
+                    // Advance rev only if contiguous; otherwise let next sync pull intermediate partner msgs
+                    sortAndDedupeMessages()
+                    updateRoomSummaryFromMessages()
+                    persistCache()
+                    renderMessages(scrollToEnd = isNearBottom)
+                }
+                is ApiResult.Error -> {
+                    val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
+                    if (idx >= 0) {
+                        messages[idx] = messages[idx].copy(sendState = SendState.FAILED)
+                    }
+                    renderMessages(scrollToEnd = false)
+                    persistCache()
+                    Toast.makeText(
+                        this@ChatActivity,
+                        if (res.code == "muted") "🔇 أنت مكتوم في الجروب ده — المشرف وقّف كتابتك مؤقتًا" else res.message,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    // --- Adaptive Delta Sync Loop ---
+
+    private fun startSyncLoop() {
+        syncJob?.cancel()
+        syncJob = lifecycleScope.launch {
+            while (isActive) {
+                performSyncOnce()
+                val idleMs = System.currentTimeMillis() - lastActivityMs
+                val delayMs = when {
+                    consecutiveFailures >= 3 -> 4_000L
+                    partnerStatus?.isTyping == true -> 1_000L
+                    idleMs < 25_000L -> AppConfig.ACTIVE_SYNC_MS
+                    else -> AppConfig.IDLE_SYNC_MS
+                }
+                delay(delayMs)
+            }
+        }
+    }
+
+    private suspend fun performSyncOnce() {
+        flushDueScheduled()
+        val highestServerId = messages.maxOfOrNull { it.id }?.takeIf { it > 0L }
+        val typingToSend = if (store.isHideTyping()) false
+            else pendingTypingSignal ?: if (isCurrentlyTyping) true else null
+        pendingTypingSignal = null
+
+        val nameEnc = if (nameSyncPending) {
+            withContext(Dispatchers.Default) {
+                val myName = store.getDisplayName().ifBlank { "مستخدم" }
+                CryptoManager.encryptString(myName, getOrDeriveKey())
+            }
+        } else null
+
+        val res = SupabaseApi.syncRoom(
+            roomHash = room.roomHash,
+            deviceId = deviceId,
+            afterRev = lastRev,
+            markReadId = highestServerId,
+            isTyping = typingToSend,
+            displayNameEnc = nameEnc,
+            passive = false
+        )
+
+        when (res) {
+            is ApiResult.Success -> {
+                consecutiveFailures = 0
+                nameSyncPending = false
+                val sr = res.data
+                lastServerNowMs = sr.serverNowMs
+                memberCount = sr.memberCount
+                partnerStatus = sr.partner
+
+                // Update decrypted partner name if present
+                if (sr.partner != null && sr.partner.displayNameEnc.isNotEmpty()) {
+                    val decryptedName = withContext(Dispatchers.Default) {
+                        CryptoManager.decryptString(sr.partner.displayNameEnc, getOrDeriveKey())
+                    }
+                    if (!decryptedName.isNullOrBlank() && decryptedName != room.partnerName) {
+                        room = room.copy(partnerName = decryptedName)
+                        store.updateRoom(room.roomHash) { it.copy(partnerName = decryptedName) }
+                    }
+                }
+
+                var changed = false
+                var incomingNewCount = 0
+                val companionCandidates = ArrayList<ChatMessage>()
+
+                // Handle remote clear chat
+                if (sr.clearedBeforeId > 0L) {
+                    val removed = messages.removeAll { it.id in 1..sr.clearedBeforeId }
+                    if (removed) changed = true
+                }
+
+                // Decrypt delta messages off UI thread
+                if (sr.messages.isNotEmpty()) {
+                    val decryptedList = withContext(Dispatchers.Default) {
+                        sr.messages.map {
+                            SupabaseApi.decryptRawMessage(it, room.normalizedSecret, room.roomHash)
+                        }
+                    }
+                    for (dm in decryptedList) {
+                        val existingIdx = messages.indexOfFirst {
+                            (it.id > 0L && it.id == dm.id) ||
+                                (dm.clientMsgId.isNotEmpty() && it.clientMsgId == dm.clientMsgId && it.senderDeviceId == dm.senderDeviceId)
+                        }
+                        if (existingIdx >= 0) {
+                            val prev = messages[existingIdx]
+                            if (prev != dm) {
+                                messages[existingIdx] = dm
+                                changed = true
+                            }
+                        } else {
+                            messages.add(dm)
+                            changed = true
+                            if (!dm.isDeleted) {
+                                companionCandidates.add(dm)
+                            }
+                            if (dm.senderDeviceId != deviceId && !dm.isDeleted) {
+                                incomingNewCount++
+                            }
+                        }
+                    }
+                    lastActivityMs = System.currentTimeMillis()
+                }
+
+                if (sr.maxRev > lastRev) {
+                    lastRev = sr.maxRev
+                    store.setLastRev(room.roomHash, lastRev)
+                }
+
+                if (changed) {
+                    lastRenderedPartnerReadId = partnerStatus?.lastReadMsgId ?: 0L
+                    lastRenderedPartnerTyping = partnerStatus?.isTyping == true
+                    sortAndDedupeMessages()
+                    updateRoomSummaryFromMessages()
+                    persistCache()
+                    val shouldAutoScroll = isNearBottom
+                    renderMessages(scrollToEnd = shouldAutoScroll)
+                    if (!shouldAutoScroll && incomingNewCount > 0) {
+                        newMessagesBelowCount += incomingNewCount
+                        b.btnScrollBottom.visibility = View.VISIBLE
+                        b.tvNewBelowBadge.visibility = View.VISIBLE
+                        b.tvNewBelowBadge.text = newMessagesBelowCount.toString()
+                    }
+                    // Immediately push updated read receipt when partner sent new messages
+                    val latestId = messages.maxOfOrNull { it.id } ?: 0L
+                    if (incomingNewCount > 0 && latestId > 0L) {
+                        markUnreadZeroLocally(latestId)
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            SupabaseApi.syncRoom(
+                                roomHash = room.roomHash,
+                                deviceId = deviceId,
+                                afterRev = lastRev,
+                                markReadId = latestId
+                            )
+                        }
+                    }
+                    if (companionCandidates.isNotEmpty()) {
+                        queueAiCompanionReply(companionCandidates)
+                    }
+                } else {
+                    // No new messages: only re-render when something the
+                    // user can actually see changed (read receipt, partner
+                    // typing, an expiring message). Rebuilding hundreds of
+                    // rows every poll was the main source of UI heaviness.
+                    val readId = partnerStatus?.lastReadMsgId ?: 0L
+                    val typingNow = partnerStatus?.isTyping == true
+                    val hasExpiring = messages.any { it.disappearSec > 0 && it.id > 0L }
+                    if (readId != lastRenderedPartnerReadId || typingNow != lastRenderedPartnerTyping || hasExpiring) {
+                        lastRenderedPartnerReadId = readId
+                        lastRenderedPartnerTyping = typingNow
+                        renderMessages(scrollToEnd = false)
+                    }
+                }
+                updateHeaderText()
+            }
+            is ApiResult.Error -> {
+                if (res.code == "not_member") {
+                    syncJob?.cancel()
+                    Toast.makeText(this, "لم تعد عضواً في هذه المحادثة", Toast.LENGTH_LONG).show()
+                    store.deleteRoom(room.roomHash)
+                    finish()
+                    return
+                }
+                consecutiveFailures++
+                updateHeaderText()
+            }
+        }
+    }
+
+    private fun sortAndDedupeMessages() {
+        val sorted = messages.sortedWith(
+            compareBy<ChatMessage> { if (it.id > 0L) 0 else 1 }
+                .thenBy { if (it.id > 0L) it.id else it.createdAtMs }
+                .thenBy { it.createdAtMs }
+        )
+        messages.clear()
+        val seenIds = HashSet<Long>()
+        val seenClient = HashSet<String>()
+        for (m in sorted) {
+            if (m.id > 0L && !seenIds.add(m.id)) continue
+            val ck = "${m.senderDeviceId}:${m.clientMsgId}"
+            if (m.clientMsgId.isNotEmpty() && !seenClient.add(ck)) continue
+            messages.add(m)
+        }
+    }
+
+    /** Swipe any message sideways to reply to it, with a reply badge revealed underneath. */
+    private fun attachSwipeToReply() {
+        val density = resources.displayMetrics.density
+        val triggerPx = 62 * density
+        var armedReply: ChatMessage? = null
+        var settlingView: View? = null
+
+        fun settleBack(view: View, message: ChatMessage?) {
+            settlingView = view
+            view.animate().cancel()
+            view.animate()
+                .translationX(0f)
+                .setDuration(280L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .withEndAction {
+                    view.translationX = 0f
+                    if (settlingView == view) settlingView = null
+                }
+                .start()
+            if (message != null) startReply(message)
+        }
+
+        // One side only (towards the leading edge), short travel — reply must feel instant.
+        val callback = object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
+            0,
+            androidx.recyclerview.widget.ItemTouchHelper.RIGHT
+        ) {
+            override fun onMove(
+                recyclerView: androidx.recyclerview.widget.RecyclerView,
+                viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+                target: androidx.recyclerview.widget.RecyclerView.ViewHolder
+            ): Boolean = false
+
+            // Never classify this as a dismiss-swipe. Returning an unreachable
+            // threshold lets ItemTouchHelper run its own recover animation:
+            // when the finger lifts, the row glides back to exactly where it
+            // started instead of being teleported there.
+            override fun getSwipeThreshold(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder): Float = 2f
+
+            override fun getSwipeVelocityThreshold(defaultValue: Float): Float = Float.MAX_VALUE
+
+            override fun getSwipeEscapeVelocity(defaultValue: Float): Float = Float.MAX_VALUE
+
+            override fun clearView(
+                recyclerView: androidx.recyclerview.widget.RecyclerView,
+                viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder
+            ) {
+                // A fallback settle animation owns this view right now; the
+                // default clear would zero its position and kill the motion.
+                if (viewHolder.itemView == settlingView) return
+
+                val message = armedReply
+                armedReply = null
+                viewHolder.itemView.alpha = 1f
+                // ItemTouchHelper calls this after its recover animation has
+                // already brought the row home, so this final reset is invisible.
+                super.clearView(recyclerView, viewHolder)
+                if (message != null) {
+                    recyclerView.post { startReply(message) }
+                }
+            }
+
+            override fun onSwiped(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder, direction: Int) {
+                // Defensive fallback only: the thresholds above should make
+                // dismissal unreachable. If a device still reports a swipe,
+                // animate home instead of snapping.
+                val message = adapter.messageAt(viewHolder.bindingAdapterPosition) ?: armedReply
+                armedReply = null
+                settleBack(viewHolder.itemView, message)
+            }
+
+            override fun onChildDraw(
+                c: android.graphics.Canvas,
+                recyclerView: androidx.recyclerview.widget.RecyclerView,
+                viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+                dX: Float,
+                dY: Float,
+                actionState: Int,
+                isCurrentlyActive: Boolean
+            ) {
+                // The first 76dp follows the finger 1:1. Beyond that the row
+                // resists gently, so releasing it starts moving home at once
+                // rather than waiting for the hidden overshoot to unwind.
+                val capPx = 76 * density
+                val rawX = dX.coerceAtLeast(0f)
+                val visualX = if (rawX <= capPx) rawX else capPx + (rawX - capPx) * 0.18f
+                val message = adapter.messageAt(viewHolder.bindingAdapterPosition)
+
+                if (isCurrentlyActive && message != null) {
+                    when {
+                        visualX >= triggerPx && armedReply != message -> {
+                            armedReply = message
+                            viewHolder.itemView.performHapticFeedback(
+                                android.view.HapticFeedbackConstants.LONG_PRESS
+                            )
+                        }
+                        visualX < triggerPx * 0.65f -> armedReply = null
+                    }
+                }
+
+                if (message != null && visualX != 0f) {
+                    val itemView = viewHolder.itemView
+                    val icon = ContextCompat.getDrawable(this@ChatActivity, R.drawable.ic_reply)
+                    if (icon != null) {
+                        val progress = (visualX / triggerPx).coerceIn(0f, 1f)
+                        val size = ((22 + 5 * progress) * density).toInt()
+                        val cy = (itemView.top + itemView.bottom) / 2
+                        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color = ContextCompat.getColor(this@ChatActivity, R.color.brand_primary_soft)
+                            style = android.graphics.Paint.Style.FILL
+                            alpha = (90 + progress * 165).toInt()
+                        }
+                        val cx = itemView.left + 34 * density
+                        c.drawCircle(cx, cy.toFloat(), (17 + 4 * progress) * density, paint)
+                        icon.setBounds(
+                            (cx - size / 2).toInt(), cy - size / 2,
+                            (cx + size / 2).toInt(), cy + size / 2
+                        )
+                        icon.alpha = paint.alpha
+                        icon.draw(c)
+                    }
+                }
+                super.onChildDraw(c, recyclerView, viewHolder, visualX, dY, actionState, isCurrentlyActive)
+            }
+        }
+        androidx.recyclerview.widget.ItemTouchHelper(callback).attachToRecyclerView(b.rvMessages)
+    }
+
+    private fun renderMessages(scrollToEnd: Boolean) {
+        val nowMs = System.currentTimeMillis()
+        val alive = messages.filter {
+            !(it.disappearSec > 0 && it.id > 0L && nowMs - it.createdAtMs > it.disappearSec * 1000L)
+        }
+        val visible = if (searchQuery.isNotBlank()) {
+            alive.filter { !it.isDeleted && it.text.contains(searchQuery, ignoreCase = true) }
+        } else {
+            alive
+        }
+        b.emptyChatHint.visibility = if (visible.isEmpty() && searchQuery.isBlank()) View.VISIBLE else View.GONE
+
+        maybeAutoTranscribe()
+        val rows = ArrayList<ChatRow>(visible.size + 8)
+        if (visible.isNotEmpty() && searchQuery.isBlank()) {
+            rows.add(ChatRow.E2eHeader)
+        }
+
+        val partnerReadId = partnerStatus?.lastReadMsgId ?: 0L
+        var lastDay = ""
+        var aiNoteIdx = 0
+        for (m in visible) {
+            val dayKey = TimeFormatter.formatDayKey(m.createdAtMs)
+            if (dayKey != lastDay) {
+                lastDay = dayKey
+                rows.add(ChatRow.DateHeader(dayKey, TimeFormatter.formatDateHeader(m.createdAtMs)))
+            }
+            while (aiNotes.isNotEmpty() && aiNoteIdx < aiNotes.size && aiNotes[aiNoteIdx].createdAtMs <= m.createdAtMs) {
+                rows.add(aiNotes[aiNoteIdx]); aiNoteIdx++
+            }
+            // Marked AI messages render as the third party, even on the
+            // operator's own phone where they are technically sent by this device.
+            val isMine = m.senderDeviceId == deviceId && !m.isAi
+            val isRead = isMine && m.id > 0L && m.id <= partnerReadId
+            val isPlaying = m.clientMsgId.isNotEmpty() && m.clientMsgId == playingClientMsgId
+            rows.add(
+                ChatRow.Msg(
+                    message = m,
+                    isMine = isMine,
+                    isReadByPartner = isRead,
+                    isHighlighted = m.id > 0L && m.id == highlightedMsgId,
+                    searchQuery = searchQuery,
+                    isVoicePlaying = isPlaying,
+                    voiceProgress = if (isPlaying) playingProgress else 0,
+                    voicePositionSec = if (isPlaying) playingSec else 0
+                )
+            )
+        }
+
+        while (aiNoteIdx < aiNotes.size) {
+            rows.add(aiNotes[aiNoteIdx]); aiNoteIdx++
+        }
+
+        adapter.submitList(rows) {
+            if (!didFirstRender) {
+                didFirstRender = true
+                adapter.animateNewMessages = true
+            }
+            if (scrollToEnd && rows.isNotEmpty()) {
+                scrollToBottom(smooth = false)
+            }
+        }
+    }
+
+    private fun scrollToBottom(smooth: Boolean) {
+        val count = adapter.itemCount
+        if (count <= 0) return
+        if (smooth) b.rvMessages.smoothScrollToPosition(count - 1)
+        else b.rvMessages.scrollToPosition(count - 1)
+    }
+
+    private fun jumpToMessage(targetId: Long) {
+        val pos = adapter.currentList.indexOfFirst { it is ChatRow.Msg && it.message.id == targetId }
+        if (pos < 0) return
+        b.rvMessages.smoothScrollToPosition(pos)
+        highlightedMsgId = targetId
+        renderMessages(scrollToEnd = false)
+        lifecycleScope.launch {
+            delay(1_400L)
+            if (highlightedMsgId == targetId) {
+                highlightedMsgId = -1L
+                renderMessages(scrollToEnd = false)
+            }
+        }
+    }
+
+    // --- Message Actions (Reply, React, Copy, Save, Delete) ---
+
+    private fun showMessageActionsSheet(msg: ChatMessage) {
+        if (msg.isDeleted || msg.decryptFailed) return
+        val dlg = BottomSheetDialog(this)
+        val sb = SheetMessageActionsBinding.inflate(layoutInflater)
+        dlg.setContentView(sb.root)
+
+        val canServerMutate = msg.id > 0L && msg.sendState == SendState.SENT
+        sb.reactionBar.visibility = if (canServerMutate) View.VISIBLE else View.GONE
+
+        val reactions = listOf(
+            sb.rxHeart to "❤️",
+            sb.rxLaugh to "😂",
+            sb.rxLike to "👍",
+            sb.rxWow to "😮",
+            sb.rxSad to "😢",
+            sb.rxPray to "🙏"
+        )
+        reactions.forEach { (view, emoji) ->
+            view.setOnClickListener {
+                dlg.dismiss()
+                sendReaction(msg, emoji)
+            }
+        }
+
+        sb.actReply.setOnClickListener {
+            dlg.dismiss()
+            startReply(msg)
+        }
+        sb.actForward.setOnClickListener {
+            dlg.dismiss()
+            showForwardSheet(msg)
+        }
+        val canAdminDelete = room.isGroup && !msg.isDeleted &&
+            (myGroupRole == "admin" || myGroupRole == "owner") && msg.senderDeviceId != deviceId
+        sb.actAdminDelete.visibility = if (canAdminDelete) View.VISIBLE else View.GONE
+        sb.actAdminDelete.setOnClickListener {
+            dlg.dismiss()
+            lifecycleScope.launch {
+                when (SupabaseApi.adminDeleteMessage(store.getMyPhoneHash(), store.getAuthTokenHash(), room.roomHash, msg.id)) {
+                    is ApiResult.Success -> {
+                        val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
+                        if (idx >= 0) messages[idx] = messages[idx].copy(isDeleted = true, mediaBase64 = "", text = "")
+                        renderMessages(scrollToEnd = false)
+                        persistCache()
+                        Toast.makeText(this@ChatActivity, "اتحذفت عند الكل 🗑️", Toast.LENGTH_SHORT).show()
+                    }
+                    is ApiResult.Error -> Toast.makeText(this@ChatActivity, "تعذر الحذف — صلاحية المشرف مطلوبة", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        sb.actStar.text = if (store.isStarred(room.roomHash, msg.clientMsgId)) "⭐   إلغاء التفضيل" else "⭐   تفضيل الرسالة"
+        sb.actStar.setOnClickListener {
+            dlg.dismiss()
+            toggleStar(msg)
+        }
+
+        sb.actCopy.visibility = if (msg.text.isNotBlank()) View.VISIBLE else View.GONE
+        sb.actCopy.setOnClickListener {
+            dlg.dismiss()
+            copyText(msg.text, "تم نسخ النص ✓")
+        }
+
+        val voiceKey = msg.clientMsgId.ifEmpty { "id_${msg.id}" }
+        sb.actTranscribe.visibility =
+            if (msg.msgType == "voice" && msg.mediaBase64.isNotEmpty() && !msg.isDeleted) View.VISIBLE else View.GONE
+        sb.actTranscribe.text =
+            if (store.getVoiceTranscript(voiceKey).isNotBlank()) "📝   النص المكتوب (اتحوّل ✓)" else "📝   تحويل الصوت إلى نص"
+        sb.actTranscribe.setOnClickListener {
+            dlg.dismiss()
+            transcribeVoiceMessage(msg)
+        }
+
+        sb.actSaveImage.visibility =
+            if (msg.msgType == "image" && msg.mediaBase64.isNotEmpty()) View.VISIBLE else View.GONE
+        sb.actSaveImage.setOnClickListener {
+            dlg.dismiss()
+            lifecycleScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    MediaHelper.saveImageToGallery(this@ChatActivity, msg.mediaBase64)
+                }
+                Toast.makeText(
+                    this@ChatActivity,
+                    if (ok) "تم حفظ الصورة في المعرض ✓" else "تعذر حفظ الصورة",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
+        val hasText = msg.text.isNotBlank() && msg.pollQuestion.isBlank()
+        sb.actAiTranslate.visibility = if (hasText) View.VISIBLE else View.GONE
+        sb.actAiTranslate.setOnClickListener {
+            dlg.dismiss()
+            translateMessageWithAi(msg)
+        }
+        sb.actAiAsk.visibility = if (hasText) View.VISIBLE else View.GONE
+        sb.actAiAsk.setOnClickListener {
+            dlg.dismiss()
+            startActivity(
+                Intent(this, AiChatActivity::class.java)
+                    .putExtra(AiChatActivity.EXTRA_PREFILL, "ساعدني أرد على الرسالة دي: «${msg.text.take(500)}»")
+            )
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
+
+        sb.actPin.setOnClickListener {
+            dlg.dismiss()
+            pinMessage(msg)
+        }
+        sb.actEdit.visibility = if (msg.senderDeviceId == deviceId && msg.msgType == "text" && msg.pollQuestion.isBlank() && msg.id > 0L && msg.text.isNotBlank()) View.VISIBLE else View.GONE
+        sb.actEdit.setOnClickListener {
+            dlg.dismiss()
+            showEditMessageDialog(msg)
+        }
+        sb.actJourney.visibility = if (msg.senderDeviceId == deviceId && msg.id > 0L) View.VISIBLE else View.GONE
+        sb.actJourney.setOnClickListener {
+            dlg.dismiss()
+            showMessageJourney(msg)
+        }
+
+        val isMine = msg.senderDeviceId == deviceId
+        sb.actDelete.visibility = if (isMine) View.VISIBLE else View.GONE
+        sb.actDelete.setOnClickListener {
+            dlg.dismiss()
+            confirmDeleteMessage(msg)
+        }
+        dlg.show()
+    }
+
+    /** Voice note -> readable text under the player (Gemini/Whisper on the server). */
+    private val autoTranscribeTried = mutableSetOf<String>()
+    private var autoTranscribing = false
+
+    /** Automatic: every voice note turns into text under itself, once. */
+    private fun maybeAutoTranscribe() {
+        if (autoTranscribing) return
+        val next = messages.firstOrNull {
+            it.msgType == "voice" && it.mediaBase64.isNotEmpty() && !it.isDeleted &&
+                store.getVoiceTranscript(it.clientMsgId.ifEmpty { "id_${it.id}" }).isBlank() &&
+                it.clientMsgId.ifEmpty { "id_${it.id}" } !in autoTranscribeTried
+        } ?: return
+        autoTranscribeTried.add(next.clientMsgId.ifEmpty { "id_${next.id}" })
+        autoTranscribing = true
+        transcribeVoiceMessage(next, silent = true) {
+            autoTranscribing = false
+            maybeAutoTranscribe()
+        }
+    }
+
+    private fun transcribeVoiceMessage(msg: ChatMessage, silent: Boolean = false, onDone: (() -> Unit)? = null) {
+        val key = msg.clientMsgId.ifEmpty { "id_${msg.id}" }
+        if (store.getVoiceTranscript(key).isNotBlank()) {
+            if (!silent) Toast.makeText(this, "النص موجود تحت الريكورد 📝", Toast.LENGTH_SHORT).show()
+            onDone?.invoke()
+            return
+        }
+        if (!silent) Toast.makeText(this, "بيحوّل الصوت لنص... 📝", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) {
+                    try { CryptoManager.decodeBase64(msg.mediaBase64) } catch (_: Throwable) { ByteArray(0) }
+                }
+                val text = if (bytes.isEmpty()) null else AiHelper.transcribeAudio(bytes, msg.mediaMime.ifBlank { "audio/mp4" })
+                if (!text.isNullOrBlank()) {
+                    store.setVoiceTranscript(key, text)
+                    adapter.voiceTranscripts = store.getAllVoiceTranscripts()
+                    renderMessages(scrollToEnd = false)
+                    if (!silent) Toast.makeText(this@ChatActivity, "اتكتب تحت الريكورد ✓", Toast.LENGTH_SHORT).show()
+                } else if (!silent) {
+                    Toast.makeText(this@ChatActivity, "التحويل مشغول دلوقتي — جرّب تاني كمان شوية", Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                onDone?.invoke()
+            }
+        }
+    }
+
+    /** Starts replying to [msg] (used by the actions sheet and by swipe-to-reply). */
+    private fun startReply(msg: ChatMessage) {
+        if (msg.isDeleted) return
+        val senderName = if (msg.senderDeviceId == deviceId) "أنت" else room.effectiveTitle()
+        activeReply = ReplyRef(msg.id, senderName, msg.summaryPreview().take(120))
+        b.replyBar.visibility = View.VISIBLE
+        b.tvReplySender.text = "رد على $senderName"
+        b.tvReplyPreview.text = activeReply?.preview
+        b.etMessage.requestFocus()
+        try {
+            val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.showSoftInput(b.etMessage, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun clearReply() {
+        activeReply = null
+        b.replyBar.visibility = View.GONE
+    }
+
+    /** Poll vote: single-choice replaces my reaction; multi-choice toggles options. */
+    private fun votePoll(msg: ChatMessage, emoji: String) {
+        if (msg.id <= 0L) return
+        if (!msg.pollMulti) {
+            sendReaction(msg, emoji)
+            return
+        }
+        val idx = messages.indexOfFirst { it.id == msg.id }
+        if (idx < 0) return
+        val current = messages[idx].reactions[deviceId].orEmpty()
+        val newValue = if (current.contains(emoji)) current.replace(emoji, "") else current + emoji
+        val map = messages[idx].reactions.toMutableMap()
+        if (newValue.isBlank()) map.remove(deviceId) else map[deviceId] = newValue
+        messages[idx] = messages[idx].copy(reactions = map)
+        renderMessages(scrollToEnd = false)
+        val msgId = msg.id
+        lifecycleScope.launch {
+            SupabaseApi.reactMessage(room.roomHash, deviceId, msgId, newValue)
+            persistCache()
+        }
+    }
+
+    private fun sendReaction(msg: ChatMessage, emoji: String) {
+        if (msg.id <= 0L) return
+        val idx = messages.indexOfFirst { it.id == msg.id }
+        if (idx >= 0) {
+            val map = messages[idx].reactions.toMutableMap()
+            if (map[deviceId] == emoji) map.remove(deviceId) else map[deviceId] = emoji
+            messages[idx] = messages[idx].copy(reactions = map)
+            renderMessages(scrollToEnd = false)
+        }
+        lifecycleScope.launch {
+            SupabaseApi.reactMessage(room.roomHash, deviceId, msg.id, emoji)
+            persistCache()
+        }
+    }
+
+    private fun confirmDeleteMessage(msg: ChatMessage) {
+        if (msg.id <= 0L) {
+            messages.removeAll { it.clientMsgId == msg.clientMsgId }
+            persistCache()
+            renderMessages(scrollToEnd = false)
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("حذف الرسالة للجميع؟")
+            .setMessage("سيتم مسح محتوى الرسالة نهائياً من عندك ومن عند الطرف الآخر.")
+            .setPositiveButton("حذف") { _, _ ->
+                lifecycleScope.launch {
+                    when (val res = SupabaseApi.deleteMessage(room.roomHash, deviceId, msg.id)) {
+                        is ApiResult.Success -> {
+                            val idx = messages.indexOfFirst { it.id == msg.id }
+                            if (idx >= 0) {
+                                messages[idx] = messages[idx].copy(
+                                    isDeleted = true,
+                                    text = "",
+                                    mediaBase64 = "",
+                                    reactions = emptyMap()
+                                )
+                            }
+                            updateRoomSummaryFromMessages()
+                            persistCache()
+                            renderMessages(scrollToEnd = false)
+                            if (msg.msgType == "file" && msg.filePath.isNotBlank() &&
+                                msg.senderDeviceId == deviceId
+                            ) {
+                                withContext(Dispatchers.IO) {
+                                    FileStorage.deleteEncryptedFile(msg.filePath)
+                                }
+                            }
+                        }
+                        is ApiResult.Error -> {
+                            Toast.makeText(this@ChatActivity, res.message, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun confirmClearChat() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("مسح كل الرسائل؟")
+            .setMessage("سيتم حذف جميع رسائل هذه المحادثة من السيرفر ومن عند الطرفين نهائياً.")
+            .setPositiveButton("مسح الكل") { _, _ ->
+                lifecycleScope.launch {
+                    when (val res = SupabaseApi.clearChat(room.roomHash, deviceId)) {
+                        is ApiResult.Success -> {
+                            messages.clear()
+                            store.clearCachedMessages(room.roomHash)
+                            lastRev = 0L
+                            store.updateRoom(room.roomHash) { it.copy(lastPreview = "", unreadCount = 0) }
+                            renderMessages(scrollToEnd = false)
+                            Toast.makeText(this@ChatActivity, "تم مسح المحادثة ✓", Toast.LENGTH_SHORT).show()
+                        }
+                        is ApiResult.Error -> {
+                            Toast.makeText(this@ChatActivity, res.message, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun confirmLeaveRoom() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("مغادرة وحذف المحادثة؟")
+            .setMessage("سيتم فك ربط جهازك بهذه المحادثة وحذفها من القائمة.")
+            .setPositiveButton("مغادرة") { _, _ ->
+                lifecycleScope.launch {
+                    SupabaseApi.leaveRoom(room.roomHash, deviceId)
+                    store.deleteRoom(room.roomHash)
+                    NotificationHelper.cancelRoomNotification(this@ChatActivity, room.roomHash)
+                    WesalApp.syncBackgroundServiceState(this@ChatActivity)
+                    finish()
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    // ---------- v1.8: pin / edit / journey / polls / scheduling ----------
+
+    private fun pinMessage(msg: ChatMessage?) {
+        val id = msg?.id ?: 0L
+        val preview = msg?.summaryPreview()?.take(90).orEmpty()
+        room = room.copy(pinnedMsgId = id, pinnedPreview = preview)
+        store.updateRoom(room.roomHash) { it.copy(pinnedMsgId = id, pinnedPreview = preview) }
+        updatePinnedBar()
+        Toast.makeText(
+            this,
+            if (msg == null) "تم إلغاء التثبيت" else "تم تثبيت الرسالة 📌",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun updatePinnedBar() {
+        if (room.pinnedMsgId > 0L) {
+            b.pinnedBar.visibility = View.VISIBLE
+            b.tvPinnedText.text = room.pinnedPreview.ifBlank { "رسالة مثبّتة" }
+        } else {
+            b.pinnedBar.visibility = View.GONE
+        }
+    }
+
+    private fun showEditMessageDialog(msg: ChatMessage) {
+        val input = EditText(this).apply {
+            setText(msg.text)
+            setSelection(msg.text.length)
+            minLines = 1
+            maxLines = 5
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("✏️ تعديل الرسالة")
+            .setView(container)
+            .setPositiveButton("حفظ") { _, _ ->
+                val newText = input.text?.toString()?.trim().orEmpty()
+                if (newText.isBlank() || newText == msg.text) return@setPositiveButton
+                val updated = msg.copy(text = newText, edited = true)
+                lifecycleScope.launch {
+                    val enc = withContext(Dispatchers.Default) {
+                        CryptoManager.encryptString(updated.toPayloadJson(), getOrDeriveKey())
+                    }
+                    when (SupabaseApi.editMessage(room.roomHash, deviceId, msg.id, enc)) {
+                        is ApiResult.Success -> {
+                            val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
+                            if (idx >= 0) messages[idx] = updated
+                            persistCache()
+                            renderMessages(scrollToEnd = false)
+                            Toast.makeText(this@ChatActivity, "تم تعديل الرسالة ✏️", Toast.LENGTH_SHORT).show()
+                        }
+                        is ApiResult.Error ->
+                            Toast.makeText(this@ChatActivity, "تعذر تعديل الرسالة", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Message Journey: a visual timeline of this message's life. */
+    private fun showMessageJourney(msg: ChatMessage) {
+        val repliesCount = messages.count { it.reply?.msgId == msg.id && msg.id > 0L }
+        val read = partnerStatus?.lastReadMsgId?.let { msg.id in 1..it } == true
+        val text = buildString {
+            append("📤 أُرسلت: ").append(TimeFormatter.formatTime(msg.createdAtMs)).append("\n\n")
+            append(if (msg.id > 0L) "📥 وصلت واستُلمت على السيرفر ✓" else "⏳ لسه بتتبعت...").append("\n\n")
+            append(
+                when {
+                    room.isGroup -> "👥 دي مجموعة — القراءة بتتقاس بأعضاء المجموعة"
+                    read -> "👀 اتقرت من الطرف التاني ✓✓"
+                    msg.id > 0L -> "👀 لسه ما اتقرتش"
+                    else -> "👀 في الانتظار"
+                }
+            ).append("\n\n")
+            append(
+                if (repliesCount > 0) "↩️ اترد عليها $repliesCount مرة" else "↩️ مفيش ردود عليها لسه"
+            )
+            if (msg.edited) append("\n\n✏️ الرسالة دي معدّلة")
+            if (msg.disappearSec > 0) append("\n\n⏳ هتختفي ذاتياً بعد ").append(msg.disappearSec / 3600).append(" ساعة من إرسالها")
+            if (msg.reactions.isNotEmpty()) {
+                append("\n\n🎭 التفاعلات: ")
+                append(msg.reactions.values.groupingBy { it }.eachCount().entries.joinToString("  ") { (e, c) -> "$e $c" })
+            }
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🧭 رحلة الرسالة")
+            .setMessage(text)
+            .setPositiveButton("تمام", null)
+            .show()
+    }
+
+    private fun showPollDialog() {
+        val question = EditText(this).apply { hint = "سؤال الاستطلاع 📊" }
+        val opts = (1..4).map { i ->
+            EditText(this).apply { hint = "اختيار $i${if (i <= 2) "" else " (اختياري)"}" }
+        }
+        val multiToggle = android.widget.Switch(this).apply {
+            text = "✌️ اختيارات متعددة (ينفع تختار أكتر من اختيار)"
+            textSize = 14f
+            isChecked = false
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(question)
+            for (o in opts) addView(o)
+            addView(multiToggle)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("📊 استطلاع رأي")
+            .setView(container)
+            .setPositiveButton("نشر الاستطلاع") { _, _ ->
+                val q = question.text?.toString()?.trim().orEmpty()
+                val options = opts.map { it.text?.toString()?.trim().orEmpty() }.filter { it.isNotBlank() }
+                if (q.isBlank() || options.size < 2) {
+                    Toast.makeText(this, "اكتب السؤال واختيارين على الأقل", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                clearReply()
+                dispatchOptimisticMessage(
+                    ChatMessage(
+                        id = 0L, rev = 0L,
+                        clientMsgId = UUID.randomUUID().toString(),
+                        senderDeviceId = deviceId,
+                        msgType = "text",
+                        text = q,
+                        pollQuestion = q,
+                        pollOptions = options.take(4),
+                        pollMulti = multiToggle.isChecked,
+                        createdAtMs = System.currentTimeMillis(),
+                        sendState = SendState.SENDING
+                    )
+                )
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Long-press send: schedule the composed text instead of sending now. */
+    private fun showScheduleDialog() {
+        val text = b.etMessage.text?.toString()?.trim().orEmpty()
+        if (text.isBlank()) {
+            Toast.makeText(this, "اكتب رسالة الأول وبعدين اضغط مطولاً على زر الإرسال لجدولتها ⏰", Toast.LENGTH_LONG).show()
+            return
+        }
+        val now = System.currentTimeMillis()
+        val labels = arrayOf("بعد ساعة ⏰", "بعد ٣ ساعات ⏰", "بكرة ٩ الصبح ☀️", "بكرة نفس الوقت 📅")
+        val targets = longArrayOf(
+            now + 3_600_000L,
+            now + 3 * 3_600_000L,
+            nextMorning9(now),
+            now + 24 * 3_600_000L
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("⏰ جدولة الرسالة")
+            .setItems(labels) { _, which ->
+                val clientId = UUID.randomUUID().toString()
+                store.addScheduledMessage(
+                    ScheduledMessage(room.roomHash, clientId, text, targets[which])
+                )
+                uploadScheduledToServer(clientId, text, targets[which])
+                b.etMessage.text?.clear()
+                updateScheduledBar()
+                Toast.makeText(this, "اتجدولت ✓ هتتبعت ${labels[which]}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Encrypts [text] and stores it server-side so pg_cron sends it at
+     *  [sendAtMs] even with this phone off; the local copy is just a fallback
+     *  and the server dedupes by client id, so it can never be sent twice. */
+    private fun uploadScheduledToServer(clientId: String, text: String, sendAtMs: Long) {
+        uploadScheduledToServer(room, clientId, text, sendAtMs)
+    }
+
+    private fun uploadScheduledToServer(target: SavedRoom, clientId: String, text: String, sendAtMs: Long) {
+        lifecycleScope.launch {
+            val msg = ChatMessage(
+                id = 0L, rev = 0L, clientMsgId = clientId, senderDeviceId = deviceId,
+                msgType = "text", text = text, createdAtMs = System.currentTimeMillis()
+            )
+            val cipher = withContext(Dispatchers.Default) {
+                val key = CryptoManager.deriveAesKey(target.normalizedSecret, target.roomHash)
+                CryptoManager.encryptString(msg.toPayloadJson(), key)
+            }
+            SupabaseApi.scheduleMessageServer(target.roomHash, deviceId, clientId, "text", cipher, sendAtMs)
+        }
+    }
+
+    private val scheduleHints = listOf("ابعت", "إبعت", "ابعتل", "فكرني", "ذكّرني", "ذكرني", "ابعتله", "ابعت لها", "جدول")
+
+    /** Resolves the person named in a schedule request to a room (defaults to
+     *  this chat) and schedules the message server-side after confirming. */
+    private fun confirmInChatSchedule(req: AiHelper.ScheduleRequest) {
+        val named = store.getRooms().filter {
+            !it.isGroup && it.effectiveTitle().contains(req.toName.trim(), ignoreCase = true)
+        }
+        val target = named.firstOrNull() ?: room
+        val timeStr = java.text.SimpleDateFormat("EEEE d MMMM، h:mm a", java.util.Locale("ar"))
+            .format(java.util.Date(req.atMs))
+        MaterialAlertDialogBuilder(this)
+            .setTitle("⏰ جدولة رسالة")
+            .setMessage("هبعت لـ ${target.effectiveTitle()} $timeStr:\n«${req.text}»\n\nمحفوظة على السيرفر — هتتبعت في معادها حتى لو موبايلك مقفول. تمام؟")
+            .setPositiveButton("تمام، جدوِلها ✓") { _, _ ->
+                val clientId = UUID.randomUUID().toString()
+                store.addScheduledMessage(ScheduledMessage(target.roomHash, clientId, req.text, req.atMs))
+                uploadScheduledToServer(target, clientId, req.text, req.atMs)
+                if (target.roomHash == room.roomHash) updateScheduledBar()
+                Toast.makeText(this, "اتجدولت ⏰✓ هتتبعت $timeStr", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun nextMorning9(now: Long): Long {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 9)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        return cal.timeInMillis
+    }
+
+    private fun updateScheduledBar() {
+        val pending = store.getScheduledMessages().filter { it.roomHash == room.roomHash }
+        if (pending.isEmpty()) {
+            b.scheduledBar.visibility = View.GONE
+        } else {
+            val first = pending.minByOrNull { it.sendAtMs }!!
+            b.scheduledBar.visibility = View.VISIBLE
+            b.scheduledBar.text = "⏰ ${pending.size} رسالة مجدولة — أولها ${TimeFormatter.formatTime(first.sendAtMs)} (اضغط للإلغاء)"
+        }
+    }
+
+    private fun confirmCancelScheduled() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("إلغاء الرسائل المجدولة؟")
+            .setMessage("هيتم إلغاء كل الرسائل المجدولة في المحادثة دي.")
+            .setPositiveButton("إلغاء الجدولة") { _, _ ->
+                val mine = store.getScheduledMessages().filter { it.roomHash == room.roomHash }
+                for (s in mine) {
+                    store.removeScheduledMessage(s.clientMsgId)
+                    lifecycleScope.launch { SupabaseApi.cancelScheduledServer(room.roomHash, deviceId, s.clientMsgId) }
+                }
+                updateScheduledBar()
+            }
+            .setNegativeButton("رجوع", null)
+            .show()
+    }
+
+    /** Sends any due scheduled messages for this room. Called on every sync tick. */
+    private fun flushDueScheduled() {
+        val now = System.currentTimeMillis()
+        val due = store.getScheduledMessages().filter { it.roomHash == room.roomHash && it.sendAtMs <= now }
+        for (s in due) {
+            store.removeScheduledMessage(s.clientMsgId)
+            dispatchOptimisticMessage(
+                ChatMessage(
+                    id = 0L, rev = 0L,
+                    clientMsgId = s.clientMsgId,
+                    senderDeviceId = deviceId,
+                    msgType = "text",
+                    text = s.text,
+                    createdAtMs = System.currentTimeMillis(),
+                    sendState = SendState.SENDING
+                )
+            )
+        }
+        if (due.isNotEmpty()) updateScheduledBar()
+    }
+
+    // ---------- Wesal AI inside the chat (local-only animated notes) ----------
+
+    // ---------- Persistent AI companion (third party until stopped) ----------
+
+    private fun updateAiCompanionUi() {
+        if (!::b.isInitialized) return
+        val enabled = store.isAiCompanionEnabled(room.roomHash)
+        b.aiCompanionBar.visibility = if (enabled) View.VISIBLE else View.GONE
+        b.tvAiCompanionState.text = if (enabled) {
+            "🤖 رفيق AI شغّال هنا — بيرد كطرف ثالث على أي رسالة لحد ما توقّفه"
+        } else {
+            "🤖 رفيق AI متوقف"
+        }
+        b.btnComposerAi.contentDescription = if (enabled) {
+            "وصال AI — الرفيق شغّال، اضغط للسؤال أو الإيقاف من القائمة"
+        } else {
+            "اسأل وصال AI أو شغّل الرفيق من القائمة"
+        }
+    }
+
+    private fun confirmStartAiCompanion() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🤖 تشغيل رفيق AI هنا؟")
+            .setMessage(
+                "من لحظة التشغيل، وصال AI هيبقى طرف تالت في المحادثة دي: هيقرأ الرسائل الجديدة اللي توصله هنا ويرد عليها قدام الكل، سواء جت منك أو من أي حد تاني، ويفضل شغّال لحد ما توقّفه أنت من نفس الجهاز.\n\n" +
+                    "تنبيه خصوصية: أثناء التشغيل فقط، آخر رسائل من المحادثة دي هتتبعت لخدمة الذكاء عشان يقدر يرد. أول ما توقّفه ده بيقف فورًا."
+            )
+            .setPositiveButton("تشغيل الرفيق 🤖") { _, _ -> startAiCompanion() }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun startAiCompanion() {
+        val handled = maxOf(
+            messages.maxOfOrNull { it.id } ?: 0L,
+            room.lastMessageId
+        )
+        store.setAiCompanionLastHandledId(room.roomHash, handled)
+        store.setAiCompanionEnabled(room.roomHash, true)
+        if (!store.isLiveBgEnabled()) {
+            store.setLiveBgEnabled(true)
+        }
+        WesalApp.syncBackgroundServiceState(this)
+        updateAiCompanionUi()
+        dispatchOptimisticMessage(
+            ChatMessage(
+                id = 0L,
+                rev = 0L,
+                clientMsgId = UUID.randomUUID().toString(),
+                senderDeviceId = deviceId,
+                msgType = "text",
+                text = "🤖 وصال AI بقى معاكم هنا كطرف تالت. اكتبوا عادي وأنا هرد عليكم لحد ما المشغّل يوقّفني.",
+                isAi = true,
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+        )
+        Toast.makeText(this, "رفيق AI اشتغل 🤖 هيرد هنا لحد ما توقّفه", Toast.LENGTH_LONG).show()
+    }
+
+    private fun confirmStopAiCompanion() {
+        if (!store.isAiCompanionEnabled(room.roomHash)) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle("⏸️ إيقاف رفيق AI؟")
+            .setMessage("الرفيق هيبطل يقرأ أو يرد على الرسائل الجديدة في المحادثة دي فورًا. تقدر تشغّله تاني في أي وقت من زر ⋮ أو زر الذكاء.")
+            .setPositiveButton("إيقاف الرفيق") { _, _ -> stopAiCompanion() }
+            .setNegativeButton("خليه شغّال", null)
+            .show()
+    }
+
+    private fun stopAiCompanion() {
+        store.setAiCompanionEnabled(room.roomHash, false)
+        aiCompanionJob?.cancel()
+        aiCompanionJob = null
+        aiCompanionPending.clear()
+        aiCompanionQueuedClientIds.clear()
+        clearAiCompanionTyping()
+        updateAiCompanionUi()
+        dispatchOptimisticMessage(
+            ChatMessage(
+                id = 0L,
+                rev = 0L,
+                clientMsgId = UUID.randomUUID().toString(),
+                senderDeviceId = deviceId,
+                msgType = "text",
+                text = "⏸️ تم إيقاف رفيق وصال AI — مش هيرد على الرسائل الجديدة لحد ما يتشغّل تاني.",
+                isAi = true,
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+        )
+        Toast.makeText(this, "تم إيقاف رفيق AI ⏸️", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun clearAiCompanionTyping() {
+        val before = aiNotes.size
+        aiNotes.removeAll { it.isTyping && it.text.isBlank() }
+        if (aiNotes.size != before && ::adapter.isInitialized) renderMessages(scrollToEnd = false)
+    }
+
+    private fun queueAiCompanionReply(candidates: List<ChatMessage>) {
+        if (!store.isAiCompanionEnabled(room.roomHash)) return
+        val handled = store.getAiCompanionLastHandledId(room.roomHash)
+        var added = false
+        for (candidate in candidates) {
+            if (!AiCompanionEngine.isEligibleTrigger(candidate)) continue
+            if (candidate.id > 0L && candidate.id <= handled) continue
+            val key = candidate.clientMsgId.ifBlank { "id:${candidate.id}" }
+            if (!aiCompanionQueuedClientIds.add(key)) continue
+            aiCompanionPending.add(candidate)
+            added = true
+        }
+        if (!added || aiCompanionBusy) return
+        scheduleAiCompanionReply()
+    }
+
+    private fun scheduleAiCompanionReply() {
+        if (aiCompanionBusy || aiCompanionPending.isEmpty()) return
+        aiCompanionJob?.cancel()
+        aiCompanionJob = lifecycleScope.launch {
+            // Coalesce a quick burst into one coherent third-party reply.
+            delay(1_800L)
+            if (!store.isAiCompanionEnabled(room.roomHash)) return@launch
+            val triggers = aiCompanionPending.sortedBy { it.createdAtMs }
+            aiCompanionPending.clear()
+            aiCompanionBusy = true
+            val noteId = nextAiNoteId++
+            aiNotes.add(ChatRow.AiNote(noteId, "", isTyping = true, createdAtMs = System.currentTimeMillis()))
+            renderMessages(scrollToEnd = isNearBottom)
+            try {
+                val answer = AiCompanionEngine.buildReply(
+                    store = store,
+                    room = room,
+                    recentMessages = messages,
+                    myDeviceId = deviceId
+                ) { message ->
+                    when {
+                        message.isAi -> "وصال AI"
+                        message.senderDeviceId == deviceId -> "أنا (المشغّل)"
+                        room.isGroup -> adapter.groupSenderNames[message.senderDeviceId] ?: "عضو"
+                        else -> room.effectiveTitle()
+                    }
+                }
+                aiNotes.removeAll { it.noteId == noteId }
+                val triggerMaxId = triggers.maxOfOrNull { it.id } ?: 0L
+                if (!answer.isNullOrBlank() && store.isAiCompanionEnabled(room.roomHash)) {
+                    dispatchOptimisticMessage(
+                        ChatMessage(
+                            id = 0L,
+                            rev = 0L,
+                            clientMsgId = UUID.randomUUID().toString(),
+                            senderDeviceId = deviceId,
+                            msgType = "text",
+                            text = answer,
+                            isAi = true,
+                            createdAtMs = System.currentTimeMillis(),
+                            sendState = SendState.SENDING
+                        )
+                    )
+                }
+                if (triggerMaxId > 0L) {
+                    store.setAiCompanionLastHandledId(room.roomHash, triggerMaxId)
+                }
+            } finally {
+                aiNotes.removeAll { it.noteId == noteId }
+                aiCompanionBusy = false
+                if (aiCompanionPending.isNotEmpty() && store.isAiCompanionEnabled(room.roomHash) &&
+                    WesalApp.activeRoomHash == room.roomHash
+                ) {
+                    scheduleAiCompanionReply()
+                } else {
+                    renderMessages(scrollToEnd = false)
+                }
+            }
+        }
+    }
+
+    /** AI button by the composer: asks with the typed text, or prompts for a question. */
+    private fun onComposerAiTapped() {
+        val typed = b.etMessage.text?.toString()?.trim().orEmpty()
+        if (typed.isNotEmpty()) {
+            b.etMessage.setText("")
+            store.setDraft(room.roomHash, "")
+            askAiInChat(typed)
+            return
+        }
+        val input = EditText(this).apply {
+            hint = "اسأل صاحبك الـ AI أي حاجة..."
+            setSingleLine(false)
+            maxLines = 3
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+            addView(TextView(this@ChatActivity).apply {
+                text = if (store.isAiCompanionEnabled(room.roomHash)) {
+                    "الرفيق شغّال أصلًا وهيرد على الرسائل الجديدة. ده سؤال سريع منفصل، أو استخدم «إيقاف الرفيق» لو عايز توقّفه."
+                } else {
+                    "الرد هيظهر كرسالة جوه المحادثة — كل اللي فيها هيشوفه. أو شغّل «رفيق AI» فيفضل موجود كطرف تالت ويرد على أي حد لحد ما توقّفه."
+                }
+                textSize = 11.5f
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🤖 اسأل وصال AI")
+            .setView(container)
+            .setPositiveButton("اسأل ✨") { _, _ ->
+                val q = input.text?.toString()?.trim().orEmpty()
+                if (q.isNotEmpty()) askAiInChat(q)
+            }
+            .setNeutralButton(
+                if (store.isAiCompanionEnabled(room.roomHash)) "⏸️ إيقاف الرفيق" else "🤖 تشغيل الرفيق"
+            ) { _, _ ->
+                if (store.isAiCompanionEnabled(room.roomHash)) confirmStopAiCompanion()
+                else confirmStartAiCompanion()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Asks the shared in-chat AI; the answer is posted as a real message. */
+    private fun askAiInChat(question: String) {
+        val noteId = nextAiNoteId++
+        val nowMs = System.currentTimeMillis()
+        aiNotes.add(ChatRow.AiNote(noteId, "", isTyping = true, createdAtMs = nowMs))
+        renderMessages(scrollToEnd = true)
+        lifecycleScope.launch {
+            // "ابعت له الساعة 1 إنه..." inside a chat = schedule it for real
+            // (server-guaranteed), not just an AI answer.
+            if (scheduleHints.any { question.contains(it) }) {
+                val req = AiHelper.extractSchedule(store, question)
+                if (req != null) {
+                    aiNotes.removeAll { it.noteId == noteId }
+                    renderMessages(scrollToEnd = false)
+                    confirmInChatSchedule(req)
+                    return@launch
+                }
+            }
+            val res = AiHelper.ask(store, question)
+            val answer = when (res) {
+                is ApiResult.Success -> res.data
+                is ApiResult.Error -> LocalAi.respond(question)
+            }
+            // Shared AI: the answer is posted as a real message so everyone
+            // in the chat sees it and anyone can ask next (still only the
+            // typed question is sent to the AI — never the chat history).
+            aiNotes.removeAll { it.noteId == noteId }
+            dispatchOptimisticMessage(
+                ChatMessage(
+                    id = 0L, rev = 0L,
+                    clientMsgId = UUID.randomUUID().toString(),
+                    senderDeviceId = deviceId,
+                    msgType = "text",
+                    text = "🤖 وصال AI رد على سؤال «${question.take(60)}»:\n$answer",
+                    isAi = true,
+                    createdAtMs = System.currentTimeMillis(),
+                    sendState = SendState.SENDING
+                )
+            )
+        }
+    }
+
+    // ---------- Wesal AI (explicit, consent-based) ----------
+
+    /** Translates one message with AI — only when the user explicitly taps it. */
+    private fun translateMessageWithAi(msg: ChatMessage) {
+        val toEnglish = !AiHelper.isMostlyArabic(msg.text)
+        Toast.makeText(this, "جاري الترجمة... 🌐", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            when (val res = AiHelper.ask(store, AiHelper.buildTranslatePrompt(msg.text, toEnglish))) {
+                is ApiResult.Success -> {
+                    MaterialAlertDialogBuilder(this@ChatActivity)
+                        .setTitle("🌐 الترجمة")
+                        .setMessage(res.data)
+                        .setPositiveButton("نسخ") { _, _ -> copyText(res.data, "تم نسخ الترجمة ✓") }
+                        .setNegativeButton("إغلاق", null)
+                        .show()
+                }
+                is ApiResult.Error ->
+                    Toast.makeText(this@ChatActivity, res.message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** Catch Me Up: summarizes what I missed — asks for consent before sending anything. */
+    private fun confirmCatchMeUp() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🤖 لخّص ما فاتني")
+            .setMessage("هيتم إرسال آخر 30 رسالة نصية من المحادثة دي لخدمة الذكاء الاصطناعي عشان تتلخّص وترجعلك هنا. الرسائل مش بتتخزن عند الخدمة من طرفنا، ومفيش حاجة بتتبعت من غير ما تدوس «لخّص».")
+            .setPositiveButton("لخّص 📝") { _, _ -> runCatchMeUp() }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun runCatchMeUp() {
+        val readable = messages
+            .filter { !it.isDeleted && (it.text.isNotBlank() || it.pollQuestion.isNotBlank()) }
+            .takeLast(30)
+        if (readable.isEmpty()) {
+            Toast.makeText(this, "مفيش رسائل نصية تتلخص", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val transcript = readable.joinToString("\n") { m ->
+            val name = when {
+                m.senderDeviceId == deviceId -> "أنا"
+                room.isGroup -> adapter.groupSenderNames[m.senderDeviceId] ?: "عضو"
+                else -> room.effectiveTitle()
+            }
+            val body = if (m.pollQuestion.isNotBlank()) "📊 استطلاع: ${m.pollQuestion} (${m.pollOptions.joinToString(" / ")})" else m.text.take(400)
+            "$name: $body"
+        }
+        Toast.makeText(this, "جاري التلخيص... 🤖", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            when (val res = AiHelper.ask(store, AiHelper.buildSummaryPrompt("محادثة: ${room.effectiveTitle()}\n$transcript"))) {
+                is ApiResult.Success -> {
+                    MaterialAlertDialogBuilder(this@ChatActivity)
+                        .setTitle("📥 ملخص ما فاتك")
+                        .setMessage(res.data)
+                        .setPositiveButton("نسخ") { _, _ -> copyText(res.data, "تم نسخ الملخص ✓") }
+                        .setNegativeButton("إغلاق", null)
+                        .show()
+                }
+                is ApiResult.Error ->
+                    Toast.makeText(this@ChatActivity, res.message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** Per-chat disappearing messages: new messages vanish from both devices after the chosen period. */
+    private fun showDisappearingDialog() {
+        val options = arrayOf("إيقاف", "بعد ٢٤ ساعة ⏳", "بعد ٧ أيام ⏳")
+        val values = intArrayOf(0, 24, 24 * 7)
+        val checked = values.indexOf(room.disappearingHours).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("⏳ رسائل ذاتية الاختفاء")
+            .setSingleChoiceItems(options, checked) { dlg, which ->
+                val hours = values[which]
+                room = room.copy(disappearingHours = hours)
+                store.updateRoom(room.roomHash) { it.copy(disappearingHours = hours) }
+                dlg.dismiss()
+                Toast.makeText(
+                    this,
+                    if (hours <= 0) "تم إيقاف الاختفاء الذاتي" else "الرسائل الجديدة هتختفي بعد ${if (hours == 24) "٢٤ ساعة" else "٧ أيام"} ⏳",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun toggleBlockPhoneUser() {
+        if (!room.isPhoneDm()) return
+        val isBlocking = !room.iBlocked
+        val action = if (isBlocking) "حظر" else "إلغاء الحظر"
+        MaterialAlertDialogBuilder(this)
+            .setTitle("$action الاتصال؟")
+            .setMessage("سيتم ${if (isBlocking) "حظر" else "إلغاء حظر"} «${room.effectiveTitle()}» (${room.partnerPhoneDisplay}). ${if (isBlocking) "لن يتم استلام رسائله" else "سيتم استلام رسائله مرة أخرى"}.")
+            .setPositiveButton(action) { _, _ ->
+                lifecycleScope.launch {
+                    val myPhoneHash = store.getMyPhoneHash()
+                    val authTokenHash = store.getAuthTokenHash()
+                    val targetPhoneHash = room.partnerPhoneHash
+                    if (myPhoneHash.isBlank() || targetPhoneHash.isBlank()) {
+                        Toast.makeText(this@ChatActivity, "تعذر العثور على بيانات الحساب", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    val res = SupabaseApi.setBlock(myPhoneHash, authTokenHash, targetPhoneHash, isBlocking)
+                    when (res) {
+                        is ApiResult.Success -> {
+                            store.updateRoom(room.roomHash) { r ->
+                                r.copy(iBlocked = isBlocking)
+                            }
+                            room = room.copy(iBlocked = isBlocking)
+                            updateHeaderText()
+                            updateComposerState()
+                            Toast.makeText(this@ChatActivity, "تم $action الاتصال ✓", Toast.LENGTH_SHORT).show()
+                        }
+                        is ApiResult.Error -> {
+                            Toast.makeText(this@ChatActivity, "خطأ: ${res.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun updateComposerState() {
+        val isBlocked = room.iBlocked || room.blockedMe
+        b.composerWrapper.visibility = if (isBlocked) View.GONE else View.VISIBLE
+        if (isBlocked) {
+            b.tvComposerBlockedHint.visibility = View.VISIBLE
+            b.tvComposerBlockedHint.text = if (room.iBlocked) "أنت حظرت هذا الاتصال" else "هذا الاتصال حظرك"
+        } else {
+            b.tvComposerBlockedHint.visibility = View.GONE
+        }
+    }
+
+    // --- Media Viewer & Voice Playback ---
+
+    private fun openImageViewer(msg: ChatMessage) {
+        if (msg.mediaBase64.isEmpty()) return
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                try {
+                    val out = File(cacheDir, "viewer_image.jpg")
+                    out.writeBytes(CryptoManager.decodeBase64(msg.mediaBase64))
+                    out
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (file == null) {
+                Toast.makeText(this@ChatActivity, "تعذر فتح الصورة", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val sender = if (msg.senderDeviceId == deviceId) "أنت" else room.effectiveTitle()
+            val meta = "$sender • ${TimeFormatter.formatTime(msg.createdAtMs)}"
+            startActivity(
+                Intent(this@ChatActivity, ImageViewerActivity::class.java)
+                    .putExtra(ImageViewerActivity.EXTRA_IMAGE_PATH, file.absolutePath)
+                    .putExtra(ImageViewerActivity.EXTRA_META, meta)
+            )
+        }
+    }
+
+    private fun toggleVoicePlayback(msg: ChatMessage) {
+        val key = msg.clientMsgId.ifEmpty { "id_${msg.id}" }
+        if (VoicePlayback.currentKey == key) {
+            stopVoicePlayback()
+            renderMessages(scrollToEnd = false)
+            return
+        }
+        // Queue: every voice note in this chat, in order — when one finishes
+        // the next starts on its own, even with the app in the background.
+        val voiceMsgs = messages.filter {
+            it.msgType == "voice" && it.mediaBase64.isNotEmpty() && !it.isDeleted
+        }
+        val keys = voiceMsgs.map { it.clientMsgId.ifEmpty { "id_${it.id}" } }
+        val byKey = voiceMsgs.associateBy { it.clientMsgId.ifEmpty { "id_${it.id}" } }
+        playingClientMsgId = key
+        playingProgress = 0
+        playingSec = 0
+        renderMessages(scrollToEnd = false)
+        VoicePlayback.play(key, keys) { k ->
+            val m = byKey[k] ?: return@play null
+            MediaHelper.writeTempAudio(this, k, m.mediaBase64, m.mediaMime)
+        }
+        VoicePlayback.setSpeed(voiceSpeedValues[store.getVoiceSpeedIndex()])
+        startPlaybackTick()
+    }
+
+    private fun startPlaybackTick() {
+        playbackTickJob?.cancel()
+        playbackTickJob = lifecycleScope.launch {
+            var lastKey: String? = null
+            while (isActive && VoicePlayback.currentKey != null) {
+                val key = VoicePlayback.currentKey
+                if (key != playingClientMsgId) {
+                    playingClientMsgId = key
+                    playingProgress = 0
+                    playingSec = 0
+                }
+                val dur = VoicePlayback.durationMs().coerceAtLeast(1)
+                val pos = VoicePlayback.positionMs()
+                playingProgress = ((pos * 100L) / dur).toInt().coerceIn(0, 100)
+                playingSec = pos / 1000
+                // Perf: rebind only the playing row (and the previous one when
+                // the track changes) instead of rebuilding the whole list.
+                adapter.livePlayingKey = VoicePlayback.currentKey
+                adapter.liveProgress = playingProgress
+                adapter.livePosSec = playingSec
+                refreshPlayingRow(lastKey, key)
+                lastKey = key
+                delay(220L)
+            }
+            adapter.livePlayingKey = null
+            lastKey = null
+            playingClientMsgId = null
+            playingProgress = 0
+            playingSec = 0
+            renderMessages(scrollToEnd = false)
+        }
+    }
+
+    private fun refreshPlayingRow(prevKey: String?, newKey: String?) {
+        val list = adapter.currentList
+        for (k in listOf(prevKey, newKey)) {
+            if (k.isNullOrBlank()) continue
+            val pos = list.indexOfFirst { it is ChatRow.Msg && it.message.clientMsgId == k }
+            if (pos >= 0) adapter.notifyItemChanged(pos)
+        }
+    }
+
+    // --- Voice playback speed (1× / 1.5× / 2×, one tap cycles) ---
+
+    private val voiceSpeedValues = floatArrayOf(1.0f, 1.5f, 2.0f)
+
+    private fun voiceSpeedLabel(): String = when (store.getVoiceSpeedIndex()) {
+        1 -> "1.5×"
+        2 -> "2×"
+        else -> "1×"
+    }
+
+    private fun applyVoiceSpeed() {
+        VoicePlayback.setSpeed(voiceSpeedValues[store.getVoiceSpeedIndex()])
+    }
+
+    private fun cycleVoiceSpeed(msg: ChatMessage) {
+        val next = (store.getVoiceSpeedIndex() + 1) % voiceSpeedValues.size
+        store.setVoiceSpeedIndex(next)
+        adapter.voiceSpeedLabel = voiceSpeedLabel()
+        val playingKey = msg.clientMsgId.ifEmpty { "id_${msg.id}" }
+        if (playingClientMsgId == playingKey) applyVoiceSpeed()
+        Toast.makeText(this, "⏩ سرعة تشغيل الصوت: ${voiceSpeedLabel()}", Toast.LENGTH_SHORT).show()
+        renderMessages(scrollToEnd = false)
+    }
+
+    private fun stopVoicePlayback() {
+        playbackTickJob?.cancel()
+        playbackTickJob = null
+        adapter.livePlayingKey = null
+        VoicePlayback.stop()
+        playingClientMsgId = null
+        playingProgress = 0
+        playingSec = 0
+    }
+
+    // --- Helpers ---
+
+    private var groupAdminsOnly: Boolean = false
+    private var myGroupRole: String = "member"
+
+    /** When a group is admins-only, regular members get a read-only composer. */
+    private fun applyAdminsOnlyGate() {
+        if (!room.isGroup) return
+        val blocked = groupAdminsOnly && myGroupRole == "member"
+        b.etMessage.isEnabled = !blocked
+        b.btnSendOrMic.isEnabled = !blocked
+        b.btnAttachImage.isEnabled = !blocked
+        b.btnSticker.isEnabled = !blocked
+        if (blocked) {
+            b.etMessage.hint = "👑 المشرفون فقط يكتبون في الجروب ده"
+        }
+    }
+
+    private fun showGroupMembersManager() {
+        val mine = groupMembers.firstOrNull { it.accountId == deviceId }
+        val iAmAdmin = mine?.isAdminLike == true
+        val labels = groupMembers.map { m ->
+            val badge = when (m.role) {
+                "owner" -> "👑 المالك"
+                "admin" -> "⭐ مشرف"
+                else -> "عضو"
+            } + if (m.muted) " • 🔇 مكتوم" else "" 
+            "${m.displayName.ifBlank { "عضو" }} — $badge"
+        }.toTypedArray()
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle("👥 أعضاء الجروب (${groupMembers.size})")
+            .setItems(labels) { _, which ->
+                val target = groupMembers.getOrNull(which) ?: return@setItems
+                if (!iAmAdmin || target.role == "owner" || target.accountId == deviceId) return@setItems
+                val actions = arrayOf(
+                    if (target.role == "admin") "⬇️ إلغاء الإشراف" else "⭐ ترقية لمشرف",
+                    if (target.muted) "🔊 إلغاء الكتم" else "🔇 كتم 24 ساعة",
+                    "🚪 طرد من الجروب"
+                )
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(target.displayName)
+                    .setItems(actions) { _, a ->
+                        val action = when (a) {
+                            0 -> if (target.role == "admin") "demote" else "promote"
+                            1 -> if (target.muted) "unmute" else "mute"
+                            else -> "kick"
+                        }
+                        lifecycleScope.launch {
+                            val res = SupabaseApi.groupAdminAction(
+                                store.getMyPhoneHash(), store.getAuthTokenHash(), room.roomHash, target.accountId, action
+                            )
+                            if (res is ApiResult.Success && res.data) {
+                                Toast.makeText(this@ChatActivity, "تمام ✓", Toast.LENGTH_SHORT).show()
+                                loadGroupMembers()
+                            } else {
+                                Toast.makeText(this@ChatActivity, "تعذر تنفيذ الإجراء", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+            .setNegativeButton("إغلاق", null)
+        if (iAmAdmin) {
+            builder.setNeutralButton(if (groupAdminsOnly) "🔊 فتح الكلام للكل" else "🔇 المشرفون فقط") { _, _ ->
+                lifecycleScope.launch {
+                    val res = SupabaseApi.setGroupAdminsOnly(
+                        store.getMyPhoneHash(), store.getAuthTokenHash(), room.roomHash, !groupAdminsOnly
+                    )
+                    if (res is ApiResult.Success) {
+                        groupAdminsOnly = res.data
+                        applyAdminsOnlyGate()
+                        Toast.makeText(
+                            this@ChatActivity,
+                            if (groupAdminsOnly) "بقى المشرفون فقط يتكلموا 👑" else "الكلام بقى مفتوح للكل 🔊",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        Toast.makeText(this@ChatActivity, "تعذر تغيير الإعداد", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+        builder.show()
+    }
+
+    private var groupPhotoTargetRoom: String = ""
+
+    private val groupPhotoPicker = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val target = groupPhotoTargetRoom
+        if (uri != null && target.isNotBlank()) {
+            lifecycleScope.launch {
+                val b64 = withContext(Dispatchers.IO) { prepareGroupPhoto(uri) }
+                if (b64.isNullOrBlank()) {
+                    Toast.makeText(this@ChatActivity, "تعذر قراءة الصورة", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                when (val res = SupabaseApi.setGroupAvatar(
+                    store.getMyPhoneHash(), store.getAuthTokenHash(), deviceId, target, b64
+                )) {
+                    is ApiResult.Success -> {
+                        store.putAvatarEntry("g:" + target, res.data, b64)
+                        updateHeaderText()
+                        Toast.makeText(this@ChatActivity, "تم تعيين صورة الجروب ✓ والكل هيشوفها", Toast.LENGTH_SHORT).show()
+                    }
+                    is ApiResult.Error -> Toast.makeText(this@ChatActivity, "تعذر رفع الصورة — اتأكد من الإنترنت", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    /** Downscales to a 512px square JPEG, base64 (same recipe as profile photos). */
+    private fun prepareGroupPhoto(uri: android.net.Uri): String? = try {
+        val original = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+            ?: return null
+        val maxSide = 512
+        val scale = minOf(1f, maxSide.toFloat() / maxOf(original.width, original.height).coerceAtLeast(1))
+        val bmp = if (scale < 1f) {
+            android.graphics.Bitmap.createScaledBitmap(original, (original.width * scale).toInt().coerceAtLeast(1), (original.height * scale).toInt().coerceAtLeast(1), true)
+        } else original
+        val side = minOf(bmp.width, bmp.height)
+        val square = android.graphics.Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
+        val out = java.io.ByteArrayOutputStream()
+        square.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+        android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    } catch (_: Throwable) { null }
+
+    // ------- per-chat theme (wallpaper + bubble colors) -------
+
+    private val bubblePresets = listOf(
+        "violet" to (0xFF7C3AED.toInt() to 0xFFC026D3.toInt()),
+        "whatsapp" to (0xFF075E54.toInt() to 0xFF128C7E.toInt()),
+        "ocean" to (0xFF2563EB.toInt() to 0xFF06B6D4.toInt()),
+        "rose" to (0xFFE11D48.toInt() to 0xFFF59E0B.toInt()),
+        "mono" to (0xFF334155.toInt() to 0xFF64748B.toInt())
+    )
+
+    private val wallpaperPresets = listOf(
+        "default" to null,
+        "lavender" to (0xFFEDE9FE.toInt() to 0xFFFDF4FF.toInt()),
+        "mint" to (0xFFD1FAE5.toInt() to 0xFFECFDF5.toInt()),
+        "sunset" to (0xFFFFE4E6.toInt() to 0xFFFFF7ED.toInt()),
+        "night" to (0xFF1E1B4B.toInt() to 0xFF0F172A.toInt())
+    )
+
+    private fun applyChatTheme() {
+        val (bg, bubble) = store.getChatTheme(room.roomHash)
+        adapter.outBubbleColors = bubblePresets.firstOrNull { it.first == bubble }?.second
+            ?: WesalTheme.current(store).let { it.bubbleStart to it.bubbleEnd }
+        when {
+            bg == "photo" && store.chatBgFile(room.roomHash).exists() -> {
+                val bmp = runCatching { android.graphics.BitmapFactory.decodeFile(store.chatBgFile(room.roomHash).absolutePath) }.getOrNull()
+                if (bmp != null) {
+                    b.rvMessages.background = android.graphics.drawable.BitmapDrawable(resources, bmp)
+                }
+            }
+            bg == "default" -> b.rvMessages.background = null
+            else -> {
+                val colors = wallpaperPresets.firstOrNull { it.first == bg }?.second
+                if (colors != null) {
+                    b.rvMessages.background = android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(colors.first, colors.second)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun showChatThemeSheet() {
+        val sheet = BottomSheetDialog(this)
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val (curBg, curBubble) = store.getChatTheme(room.roomHash)
+        var selBg = curBg
+        var selBubble = curBubble
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(22))
+        }
+        fun title(text: String) = TextView(this).apply {
+            this.text = text
+            textSize = 15f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_primary))
+            setPadding(0, dp(12), 0, dp(8))
+        }
+        fun swatch(colors: Pair<Int, Int>?, label: String, selected: Boolean, onClick: () -> Unit): View {
+            val v = View(this@ChatActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(10) }
+                background = if (colors == null) {
+                    android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(ContextCompat.getColor(this@ChatActivity, R.color.bg_app))
+                        setStroke(dp(2), ContextCompat.getColor(this@ChatActivity, R.color.divider))
+                    }
+                } else {
+                    android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(colors.first, colors.second)
+                    ).apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        if (selected) setStroke(dp(3), ContextCompat.getColor(this@ChatActivity, R.color.accent_pink))
+                    }
+                }
+                setOnClickListener { onClick() }
+            }
+            val col = LinearLayout(this@ChatActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+                addView(v)
+                addView(TextView(this@ChatActivity).apply {
+                    text = label
+                    textSize = 10.5f
+                    setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.text_secondary))
+                })
+            }
+            return col
+        }
+        root.addView(title("🎨 خلفية المحادثة"))
+        val bgRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val bgLabels = mapOf("default" to "افتراضي", "lavender" to "بنفسجي", "mint" to "نعناعي", "sunset" to "غروب", "night" to "ليلي")
+        for ((id, colors) in wallpaperPresets) {
+            bgRow.addView(swatch(colors, bgLabels[id] ?: id, selBg == id) {
+                selBg = id
+                store.setChatTheme(room.roomHash, selBg, selBubble)
+                applyChatTheme()
+                sheet.dismiss()
+                showChatThemeSheet()
+            })
+        }
+        root.addView(bgRow)
+        root.addView(MaterialButton(this).apply {
+            text = "🖼️ صورة من المعرض كخلفية"
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }
+            setOnClickListener {
+                sheet.dismiss()
+                chatBgPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+        })
+        root.addView(title("💬 لون فقاعاتي"))
+        val bubbleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val bubbleLabels = mapOf("violet" to "وصال", "whatsapp" to "أخضر", "ocean" to "محيط", "rose" to "وردي", "mono" to "رصاصي")
+        for ((id, colors) in bubblePresets) {
+            bubbleRow.addView(swatch(colors, bubbleLabels[id] ?: id, selBubble == id) {
+                selBubble = id
+                store.setChatTheme(room.roomHash, selBg, selBubble)
+                applyChatTheme()
+                adapter.notifyDataSetChanged()
+                sheet.dismiss()
+                showChatThemeSheet()
+            })
+        }
+        root.addView(bubbleRow)
+        sheet.setContentView(root)
+        sheet.show()
+    }
+
+    private val chatBgPicker = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val bmp = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return@runCatching false
+                        val maxSide = 1080
+                        val scale = minOf(1f, maxSide.toFloat() / maxOf(bmp.width, bmp.height).coerceAtLeast(1))
+                        val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
+                        store.chatBgFile(room.roomHash).outputStream().use { out -> scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out) }
+                        true
+                    }.getOrDefault(false)
+                }
+                if (ok) {
+                    val (_, bubble) = store.getChatTheme(room.roomHash)
+                    store.setChatTheme(room.roomHash, "photo", bubble)
+                    applyChatTheme()
+                    Toast.makeText(this@ChatActivity, "تم تعيين الخلفية 🎨", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this@ChatActivity, "تعذر قراءة الصورة", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    // ------- per-chat lock -------
+
+    private fun toggleChatLock() {
+        val locked = store.isChatLocked(room.roomHash)
+        if (locked) {
+            store.setChatLocked(room.roomHash, false)
+            Toast.makeText(this, "اتفتح قفل المحادثة 🔓", Toast.LENGTH_SHORT).show()
+        } else {
+            store.setChatLocked(room.roomHash, true)
+            store.unlockedSessionChats.remove(room.roomHash)
+            Toast.makeText(this, "المحادثة بقت مقفلة برمزك السري 🔒", Toast.LENGTH_SHORT).show()
+            finish()
+        }
+    }
+
+    private fun enforceChatLock() {
+        if (!store.isChatLocked(room.roomHash)) return
+        if (store.unlockedSessionChats.contains(room.roomHash)) return
+        val input = EditText(this).apply {
+            hint = if (store.isAppLockEnabled()) "الرمز السري" else "اعمل رمز سري (4 أرقام على الأقل)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🔒 محادثة مقفلة")
+            .setMessage(if (store.isAppLockEnabled()) "دخل رمزك السري عشان تفتح المحادثة دي." else "المحادثة دي مقفلة. اعمل رمز سري دلوقتي وهيبقى رمز قفل التطبيق والمحادثات.")
+            .setView(container)
+            .setCancelable(false)
+            .setPositiveButton("فتح") { _, _ ->
+                val pin = input.text?.toString()?.trim().orEmpty()
+                val okPin = if (store.isAppLockEnabled()) {
+                    store.verifyAppLockPin(pin)
+                } else if (pin.length >= 4) {
+                    store.setAppLockPin(pin)
+                    true
+                } else false
+                if (okPin) {
+                    store.unlockedSessionChats.add(room.roomHash)
+                } else {
+                    Toast.makeText(this, "الرمز غلط ❌", Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+            }
+            .setNegativeButton("رجوع") { _, _ -> finish() }
+            .show()
+    }
+
+    // ------- starred messages -------
+
+    private fun toggleStar(msg: ChatMessage) {
+        val now = !store.isStarred(room.roomHash, msg.clientMsgId)
+        store.setStarred(room.roomHash, msg.clientMsgId, now)
+        adapter.starredIds = store.getStarredIds(room.roomHash)
+        adapter.notifyDataSetChanged()
+        Toast.makeText(this, if (now) "اتضافت للمفضلة ⭐" else "اتشالت من المفضلة", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showStarredMessages() {
+        val ids = store.getStarredIds(room.roomHash)
+        val starred = messages.filter { ids.contains(it.clientMsgId) && !it.isDeleted }
+        if (starred.isEmpty()) {
+            Toast.makeText(this, "مفيش رسائل مفضلة لسه — ضغطة طويلة على أي رسالة ⭐", Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = starred.map { m ->
+            val body = when {
+                m.text.isNotBlank() -> m.text.replace("\n", " ").take(70)
+                m.msgType == "voice" -> "🎤 رسالة صوتية"
+                m.msgType == "image" -> "📷 صورة"
+                m.msgType == "file" -> "📎 ${m.fileName.ifBlank { "ملف" }}"
+                m.msgType == "sticker" -> "✨ استيكر"
+                else -> "رسالة"
+            }
+            (if (m.senderDeviceId == deviceId) "أنت: " else "") + body
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("⭐ الرسائل المفضلة (${starred.size})")
+            .setItems(labels) { _, which ->
+                val target = starred[which]
+                val idx = messages.indexOf(target)
+                if (idx >= 0) b.rvMessages.smoothScrollToPosition(idx)
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    // ------- forward (WhatsApp-style, to any chat) -------
+
+    private fun showForwardSheet(msg: ChatMessage) {
+        val targets = store.getRooms()
+            .filter { it.roomHash != room.roomHash }
+            .sortedByDescending { maxOf(it.lastMessageAt, it.createdAt) }
+        if (targets.isEmpty()) {
+            Toast.makeText(this, "مفيش محادثات تانية توجّه لها", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = targets.map { t ->
+            val custom = if (!t.isGroup) store.getCustomName(t.partnerPhoneHash) else ""
+            (if (t.isGroup) "👥 " else "👤 ") + custom.ifBlank { t.effectiveTitle() }
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("↪️ إعادة توجيه إلى...")
+            .setItems(labels) { _, which -> forwardMessage(msg, targets[which]) }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun forwardMessage(msg: ChatMessage, target: SavedRoom) {
+        lifecycleScope.launch {
+            val forwardedClientId = UUID.randomUUID().toString()
+            var forwardedFilePath = ""
+            var forwardedFileSize = 0L
+            if (msg.msgType == "file") {
+                // A file blob is encrypted with the source room's key, so a
+                // forward must decrypt it here and re-encrypt/upload it under
+                // the target room's key — never reuse the source reference.
+                val prepared = withContext(Dispatchers.IO) {
+                    val safeName = msg.fileName.ifBlank { "wesal-file" }
+                        .replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_")
+                        .take(120)
+                    val plain = File(
+                        File(cacheDir, "opened_files"),
+                        "${room.roomHash.take(12)}_${msg.clientMsgId}_$safeName"
+                    )
+                    val plainReady = (plain.isFile && plain.length() > 0L) || run {
+                        val encrypted = File(cacheDir, "opened_files/${msg.clientMsgId}.enc")
+                        val ok = msg.filePath.isNotBlank() &&
+                            FileStorage.downloadEncryptedFile(msg.filePath, encrypted) &&
+                            FileStorage.decryptToFile(encrypted, plain, getOrDeriveKey())
+                        encrypted.delete()
+                        ok
+                    }
+                    if (!plainReady) return@withContext false
+                    val targetKey = CryptoManager.deriveAesKey(target.normalizedSecret, target.roomHash)
+                    val targetPath = FileStorage.storagePath(target.roomHash, forwardedClientId)
+                    val encryptedTarget = File(cacheDir, "file_uploads/${forwardedClientId}.enc")
+                    try {
+                        encryptedTarget.parentFile?.mkdirs()
+                        val count = plain.inputStream().use { input ->
+                            encryptedTarget.outputStream().use { output ->
+                                CryptoManager.encryptStream(input, output, targetKey, FileStorage.MAX_FILE_BYTES)
+                            }
+                        }
+                        forwardedFileSize = count
+                        forwardedFilePath = targetPath
+                        FileStorage.uploadEncryptedFile(targetPath, encryptedTarget)
+                    } catch (_: Throwable) {
+                        false
+                    } finally {
+                        encryptedTarget.delete()
+                    }
+                }
+                if (!prepared) {
+                    Toast.makeText(
+                        this@ChatActivity,
+                        "تعذرت إعادة توجيه الملف — جرّب تفتحه الأول عشان يتنزّل، وبعدين وجّهه",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+            }
+            val forwarded = ChatMessage(
+                id = 0L,
+                rev = 0L,
+                clientMsgId = forwardedClientId,
+                senderDeviceId = deviceId,
+                msgType = msg.msgType,
+                text = msg.text,
+                mediaBase64 = msg.mediaBase64,
+                mediaMime = msg.mediaMime,
+                fileName = if (msg.msgType == "file") msg.fileName else "",
+                filePath = forwardedFilePath,
+                fileSize = forwardedFileSize,
+                durationSec = msg.durationSec,
+                forwarded = true,
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+            val encrypted = withContext(Dispatchers.Default) {
+                val key = CryptoManager.deriveAesKey(target.normalizedSecret, target.roomHash)
+                CryptoManager.encryptString(forwarded.toPayloadJson(), key)
+            }
+            when (SupabaseApi.sendMessage(target.roomHash, deviceId, forwarded.clientMsgId, forwarded.msgType, encrypted)) {
+                is ApiResult.Success -> Toast.makeText(
+                    this@ChatActivity,
+                    "تمت إعادة التوجيه إلى «${target.effectiveTitle()}» ↪️",
+                    Toast.LENGTH_SHORT
+                ).show()
+                is ApiResult.Error -> Toast.makeText(
+                    this@ChatActivity,
+                    "تعذرت إعادة التوجيه — ممكن الجروب للمشرفين فقط أو مفيش نت",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    // ------- screenshot detection (privacy heads-up to the partner) -------
+
+    private var lastScreenshotEventMs: Long = 0L
+    private var screenshotCallback: Any? = null
+    private var screenshotObserver: android.database.ContentObserver? = null
+    private var lastSeenScreenshotKey: String = ""
+
+    private fun onScreenshotDetected() {
+        val now = System.currentTimeMillis()
+        if (now - lastScreenshotEventMs < 10_000L) return
+        lastScreenshotEventMs = now
+        Toast.makeText(this, "📸 أخذت لقطة شاشة — صاحبك هيوصله تنبيه", Toast.LENGTH_SHORT).show()
+        val msg = ChatMessage(
+            id = 0L,
+            rev = 0L,
+            clientMsgId = UUID.randomUUID().toString(),
+            senderDeviceId = deviceId,
+            msgType = "text",
+            systemEvent = "screenshot",
+            createdAtMs = now,
+            sendState = SendState.SENDING
+        )
+        dispatchOptimisticMessage(msg)
+    }
+
+    private fun registerScreenshotWatch() {
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            try {
+                val cb = object : android.app.Activity.ScreenCaptureCallback {
+                    override fun onScreenCaptured() = onScreenshotDetected()
+                }
+                registerScreenCaptureCallback(mainExecutor, cb)
+                screenshotCallback = cb
+            } catch (_: Throwable) {
+            }
+        } else {
+            try {
+                val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean, uri: android.net.Uri?) {
+                        super.onChange(selfChange, uri)
+                        checkLatestScreenshot()
+                    }
+                }
+                contentResolver.registerContentObserver(
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer
+                )
+                screenshotObserver = observer
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun checkLatestScreenshot() {
+        try {
+            val uri = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val projection = arrayOf(
+                android.provider.MediaStore.Images.Media._ID,
+                android.provider.MediaStore.Images.Media.DISPLAY_NAME,
+                android.provider.MediaStore.Images.Media.DATE_ADDED
+            )
+            contentResolver.query(uri, projection, null, null, "${android.provider.MediaStore.Images.Media.DATE_ADDED} DESC")?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val name = cursor.getString(1).orEmpty()
+                    val addedSec = cursor.getLong(2)
+                    val key = cursor.getLong(0).toString() + ":" + name
+                    val fresh = System.currentTimeMillis() / 1000 - addedSec <= 8
+                    if (fresh && name.contains("screenshot", ignoreCase = true) && key != lastSeenScreenshotKey) {
+                        lastSeenScreenshotKey = key
+                        onScreenshotDetected()
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun unregisterScreenshotWatch() {
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            try {
+                (screenshotCallback as? android.app.Activity.ScreenCaptureCallback)?.let {
+                    unregisterScreenCaptureCallback(it)
+                }
+            } catch (_: Throwable) {
+            }
+            screenshotCallback = null
+        }
+        screenshotObserver?.let {
+            try { contentResolver.unregisterContentObserver(it) } catch (_: Throwable) {}
+        }
+        screenshotObserver = null
+    }
+
+    private fun showBigProfile() {
+        val pb = DialogProfileBinding.inflate(layoutInflater)
+        pb.tvProfileAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
+        UiKit.avatarGradient(pb.tvProfileAvatar, room.roomHash)
+        val profileBmp = when {
+            room.isGroup -> store.avatarBitmap("g:" + room.roomHash)
+            room.partnerPhoneHash.isNotBlank() -> store.avatarBitmap(room.partnerPhoneHash)
+            else -> null
+        }
+        if (profileBmp != null) {
+            pb.imgProfileAvatar.setImageBitmap(profileBmp)
+            pb.imgProfileAvatar.visibility = View.VISIBLE
+        } else {
+            pb.imgProfileAvatar.visibility = View.GONE
+        }
+        if (room.isGroup) {
+            pb.tvProfileMeta.append("\n\n📷 اضغط على الصورة لتغيير صورة الجروب")
+            pb.tvProfileMeta.append("\n👥 اضغط هنا لإدارة الأعضاء")
+        }
+        pb.tvProfileName.text = room.effectiveTitle()
+        pb.tvProfileSub.text = when {
+            room.isGroup -> "👥 مجموعة • ${if (room.groupMemberCount > 0) room.groupMemberCount else groupMembers.size} عضو"
+            room.partnerPhoneDisplay.isNotBlank() -> CryptoManager.formatPhonePretty(room.partnerPhoneDisplay)
+            else -> "محادثة خاصة"
+        }
+        pb.tvProfileMeta.text = buildString {
+            if (room.isGroup && groupMembers.isNotEmpty()) {
+                append(groupMembers.joinToString(" • ") { it.displayName }).append("\n\n")
+            }
+            if (!room.isGroup && room.partnerAbout.isNotBlank()) {
+                append(room.partnerAbout).append("\n\n")
+            }
+            append("🔒 مشفّرة طرف لطرف (ECDH P-256 + AES-256-GCM)\nالمفاتيح على الأجهزة فقط — ولا حتى السيرفر يقدر يقرأ الرسائل")
+            if (room.iBlocked) append("\n\n⚠️ أنت حظرت هذا الاتصال")
+            if (room.blockedMe) append("\n\n⚠️ هذا الاتصال حظرك")
+        }
+        val dlg = MaterialAlertDialogBuilder(this).setView(pb.root).create()
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        dlg.setOnShowListener {
+            dlg.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        dlg.setOnDismissListener {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        pb.btnProfileClose.setOnClickListener { dlg.dismiss() }
+        if (room.isGroup) {
+            pb.tvProfileMeta.setOnClickListener {
+                dlg.dismiss()
+                showGroupMembersManager()
+            }
+            val pick = View.OnClickListener {
+                if (myGroupRole == "member") {
+                    // Changing the group photo is an admin power now
+                    if (profileBmp != null) {
+                        dlg.dismiss()
+                        openSecureProfilePhoto(profileBmp, room.effectiveTitle(), "👥 صورة الجروب")
+                    } else {
+                        Toast.makeText(this@ChatActivity, "تغيير صورة الجروب للمشرفين فقط 👑", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    groupPhotoTargetRoom = room.roomHash
+                    groupPhotoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    dlg.dismiss()
+                }
+            }
+            pb.imgProfileAvatar.setOnClickListener(pick)
+            pb.tvProfileAvatar.setOnClickListener(pick)
+            // Long-press the group photo to view it big (in the secure viewer)
+            val viewBig = View.OnLongClickListener {
+                if (profileBmp != null) {
+                    dlg.dismiss()
+                    openSecureProfilePhoto(profileBmp, room.effectiveTitle(), "👥 صورة الجروب")
+                }
+                true
+            }
+            pb.imgProfileAvatar.setOnLongClickListener(viewBig)
+            pb.tvProfileAvatar.setOnLongClickListener(viewBig)
+            pb.tvProfileMeta.append("\n👁️ اضغط مطولًا على الصورة لعرضها مكبرة")
+        } else {
+            pb.tvProfileMeta.append("\n\n👁️ اضغط على الصورة لعرضها مكبرة — الشاشة محمية من لقطات الشاشة 🔒")
+            val viewBig = View.OnClickListener {
+                if (profileBmp != null) {
+                    dlg.dismiss()
+                    openSecureProfilePhoto(
+                        profileBmp,
+                        room.effectiveTitle(),
+                        pb.tvProfileSub.text.toString()
+                    )
+                }
+            }
+            pb.imgProfileAvatar.setOnClickListener(viewBig)
+            pb.tvProfileAvatar.setOnClickListener(viewBig)
+        }
+        dlg.show()
+    }
+
+    /** Opens a profile/group photo in the screenshot-proof full-screen viewer. */
+    private fun openSecureProfilePhoto(bmp: android.graphics.Bitmap, name: String, sub: String) {
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                try {
+                    val f = File(cacheDir, "profile_view.jpg")
+                    f.outputStream().use { out -> bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out) }
+                    f
+                } catch (_: Throwable) {
+                    null
+                }
+            } ?: return@launch
+            startActivity(
+                Intent(this@ChatActivity, ProfilePhotoActivity::class.java)
+                    .putExtra(ProfilePhotoActivity.EXTRA_PATH, file.absolutePath)
+                    .putExtra(ProfilePhotoActivity.EXTRA_NAME, name)
+                    .putExtra(ProfilePhotoActivity.EXTRA_SUB, sub)
+                    .putExtra(ProfilePhotoActivity.EXTRA_MINE, false)
+            )
+        }
+    }
+
+    private fun showShareCodeDialog() {
+        if (room.isGroup || room.isPhoneDm()) {
+            showBigProfile()
+            return
+        }
+        if (room.isPhoneDm()) {
+            val sb = StringBuilder()
+            sb.append("👤 ").append(room.effectiveTitle()).append("\n\n")
+            if (room.partnerPhoneDisplay.isNotBlank()) {
+                sb.append("📞 ").append(CryptoManager.formatPhonePretty(room.partnerPhoneDisplay)).append("\n")
+            }
+            if (room.partnerAbout.isNotBlank()) {
+                sb.append("💬 ").append(room.partnerAbout).append("\n")
+            }
+            sb.append("\n🔒 محادثة خاصة ومشفّرة طرف لطرف\n")
+            sb.append("• تبادل المفاتيح: ECDH P-256\n")
+            sb.append("• التشفير: AES-256-GCM\n")
+            if (room.iBlocked) {
+                sb.append("\n⚠️ أنت حظرت هذا الاتصال")
+            }
+            if (room.blockedMe) {
+                sb.append("\n⚠️ هذا الاتصال حظرك")
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("معلومات الاتصال")
+                .setMessage(sb.toString())
+                .setPositiveButton("تمام", null)
+                .show()
+            return
+        }
+        if (room.isAutoPaired()) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("🔒 محادثة خاصة ومشفّرة")
+                .setMessage(
+                    "مربوطة تلقائياً ومقفولة على جهازك وجهاز «${room.effectiveTitle()}» فقط.\n\n" +
+                        "• تبادل المفاتيح: ECDH P-256\n" +
+                        "• التشفير: AES-256-GCM (طرف لطرف)\n" +
+                        "• بصمة الغرفة: ${room.roomHash.take(12).uppercase()}"
+                )
+                .setPositiveButton("تمام", null)
+                .show()
+            return
+        }
+        val db = DialogShareCodeBinding.inflate(layoutInflater)
+        db.tvCode.text = room.displayCode
+        if (room.pin.isNotEmpty()) {
+            db.tvPinHint.visibility = View.VISIBLE
+            db.tvPinHint.text = "الرقم السري (PIN): ${room.pin}"
+        }
+        db.btnOpenChat.visibility = View.GONE
+        val dlg = MaterialAlertDialogBuilder(this).setView(db.root).create()
+        db.btnCopyCode.setOnClickListener {
+            val txt = if (room.pin.isNotEmpty()) "${room.displayCode}\nPIN: ${room.pin}" else room.displayCode
+            copyText(txt, "تم نسخ الكود ✓")
+        }
+        db.btnShareInvite.setOnClickListener { shareInvite() }
+        dlg.show()
+    }
+
+    private fun shareInvite() {
+        val invite = CryptoManager.buildInviteMessage(room.displayCode, room.pin)
+        startActivity(
+            Intent.createChooser(
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, invite)
+                },
+                "مشاركة دعوة وصال"
+            )
+        )
+    }
+
+    private fun copyText(text: String, toast: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Wesal", text))
+        Toast.makeText(this, toast, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun getOrDeriveKey(): SecretKeySpec {
+        aesKey?.let { return it }
+        val derived = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
+        aesKey = derived
+        return derived
+    }
+
+    private fun markUnreadZeroLocally(latestId: Long = messages.maxOfOrNull { it.id } ?: 0L) {
+        store.updateRoom(room.roomHash) { r ->
+            val maxId = maxOf(r.lastReadId, r.lastMessageId, latestId)
+            r.copy(
+                unreadCount = 0,
+                lastReadId = maxId,
+                lastNotifiedId = maxOf(r.lastNotifiedId, maxId)
+            )
+        }
+    }
+
+    private fun updateRoomSummaryFromMessages() {
+        val last = messages.lastOrNull() ?: return
+        val maxId = messages.maxOfOrNull { it.id } ?: 0L
+        val preview = last.summaryPreview().take(120)
+        val mineLast = last.senderDeviceId == deviceId
+        val readLast = mineLast && last.id > 0L && last.id <= (partnerStatus?.lastReadMsgId ?: 0L)
+        room = room.copy(
+            lastMsgMine = mineLast,
+            lastMsgRead = readLast,
+            lastPreview = preview,
+            lastMessageAt = last.createdAtMs,
+            lastMessageId = maxOf(room.lastMessageId, maxId),
+            lastReadId = maxOf(room.lastReadId, maxId),
+            lastNotifiedId = maxOf(room.lastNotifiedId, maxId),
+            unreadCount = 0
+        )
+        store.updateRoom(room.roomHash) { r ->
+            r.copy(
+                partnerName = room.partnerName.ifBlank { r.partnerName },
+                partnerOnline = partnerStatus?.isOnline ?: r.partnerOnline,
+                lastMsgMine = mineLast,
+                lastMsgRead = readLast,
+                lastPreview = preview,
+                lastMessageAt = last.createdAtMs,
+                lastMessageId = maxOf(r.lastMessageId, maxId),
+                lastReadId = maxOf(r.lastReadId, maxId),
+                lastNotifiedId = maxOf(r.lastNotifiedId, maxId),
+                unreadCount = 0
+            )
+        }
+    }
+
+    private fun persistCache() {
+        val snap = messages.toList()
+        lifecycleScope.launch(Dispatchers.IO) {
+            store.saveCachedMessages(room.roomHash, snap)
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        const val EXTRA_ROOM_HASH = "extra_room_hash"
+        const val EXTRA_DRAFT_TEXT = "extra_draft_text"
+    }
+}

@@ -1,0 +1,96 @@
+package com.wesal.chat
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.provider.Settings
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.widget.TextView
+
+/**
+ * Premium UI helpers: motion (respecting system reduced-motion) and avatar gradients.
+ * Everything here is visual-only and deliberately lightweight.
+ */
+object UiKit {
+
+    /** True when the user/system allows animations (animator duration scale > 0). */
+    fun animationsEnabled(context: Context): Boolean = try {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        ) > 0f
+    } catch (_: Throwable) {
+        true
+    }
+
+    private fun shade(color: Int, factor: Float): Int {
+        fun ch(v: Int) = (v * factor).toInt().coerceIn(0, 255)
+        return Color.rgb(ch(Color.red(color)), ch(Color.green(color)), ch(Color.blue(color)))
+    }
+
+    /** Applies a rich two-tone diagonal gradient to a circular avatar TextView. */
+    fun avatarGradient(tv: TextView, seed: String) {
+        val base = LocalStore.avatarColorFor(seed)
+        val bg = (tv.background?.mutate() as? GradientDrawable) ?: return
+        bg.colors = intArrayOf(shade(base, 1.18f), shade(base, 0.78f))
+        bg.orientation = GradientDrawable.Orientation.TL_BR
+        tv.background = bg
+    }
+
+    /** Subtle entrance: fade + gentle rise. No-op when reduced motion is on. */
+    fun animateEntrance(view: View, fromEnd: Boolean = false) {
+        if (!animationsEnabled(view.context)) return
+        view.alpha = 0f
+        view.translationY = (if (fromEnd) 10f else 22f) * view.resources.displayMetrics.density
+        view.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(240L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
+    /** Gentle infinite pulse for "online" dots. Idempotent; cancel with [stopPulse]. */
+    fun startPulse(view: View) {
+        if (!animationsEnabled(view.context)) return
+        val existing = view.getTag(R.id.wesal_pulse_animator) as? ValueAnimator
+        if (existing?.isRunning == true) return
+        val anim = ValueAnimator.ofFloat(1f, 1.35f, 1f).apply {
+            duration = 1_600L
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener {
+                val v = it.animatedValue as Float
+                view.scaleX = v
+                view.scaleY = v
+                view.alpha = 1.15f - (v - 1f) * 0.9f
+            }
+            start()
+        }
+        view.setTag(R.id.wesal_pulse_animator, anim)
+    }
+
+    fun stopPulse(view: View) {
+        (view.getTag(R.id.wesal_pulse_animator) as? ValueAnimator)?.cancel()
+        view.setTag(R.id.wesal_pulse_animator, null)
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.alpha = 1f
+    }
+
+    /** Quick springy pop for send/mic morphs and primary taps. */
+    fun pop(view: View) {
+        if (!animationsEnabled(view.context)) return
+        view.scaleX = 0.78f
+        view.scaleY = 0.78f
+        view.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(260L)
+            .setInterpolator(OvershootInterpolator(2.2f))
+            .start()
+    }
+}

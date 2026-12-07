@@ -1,0 +1,470 @@
+package com.wesal.chat
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+object NotificationHelper {
+
+    const val CHANNEL_MESSAGES = "wesal_messages_v1"
+    const val CHANNEL_BG_SERVICE = "wesal_live_service_v1"
+    const val CHANNEL_UPDATES = "wesal_updates_v1"
+    const val SERVICE_NOTIF_ID = 9001
+
+    fun ensureChannels(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        val msgChannel = NotificationChannel(
+            CHANNEL_MESSAGES,
+            "رسائل وصال",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "إشعارات الرسائل الجديدة الواردة"
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 180, 90, 180)
+            val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            setSound(
+                sound,
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+        }
+        nm.createNotificationChannel(msgChannel)
+
+        val bgChannel = NotificationChannel(
+            CHANNEL_BG_SERVICE,
+            "الاستقبال الفوري في الخلفية",
+            NotificationManager.IMPORTANCE_MIN
+        ).apply {
+            description = "يحافظ على استقبال الرسائل فوراً عندما يكون التطبيق مغلقاً"
+            setShowBadge(false)
+            enableLights(false)
+            enableVibration(false)
+            setSound(null, null)
+        }
+        nm.createNotificationChannel(bgChannel)
+
+        val updChannel = NotificationChannel(
+            CHANNEL_UPDATES,
+            "تحديثات وصال",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "تنزيل وتثبيت تحديثات التطبيق"
+        }
+        nm.createNotificationChannel(updChannel)
+    }
+
+    fun buildForegroundNotification(context: Context): Notification {
+        ensureChannels(context)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPi = PendingIntent.getActivity(
+            context,
+            100,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = Intent(context, LiveSyncService::class.java).apply {
+            action = LiveSyncService.ACTION_STOP
+        }
+        val stopPi = PendingIntent.getService(
+            context,
+            101,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(context, CHANNEL_BG_SERVICE)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("وصال جاهز لاستقبال الرسائل 🔒")
+            .setContentText("اضغط لفتح المحادثات")
+            .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setContentIntent(openPi)
+            .addAction(0, "إيقاف", stopPi)
+            .build()
+    }
+
+    fun notifyNewMessage(
+        context: Context,
+        room: SavedRoom,
+        senderTitle: String,
+        bodyPreview: String,
+        unreadCount: Int
+    ) {
+        if (WesalApp.activeRoomHash == room.roomHash) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+        ensureChannels(context)
+
+        val intent = Intent(context, ChatActivity::class.java).apply {
+            putExtra(ChatActivity.EXTRA_ROOM_HASH, room.roomHash)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val notifId = (room.roomHash.hashCode() and 0x00FFFFFF) + 1000
+        val pi = PendingIntent.getActivity(
+            context,
+            notifId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Quick reply straight from the notification — no need to open the app.
+        val replyIntent = Intent(context, NotificationReplyReceiver::class.java).apply {
+            action = NotificationReplyReceiver.ACTION_REPLY
+            putExtra(NotificationReplyReceiver.EXTRA_ROOM_HASH, room.roomHash)
+            putExtra(NotificationReplyReceiver.EXTRA_NOTIF_ID, notifId)
+        }
+        val replyPi = PendingIntent.getBroadcast(
+            context,
+            notifId + 777,
+            replyIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        )
+        val remoteInput = androidx.core.app.RemoteInput.Builder(NotificationReplyReceiver.KEY_REPLY_TEXT)
+            .setLabel("اكتب ردك هنا...")
+            .build()
+        val replyAction = NotificationCompat.Action.Builder(R.drawable.ic_reply, "رد سريع ✍️", replyPi)
+            .addRemoteInput(remoteInput)
+            .setAllowGeneratedReplies(true)
+            .build()
+
+        val subtitle = if (unreadCount > 1) "$senderTitle ($unreadCount رسائل جديدة)" else senderTitle
+        val notif = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(context, R.color.brand_primary))
+            .setContentTitle(subtitle)
+            .setContentText(bodyPreview)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyPreview))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
+            .setContentIntent(pi)
+            .addAction(replyAction)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(notifId, notif)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun cancelRoomNotification(context: Context, roomHash: String) {
+        val notifId = (roomHash.hashCode() and 0x00FFFFFF) + 1000
+        NotificationManagerCompat.from(context).cancel(notifId)
+    }
+
+    /** Shared DM discovery + unread poll + notification dispatcher used by Home, LiveSyncService, and SyncWorker. */
+    private val pollGate = java.util.concurrent.atomic.AtomicLong(0L)
+    private val pollInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    suspend fun pollUnreadAndNotify(context: Context, store: LocalStore) = withContext(Dispatchers.IO) {
+        // Global throttle: home screen, foreground service and WorkManager can
+        // all ask at once — only one real poll per 6s, no duplicate traffic.
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - pollGate.get() < 6_000L || !pollInFlight.compareAndSet(false, true)) {
+            return@withContext
+        }
+        pollGate.set(nowMs)
+        try {
+            pollUnreadInternal(context, store)
+            // Also surface app updates in notifications (throttled inside),
+            // so a new Wesal version reaches the user even before they open it.
+            runCatching { UpdateNotifier.checkAndNotify(context) }
+        } finally {
+            pollInFlight.set(false)
+        }
+    }
+
+    private suspend fun pollUnreadInternal(context: Context, store: LocalStore) = withContext(Dispatchers.IO) {
+        val deviceId = store.getOrCreateDeviceId()
+
+        // 1. Discover & sync all phone-number DMs (including brand-new incoming friends!)
+        if (store.isPhoneRegistered()) {
+            val myHash = store.getMyPhoneHash()
+            val authHash = store.getAuthTokenHash()
+            val dmRes = SupabaseApi.listMyDms(myHash, authHash)
+            if (dmRes is ApiResult.Success) {
+                val myIdentity = store.getOrCreateIdentityEcdhPair()
+                val contactNames = store.getContactNamesMap()
+                for (dm in dmRes.data) {
+                    val existing = store.getRoom(dm.roomHash)
+                    val secret = existing?.normalizedSecret
+                        ?.takeIf { it.startsWith(CryptoManager.ECDH_PREFIX) }
+                        ?: try {
+                            if (dm.partnerPubSpki.isBlank()) continue
+                            CryptoManager.deriveEcdhRoomSecret(
+                                myIdentity.privatePkcs8B64,
+                                dm.partnerPubSpki,
+                                dm.roomHash
+                            )
+                        } catch (_: Throwable) {
+                            continue
+                        }
+
+                    val key = CryptoManager.deriveAesKey(secret, dm.roomHash)
+                    val preview = when {
+                        store.isChatLocked(dm.roomHash) -> "🔒 رسالة جديدة في محادثة مقفلة"
+                        dm.iBlocked -> "🚫 قمت بحظر هذا الرقم"
+                        dm.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
+                        dm.latestDeleted -> "🚫 رسالة محذوفة"
+                        dm.latestMsgType == "sticker" -> "✨ استيكر"
+                        dm.latestMsgType == "image" -> "📷 صورة"
+                        dm.latestMsgType == "voice" -> "🎤 رسالة صوتية"
+                        dm.latestMsgType == "file" -> "📎 ملف"
+                        dm.latestPayloadEnc.isNotEmpty() -> {
+                            val plain = CryptoManager.decryptString(dm.latestPayloadEnc, key)
+                            if (plain != null) {
+                                try {
+                                    val pObj = JSONObject(plain)
+                                    if (pObj.optString("sys") == "screenshot") "📸 تنبيه: حد أخذ لقطة شاشة من المحادثة"
+                                    else pObj.optString("t", plain).ifBlank { "رسالة جديدة" }
+                                } catch (_: Throwable) {
+                                    plain
+                                }
+                            } else {
+                                "رسالة مشفّرة جديدة"
+                            }
+                        }
+                        else -> existing?.lastPreview.orEmpty()
+                    }
+
+                    val prevNotified = existing?.lastNotifiedId ?: 0L
+                    val prevRead = maxOf(existing?.lastReadId ?: 0L, dm.myLastReadId)
+                    val isFromPartner = dm.latestSenderId.isNotEmpty() && dm.latestSenderId != deviceId
+                    val shouldAlert = !dm.iBlocked &&
+                        isFromPartner &&
+                        dm.unreadCount > 0 &&
+                        !dm.latestDeleted &&
+                        dm.latestMsgId > prevNotified &&
+                        dm.latestMsgId > prevRead &&
+                        WesalApp.activeRoomHash != dm.roomHash
+
+                    val label = existing?.customLabel?.ifBlank { null }
+                        ?: contactNames[dm.partnerPhoneHash].orEmpty()
+
+                    val updatedRoom = SavedRoom(
+                        roomHash = dm.roomHash,
+                        displayCode = CryptoManager.formatPhonePretty(dm.partnerPhoneDisplay),
+                        pin = "",
+                        normalizedSecret = secret,
+                        customLabel = label,
+                        partnerName = dm.partnerName.ifBlank { existing?.partnerName.orEmpty() },
+                        partnerPhoneHash = dm.partnerPhoneHash,
+                        partnerPhoneDisplay = dm.partnerPhoneDisplay,
+                        partnerAbout = dm.partnerAbout,
+                        partnerPubSpki = dm.partnerPubSpki.ifBlank { existing?.partnerPubSpki.orEmpty() },
+                        iBlocked = dm.iBlocked,
+                        blockedMe = dm.blockedMe,
+                        lastPreview = preview,
+                        lastMessageAt = maxOf(existing?.lastMessageAt ?: 0L, dm.latestCreatedAtMs),
+                        lastMessageId = maxOf(existing?.lastMessageId ?: 0L, dm.latestMsgId),
+                        lastReadId = prevRead,
+                        lastNotifiedId = if (shouldAlert) maxOf(prevNotified, dm.latestMsgId) else prevNotified,
+                        unreadCount = if (WesalApp.activeRoomHash == dm.roomHash) 0 else dm.unreadCount,
+                        partnerOnline = dm.partnerOnline,
+                        partnerAvatarVer = maxOf(existing?.partnerAvatarVer ?: 0L, dm.partnerAvatarVer),
+                        createdAt = existing?.createdAt ?: dm.latestCreatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    )
+                    store.upsertRoom(updatedRoom)
+
+                    if (shouldAlert) {
+                        notifyNewMessage(context, updatedRoom, updatedRoom.effectiveTitle(), preview, dm.unreadCount)
+                    }
+                }
+
+                // Fetch changed public avatars once (versioned — not on every poll)
+                val stale = dmRes.data.filter { dm ->
+                    dm.partnerAvatarVer > 0L &&
+                        dm.partnerAvatarVer > (store.getAvatarEntry(dm.partnerPhoneHash)?.first ?: 0L)
+                }.map { it.partnerPhoneHash }
+                if (stale.isNotEmpty()) {
+                    val av = SupabaseApi.getAvatars(myHash, authHash, stale)
+                    if (av is ApiResult.Success) {
+                        for (info in av.data) store.putAvatarEntry(info.phoneHash, info.avatarVer, info.avatarB64)
+                    }
+                }
+            }
+        }
+
+        // 1b. Discover group chats I was added to & unwrap the shared group key
+        if (store.isPhoneRegistered()) {
+            val myHash = store.getMyPhoneHash()
+            val authHash = store.getAuthTokenHash()
+            val groupsRes = SupabaseApi.listMyGroups(myHash, authHash)
+            if (groupsRes is ApiResult.Success) {
+                val identity = store.getOrCreateIdentityEcdhPair()
+                for (g in groupsRes.data) {
+                    val existing = store.getRoom(g.roomHash)
+                    val secret = existing?.normalizedSecret?.takeIf { it.startsWith(CryptoManager.ECDH_PREFIX) }
+                        ?: try {
+                            if (g.wrappedKeyEnc.isBlank() || g.creatorPubSpki.isBlank()) continue
+                            val wrapKey = if (g.creatorHash == myHash) {
+                                CryptoManager.deriveAesKey(
+                                    CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, identity.publicSpkiB64, g.roomHash),
+                                    g.roomHash
+                                )
+                            } else {
+                                val dmRoom = CryptoManager.deriveDmRoomHash(myHash, g.creatorHash)
+                                CryptoManager.deriveAesKey(
+                                    CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, g.creatorPubSpki, dmRoom),
+                                    dmRoom
+                                )
+                            }
+                            CryptoManager.decryptString(g.wrappedKeyEnc, wrapKey) ?: continue
+                        } catch (_: Throwable) { continue }
+
+                    val groupKey = CryptoManager.deriveAesKey(secret, g.roomHash)
+                    val groupName = CryptoManager.decryptString(g.groupNameEnc, groupKey)
+                        ?.ifBlank { null } ?: existing?.groupName?.ifBlank { null } ?: "مجموعة وصال 👥"
+                    val preview = when {
+                        g.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
+                        g.latestDeleted -> "🚫 رسالة محذوفة"
+                        g.latestMsgType == "sticker" -> "✨ استيكر"
+                        g.latestMsgType == "image" -> "📷 صورة"
+                        g.latestMsgType == "voice" -> "🎤 رسالة صوتية"
+                        g.latestMsgType == "file" -> "📎 ملف"
+                        g.latestPayloadEnc.isNotEmpty() -> {
+                            val plain = CryptoManager.decryptString(g.latestPayloadEnc, groupKey)
+                            if (plain != null) {
+                                try { JSONObject(plain).optString("t", plain).ifBlank { "رسالة جديدة" } }
+                                catch (_: Throwable) { plain }
+                            } else "رسالة مشفّرة جديدة"
+                        }
+                        else -> existing?.lastPreview.orEmpty()
+                    }
+                    val prevNotified = existing?.lastNotifiedId ?: 0L
+                    val prevRead = maxOf(existing?.lastReadId ?: 0L, g.myLastReadId)
+                    val isFromOther = g.latestSenderId.isNotEmpty() && g.latestSenderId != deviceId
+                    val shouldAlert = isFromOther && g.unreadCount > 0 && !g.latestDeleted &&
+                        g.latestMsgId > prevNotified && g.latestMsgId > prevRead &&
+                        WesalApp.activeRoomHash != g.roomHash
+                    val updated = SavedRoom(
+                        roomHash = g.roomHash,
+                        displayCode = "",
+                        normalizedSecret = secret,
+                        customLabel = existing?.customLabel.orEmpty(),
+                        partnerName = groupName,
+                        isGroup = true,
+                        groupName = groupName,
+                        groupCreatorHash = g.creatorHash,
+                        groupMemberCount = g.memberCount,
+                        lastPreview = preview,
+                        lastMessageAt = maxOf(existing?.lastMessageAt ?: 0L, g.latestCreatedAtMs),
+                        lastMessageId = maxOf(existing?.lastMessageId ?: 0L, g.latestMsgId),
+                        lastReadId = prevRead,
+                        lastNotifiedId = if (shouldAlert) maxOf(prevNotified, g.latestMsgId) else prevNotified,
+                        unreadCount = if (WesalApp.activeRoomHash == g.roomHash) 0 else g.unreadCount,
+                        createdAt = existing?.createdAt ?: System.currentTimeMillis()
+                    )
+                    store.upsertRoom(updated)
+                    if (shouldAlert) {
+                        notifyNewMessage(context, updated, groupName, preview, g.unreadCount)
+                    }
+                }
+            }
+        }
+
+        // Persistent AI companions run on the enabling phone. This pass is
+        // deliberately before the legacy-room early return below.
+        AiCompanionEngine.processEnabledRooms(context, store)
+
+        // 2. Also poll any non-phone legacy/auto-paired rooms
+        val otherRooms = store.getRooms().filterNot { it.isPhoneDm() }
+        if (otherRooms.isEmpty()) return@withContext
+        val result = SupabaseApi.checkUnread(otherRooms, deviceId)
+        if (result !is ApiResult.Success) return@withContext
+
+        val roomMap = otherRooms.associateBy { it.roomHash }
+        for (info in result.data) {
+            val saved = roomMap[info.roomHash] ?: continue
+            if (!info.isMember) continue
+
+            val key = CryptoManager.deriveAesKey(saved.normalizedSecret, saved.roomHash)
+            val partnerName = info.partnerNameEnc
+                ?.let { CryptoManager.decryptString(it, key) }
+                ?.takeIf { it.isNotBlank() }
+                ?: saved.partnerName
+
+            val preview = when {
+                info.latestMsgId <= 0L -> saved.lastPreview
+                info.latestDeleted -> "🚫 رسالة محذوفة"
+                info.latestMsgType == "sticker" -> "✨ استيكر"
+                info.latestMsgType == "image" -> "📷 صورة جديدة"
+                info.latestMsgType == "voice" -> "🎤 رسالة صوتية"
+                info.latestMsgType == "file" -> "📎 ملف"
+                info.latestPayloadEnc.isNotEmpty() -> {
+                    val plain = CryptoManager.decryptString(info.latestPayloadEnc, key)
+                    if (plain != null) {
+                        try {
+                            JSONObject(plain).optString("t", plain).ifBlank { "رسالة جديدة" }
+                        } catch (_: Throwable) {
+                            plain
+                        }
+                    } else {
+                        "رسالة مشفّرة جديدة"
+                    }
+                }
+                else -> saved.lastPreview
+            }
+
+            val isFromPartner = info.latestSenderId.isNotEmpty() && info.latestSenderId != deviceId
+            val shouldAlert = isFromPartner &&
+                info.unreadCount > 0 &&
+                !info.latestDeleted &&
+                info.latestMsgId > saved.lastNotifiedId &&
+                info.latestMsgId > saved.lastReadId &&
+                WesalApp.activeRoomHash != saved.roomHash
+
+            store.updateRoom(saved.roomHash) { r ->
+                r.copy(
+                    partnerName = partnerName,
+                    partnerOnline = info.partnerOnline,
+                    unreadCount = if (WesalApp.activeRoomHash == r.roomHash) 0 else info.unreadCount,
+                    lastPreview = preview,
+                    lastMsgMine = if (info.latestMsgId > 0L) info.latestSenderId == deviceId else r.lastMsgMine,
+                    lastMsgRead = if (info.latestMsgId > 0L && info.latestSenderId == deviceId) {
+                        info.latestMsgId in 1..info.partnerLastReadId
+                    } else {
+                        r.lastMsgRead
+                    },
+                    lastMessageId = maxOf(r.lastMessageId, info.latestMsgId),
+                    lastMessageAt = maxOf(r.lastMessageAt, info.latestCreatedAtMs),
+                    lastNotifiedId = if (shouldAlert) maxOf(r.lastNotifiedId, info.latestMsgId) else r.lastNotifiedId
+                )
+            }
+
+            if (shouldAlert) {
+                val title = partnerName.ifBlank { saved.customLabel.ifBlank { "وصال" } }
+                notifyNewMessage(context, saved, title, preview, info.unreadCount)
+            }
+        }
+    }
+}

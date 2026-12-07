@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layoutDirection="rtl"
+    android:gravity="start"
+    android:orientation="vertical"
+    android:paddingHorizontal="14dp"
+    android:paddingTop="8dp">
+
+    <TextView
+        android:id="@+id/tvAiImgLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="4dp"
+        android:layout_marginBottom="3dp"
+        android:text="🤖 وصال AI • صورة مولّدة 🎨"
+        android:textColor="@color/brand_primary"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <ImageView
+        android:id="@+id/imgAiGenerated"
+        android:layout_width="260dp"
+        android:layout_height="260dp"
+        android:layout_gravity="start"
+        android:background="@drawable/bg_bubble_in"
+        android:contentDescription="صورة مولدة بالذكاء الاصطناعي"
+        android:scaleType="centerCrop" />
+
+    <TextView
+        android:id="@+id/tvAiImgCaption"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="start"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/bg_bubble_in"
+        android:maxWidth="300dp"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="10dp"
+        android:textColor="@color/text_on_bubble_in"
+        android:textSize="14sp" />
+</LinearLayout>

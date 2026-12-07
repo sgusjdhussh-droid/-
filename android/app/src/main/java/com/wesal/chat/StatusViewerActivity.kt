@@ -1,0 +1,491 @@
+package com.wesal.chat
+
+import android.animation.ValueAnimator
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.wesal.chat.databinding.ActivityStatusViewerBinding
+import kotlinx.coroutines.launch
+import java.io.File
+
+/**
+ * Full-screen status viewer: progress segments, auto-advance, side ⋮ menu
+ * (no close button), likes, view counts/viewers, and DM replies.
+ */
+class StatusViewerActivity : AppCompatActivity() {
+
+    private lateinit var b: ActivityStatusViewerBinding
+    private lateinit var store: LocalStore
+    private var owner: OwnerStatuses? = null
+    private var index: Int = 0
+    private val handler = Handler(Looper.getMainLooper())
+    private var progressAnimator: ValueAnimator? = null
+    private var segmentFills: List<View> = emptyList()
+
+    private val advanceRunnable = Runnable { next() }
+    private val socialById = HashMap<Long, StatusSocial>()
+    private val viewedIds = HashSet<Long>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setTheme(WesalTheme.themeRes(this))
+        b = ActivityStatusViewerBinding.inflate(layoutInflater)
+        setContentView(b.root)
+        store = LocalStore(this)
+
+        val ownerHash = intent.getStringExtra(EXTRA_OWNER_HASH).orEmpty()
+        owner = StatusRepository.ownerByHash(ownerHash)
+        val current = owner
+        if (current == null || current.items.isEmpty()) {
+            finish()
+            return
+        }
+
+        if (!current.mine) store.markStatusOwnerSeen(current.ownerHash)
+        buildSegments(current.items.size)
+        b.tvViewerName.text = if (current.mine) "حالتك" else current.ownerName
+        UiKit.avatarGradient(b.tvViewerAvatar, current.ownerHash)
+        b.tvViewerAvatar.text = current.ownerName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
+        b.zoneNext.setOnClickListener { next() }
+        b.zonePrev.setOnClickListener { prev() }
+        b.btnStatusMenu.setOnClickListener { showStatusMenu() }
+        b.btnStatusLike.setOnClickListener { toggleLike() }
+        b.btnStatusReply.setOnClickListener { replyToStatus() }
+        b.tvStatusViews.setOnClickListener { if (current.mine) showViewers() }
+
+        loadSocial(current)
+        showAt(0)
+    }
+
+    private fun buildSegments(count: Int) {
+        b.statusSegments.removeAllViews()
+        val fills = ArrayList<View>()
+        val density = resources.displayMetrics.density
+        for (i in 0 until count) {
+            val seg = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, (3.5f * density).toInt(), 1f).apply {
+                    marginStart = if (i == 0) 0 else (4 * density).toInt()
+                }
+                setBackgroundColor(0x55FFFFFF)
+            }
+            val fill = View(this).apply {
+                layoutParams = FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT)
+                setBackgroundColor(0xFFFFFFFF.toInt())
+            }
+            seg.addView(fill)
+            fills.add(fill)
+            b.statusSegments.addView(seg)
+        }
+        segmentFills = fills
+    }
+
+    private fun showAt(i: Int) {
+        val current = owner ?: return
+        if (i !in current.items.indices) {
+            finish()
+            return
+        }
+        index = i
+        val bundle = current.items[i]
+        val content = bundle.content
+
+        handler.removeCallbacks(advanceRunnable)
+        progressAnimator?.cancel()
+        b.vvStatus.stopPlayback()
+
+        for ((idx, fill) in segmentFills.withIndex()) {
+            fill.layoutParams = fill.layoutParams.apply {
+                width = when {
+                    idx < i -> (fill.parent as View).width
+                    else -> 0
+                }
+            }
+        }
+
+        b.ivStatusMedia.visibility = View.GONE
+        b.vvStatus.visibility = View.GONE
+        b.tvStatusText.visibility = View.GONE
+        b.bgStatusGradient.visibility = View.GONE
+        b.btnMusic.visibility = View.GONE
+        b.tvStatusCaption.visibility = View.GONE
+
+        applySocial(bundle)
+        recordView(bundle)
+
+        b.tvViewerTime.text = "⏳ بتنتهي ${TimeFormatter.formatRoomListTime(bundle.post.expiresAtMs)} • ${TimeFormatter.formatRoomListTime(bundle.post.createdAtMs)}"
+        b.btnMusic.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content.musicUrl)))
+            } catch (_: Throwable) {
+                Toast.makeText(this, "تعذر فتح الرابط", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        when (content.kind) {
+            "photo" -> {
+                if (content.text.isNotBlank()) {
+                    b.tvStatusCaption.text = content.text
+                    b.tvStatusCaption.visibility = View.VISIBLE
+                }
+                val bmp = MediaHelper.decodeBase64Bitmap(content.mediaBase64, 1400)
+                if (bmp != null) {
+                    b.ivStatusMedia.setImageBitmap(bmp)
+                    b.ivStatusMedia.visibility = View.VISIBLE
+                }
+                startProgress(5_000L)
+            }
+            "video" -> {
+                if (content.text.isNotBlank()) {
+                    b.tvStatusCaption.text = content.text
+                    b.tvStatusCaption.visibility = View.VISIBLE
+                }
+                try {
+                    val bytes = Base64.decode(content.mediaBase64, Base64.DEFAULT)
+                    val tmp = File.createTempFile("wesal_status", ".mp4", cacheDir)
+                    tmp.writeBytes(bytes)
+                    b.vvStatus.visibility = View.VISIBLE
+                    b.vvStatus.setVideoPath(tmp.absolutePath)
+                    b.vvStatus.setOnCompletionListener { next() }
+                    b.vvStatus.setOnPreparedListener { mp ->
+                        startProgress((mp.duration).toLong().coerceIn(1_000L, 120_000L))
+                        b.vvStatus.start()
+                    }
+                    b.vvStatus.setOnErrorListener { _, _, _ ->
+                        Toast.makeText(this, "تعذر تشغيل الفيديو", Toast.LENGTH_SHORT).show()
+                        next()
+                        true
+                    }
+                } catch (_: Throwable) {
+                    next()
+                }
+            }
+            "music" -> {
+                b.bgStatusGradient.visibility = View.VISIBLE
+                b.tvStatusText.visibility = View.VISIBLE
+                b.tvStatusText.text = content.text.ifBlank { "🎵" }
+                b.btnMusic.visibility = if (content.musicUrl.isNotBlank()) View.VISIBLE else View.GONE
+                startProgress(8_000L)
+            }
+            else -> {
+                b.bgStatusGradient.visibility = View.VISIBLE
+                b.tvStatusText.visibility = View.VISIBLE
+                b.tvStatusText.text = content.text
+                startProgress(5_000L)
+            }
+        }
+    }
+
+    private fun startProgress(durationMs: Long) {
+        val fill = segmentFills.getOrNull(index) ?: return
+        val segWidth = (fill.parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        progressAnimator?.cancel()
+        progressAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = durationMs
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                val f = it.animatedValue as Float
+                fill.layoutParams = fill.layoutParams.apply { width = (segWidth * f).toInt() }
+            }
+            start()
+        }
+        handler.removeCallbacks(advanceRunnable)
+        if (!UiKit.animationsEnabled(this)) {
+            // Reduced motion: no auto-advance pressure, longer dwell
+            handler.postDelayed(advanceRunnable, durationMs + 4_000L)
+        } else {
+            handler.postDelayed(advanceRunnable, durationMs)
+        }
+    }
+
+    private fun next() {
+        val current = owner ?: return
+        if (index + 1 >= current.items.size) finish() else showAt(index + 1)
+    }
+
+    private fun prev() {
+        if (index > 0) showAt(index - 1)
+    }
+
+    private fun loadSocial(current: OwnerStatuses) {
+        if (!store.isPhoneRegistered()) return
+        val ids = current.items.map { it.post.id }.filter { it > 0L }
+        if (ids.isEmpty()) return
+        lifecycleScope.launch {
+            val res = SupabaseApi.statusSocial(store.getMyPhoneHash(), store.getAuthTokenHash(), ids)
+            if (res is ApiResult.Success) {
+                for (item in res.data) socialById[item.statusId] = item
+                owner?.items?.getOrNull(index)?.let { applySocial(it) }
+            }
+        }
+    }
+
+    private fun applySocial(bundle: StatusBundle) {
+        val current = owner ?: return
+        val social = socialById[bundle.post.id]
+        val liked = social?.likedByMe == true
+        val likes = social?.likes ?: 0
+        b.btnStatusLike.text = if (liked) "❤️ $likes" else "🤍 لايك" + if (likes > 0) " $likes" else ""
+        if (current.mine) {
+            b.tvStatusViews.visibility = View.VISIBLE
+            b.tvStatusViews.text = "👁 ${social?.views ?: 0}   ❤️ ${social?.likes ?: 0}"
+        } else {
+            b.tvStatusViews.visibility = View.GONE
+        }
+        b.btnStatusReply.text = if (current.mine) "💬 الردود" else "💬 رد"
+    }
+
+    private fun recordView(bundle: StatusBundle) {
+        val current = owner ?: return
+        if (current.mine || !store.isPhoneRegistered()) return
+        if (!viewedIds.add(bundle.post.id)) return
+        lifecycleScope.launch {
+            val res = SupabaseApi.statusEvent(store.getMyPhoneHash(), store.getAuthTokenHash(), bundle.post.id, "view")
+            if (res is ApiResult.Success) {
+                val prev = socialById[bundle.post.id]
+                socialById[bundle.post.id] = (prev ?: res.data).copy(views = res.data.views, likes = res.data.likes)
+            }
+        }
+    }
+
+    private fun toggleLike() {
+        val current = owner ?: return
+        val bundle = current.items.getOrNull(index) ?: return
+        if (!store.isPhoneRegistered()) {
+            Toast.makeText(this, "سجّل برقم هاتفك الأول", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // optimistic heart pop + floating hearts (the pamper moment)
+        UiKit.pop(b.btnStatusLike)
+        spawnFloatingHearts()
+        lifecycleScope.launch {
+            val res = SupabaseApi.statusEvent(store.getMyPhoneHash(), store.getAuthTokenHash(), bundle.post.id, "like")
+            if (res is ApiResult.Success) {
+                val prev = socialById[bundle.post.id]
+                socialById[bundle.post.id] = (prev ?: res.data).copy(
+                    likedByMe = res.data.likedByMe, likes = res.data.likes, views = res.data.views
+                )
+                applySocial(bundle)
+            }
+        }
+    }
+
+    private fun spawnFloatingHearts() {
+        if (!UiKit.animationsEnabled(this)) return
+        val density = resources.displayMetrics.density
+        repeat(5) { i ->
+            val heart = TextView(this).apply {
+                text = if (i % 2 == 0) "❤️" else "💜"
+                textSize = 18f + i * 2f
+                alpha = 0.95f
+            }
+            val lp = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
+                bottomMargin = (86 * density).toInt()
+                marginStart = ((i - 2) * 26 * density).toInt()
+            }
+            b.statusRoot.addView(heart, lp)
+            heart.animate()
+                .translationY(-(150 + i * 34) * density)
+                .translationX(((i % 3) - 1) * 18 * density)
+                .alpha(0f)
+                .setDuration(850L + i * 130L)
+                .setStartDelay(i * 70L)
+                .withEndAction { b.statusRoot.removeView(heart) }
+                .start()
+        }
+    }
+
+    /** Reply: opens the DM with the owner, prefilled as a status reply (or explains for my own). */
+    private fun replyToStatus() {
+        val current = owner ?: return
+        if (current.mine) {
+            showViewers()
+            return
+        }
+        val bundle = current.items.getOrNull(index)
+        val snippet = bundle?.content?.text?.take(60).orEmpty()
+        val draft = if (snippet.isNotBlank()) "↩️ ردًا على حالتك: «$snippet»\n" else "↩️ ردًا على حالتك: "
+        val target = PhoneUser(
+            phoneHash = current.ownerHash,
+            phoneDisplay = "",
+            displayName = current.ownerName,
+            identityPubSpki = bundle?.post?.ownerPubSpki.orEmpty()
+        )
+        lifecycleScope.launch {
+            val roomHash = DmLauncher.ensureDmRoom(store, target, current.ownerName)
+            if (roomHash != null) {
+                DmLauncher.openChat(this@StatusViewerActivity, roomHash, draft)
+                finish()
+            } else {
+                Toast.makeText(this@StatusViewerActivity, "تعذر فتح المحادثة — اتأكد من الإنترنت", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun showViewers() {
+        val current = owner ?: return
+        val bundle = current.items.getOrNull(index) ?: return
+        val social = socialById[bundle.post.id]
+        val viewers = social?.viewers.orEmpty()
+        val likers = social?.likers.orEmpty()
+        // WhatsApp-style sheet: avatar rows for who viewed and who liked.
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(6), dp(20), dp(6))
+        }
+        fun sectionTitle(text: String) {
+            column.addView(TextView(this).apply {
+                this.text = text
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(this@StatusViewerActivity, R.color.brand_primary))
+                setPadding(0, dp(10), 0, dp(4))
+            })
+        }
+        fun personRow(info: StatusViewerInfo) {
+            val row = LinearLayout(this@StatusViewerActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, dp(5), 0, dp(5))
+            }
+            val name = info.displayName.ifBlank { "صديق" }
+            val avatar = TextView(this@StatusViewerActivity).apply {
+                text = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
+                textSize = 16f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(android.graphics.Color.WHITE)
+                gravity = android.view.Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            }
+            UiKit.avatarGradient(avatar, info.phoneHash)
+            store.avatarBitmap(info.phoneHash)?.let { bmp ->
+                avatar.text = ""
+                avatar.background = android.graphics.drawable.BitmapDrawable(resources, bmp)
+            }
+            row.addView(avatar)
+            val texts = LinearLayout(this@StatusViewerActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) }
+            }
+            texts.addView(TextView(this@StatusViewerActivity).apply {
+                text = name
+                textSize = 14.5f
+                setTextColor(ContextCompat.getColor(this@StatusViewerActivity, R.color.text_primary))
+            })
+            if (info.atMs > 0) {
+                texts.addView(TextView(this@StatusViewerActivity).apply {
+                    text = TimeFormatter.formatRoomListTime(info.atMs)
+                    textSize = 11.5f
+                    setTextColor(ContextCompat.getColor(this@StatusViewerActivity, R.color.text_secondary))
+                })
+            }
+            row.addView(texts)
+            column.addView(row)
+        }
+        sectionTitle("👁 شافوها (${social?.views ?: 0})")
+        if (viewers.isEmpty()) {
+            column.addView(TextView(this).apply { text = "لسه محدش شاف الحالة دي"; textSize = 13f })
+        } else viewers.forEach { personRow(it) }
+        sectionTitle("❤️ عملوا لايك (${social?.likes ?: 0})")
+        if (likers.isEmpty()) {
+            column.addView(TextView(this).apply { text = "لسه مفيش لايكات"; textSize = 13f })
+        } else likers.forEach { personRow(it) }
+        val scroll = android.widget.ScrollView(this).apply { addView(column) }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("إحصائيات الحالة")
+            .setView(scroll)
+            .setPositiveButton("تمام", null)
+            .show()
+        // fill any missing avatars for next open + refresh counts
+        val missing = (viewers + likers).map { it.phoneHash }.distinct()
+            .filter { store.getAvatarEntry(it) == null }
+        if (missing.isNotEmpty()) {
+            lifecycleScope.launch {
+                val av = SupabaseApi.getAvatars(store.getMyPhoneHash(), store.getAuthTokenHash(), missing)
+                if (av is ApiResult.Success) for (info in av.data) store.putAvatarEntry(info.phoneHash, info.avatarVer, info.avatarB64)
+            }
+        }
+        loadSocial(current)
+    }
+
+    private fun showStatusMenu() {
+        val current = owner ?: return
+        val popup = android.widget.PopupMenu(this, b.btnStatusMenu)
+        if (current.mine) {
+            popup.menu.add(0, 1, 0, "👁 مين شاف حالتي واللايكات")
+            popup.menu.add(0, 2, 1, "🗑 حذف الحالة")
+        } else {
+            popup.menu.add(0, 3, 0, "❤️ لايك")
+            popup.menu.add(0, 4, 1, "💬 رد على الحالة")
+        }
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> showViewers()
+                2 -> deleteCurrent()
+                3 -> toggleLike()
+                4 -> replyToStatus()
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun deleteCurrent() {
+        val current = owner ?: return
+        val bundle = current.items.getOrNull(index) ?: return
+        lifecycleScope.launch {
+            val res = SupabaseApi.deleteStatus(store.getMyPhoneHash(), store.getAuthTokenHash(), bundle.post.id)
+            if (res is ApiResult.Success) {
+                Toast.makeText(this@StatusViewerActivity, "تم حذف الحالة ✓", Toast.LENGTH_SHORT).show()
+                val remaining = current.items.filterIndexed { i, _ -> i != index }
+                if (remaining.isEmpty()) {
+                    StatusRepository.owners = StatusRepository.owners.filter { it.ownerHash != current.ownerHash }
+                    finish()
+                } else {
+                    owner = current.copy(items = remaining)
+                    StatusRepository.owners = StatusRepository.owners.map {
+                        if (it.ownerHash == current.ownerHash) owner!! else it
+                    }
+                    buildSegments(remaining.size)
+                    showAt(index.coerceAtMost(remaining.size - 1))
+                }
+            } else {
+                Toast.makeText(this@StatusViewerActivity, "تعذر حذف الحالة", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(advanceRunnable)
+        progressAnimator?.pause()
+        try { if (b.vvStatus.isPlaying) b.vvStatus.pause() } catch (_: Throwable) {
+        }
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(advanceRunnable)
+        progressAnimator?.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_OWNER_HASH = "extra_status_owner_hash"
+    }
+}

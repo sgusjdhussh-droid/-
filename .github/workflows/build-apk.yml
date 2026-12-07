@@ -1,0 +1,248 @@
+name: Build Wesal Android APK
+
+on:
+  push:
+    branches:
+      - 'arena/73910536-repo'
+      - 'main'
+    paths:
+      - 'android/**'
+      - 'scripts/smoke_test_supabase.py'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Run Kotlin unit tests
+        working-directory: android
+        run: |
+          set +e
+          gradle testDebugUnitTest --no-daemon > /tmp/test.log 2>&1
+          CODE=$?
+          tail -n 60 /tmp/test.log
+          if [ $CODE -ne 0 ]; then
+            echo "### Kotlin/unit test failure log (tail)" >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 160 /tmp/test.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            python3 -c "
+          import re
+          lines=open('/tmp/test.log',errors='ignore').read().splitlines()
+          keep=[l for l in lines if ('e: ' in l or 'FAILED' in l or 'error:' in l or 'Exception' in l or 'What went wrong' in l or 'Execution failed' in l)]
+          msg='%0A'.join(keep[-40:]) or '%0A'.join(lines[-40:])
+          msg=msg.replace('%','%25').replace('\r','%0D')
+          print('::error title=Unit test failure::'+msg)
+          "
+            # Also surface JUnit XML failures if present
+            for f in app/build/test-results/testDebugUnitTest/*.xml; do
+              [ -f "$f" ] && grep -o '<testcase[^>]*>[^<]*<failure[^>]*>[^<]*' "$f" | head -5 || true
+            done
+            exit $CODE
+          fi
+
+      - name: Restore signing cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wesal-signing-cache
+          key: wesal-signing-v1
+
+      - name: Prepare Android signing keystore
+        working-directory: android
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WESAL_KEYSTORE_BASE64: ${{ secrets.WESAL_KEYSTORE_BASE64 }}
+          WESAL_KEYSTORE_PASS: ${{ secrets.WESAL_KEYSTORE_PASS }}
+          WESAL_KEY_ALIAS: ${{ secrets.WESAL_KEY_ALIAS }}
+          WESAL_KEY_PASS: ${{ secrets.WESAL_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          # Signing continuity is mandatory: Android refuses to install an
+          # update signed with a different certificate ("App not installed").
+          # Resolution order:
+          #   1) proper GitHub Secrets, if the owner ever adds them;
+          #   2) Actions cache (not publicly readable);
+          #   3) a private DRAFT release used only as a signing vault
+          #      (draft releases are invisible to the public);
+          #   4) the one-time generated keystore artifact;
+          #   5) generate once here, then persist it to cache + vault so
+          #      every later build reuses exactly the same key.
+          VAULT_TAG="wesal-signing-vault"
+          CACHE_DIR="$RUNNER_TEMP/wesal-signing-cache"
+          LIVE_DIR="$RUNNER_TEMP/wesal-signing-live"
+          mkdir -p "$CACHE_DIR" "$LIVE_DIR"
+          SOURCE=""
+
+          extract_signing_dir() {
+            local src="$1"
+            local jks pass=""
+            jks=$(find "$src" -name 'wesal-release.jks' | head -n 1 || true)
+            [ -n "$jks" ] || return 1
+            if [ -f "$src/github-secrets-values.txt" ]; then
+              pass=$(grep '^WESAL_KEYSTORE_PASS=' "$src/github-secrets-values.txt" | head -n 1 | cut -d= -f2- || true)
+            fi
+            if [ -z "$pass" ] && [ -f "$src/pass.txt" ]; then
+              pass=$(cat "$src/pass.txt")
+            fi
+            if [ -z "$pass" ]; then
+              local found_pass
+              found_pass=$(find "$src" -name 'pass.txt' | head -n 1 || true)
+              [ -n "$found_pass" ] && pass=$(cat "$found_pass")
+            fi
+            [ -n "$pass" ] || return 1
+            cp "$jks" "$LIVE_DIR/wesal-release.jks"
+            printf '%s' "$pass" > "$LIVE_DIR/pass.txt"
+            return 0
+          }
+
+          if [ -n "$WESAL_KEYSTORE_BASE64" ]; then
+            printf '%s' "$WESAL_KEYSTORE_BASE64" | base64 -d > "$LIVE_DIR/wesal-release.jks"
+            printf '%s' "${WESAL_KEYSTORE_PASS:-wesal2026}" > "$LIVE_DIR/pass.txt"
+            SOURCE="github-secrets"
+          elif extract_signing_dir "$CACHE_DIR"; then
+            SOURCE="actions-cache"
+          elif gh release download "$VAULT_TAG" --dir "$LIVE_DIR/vault-download" >/dev/null 2>&1 && extract_signing_dir "$LIVE_DIR/vault-download"; then
+            SOURCE="draft-release-vault"
+          else
+            ART_ID=$(gh api "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
+              --jq '[.artifacts[] | select(.expired == false and (.name == "wesal-permanent-signing-key-keep-private" or .name == "wesal-signing-backup"))] | sort_by(.created_at) | last | .id // empty' || true)
+            if [ -n "$ART_ID" ] && gh api "repos/${{ github.repository }}/actions/artifacts/$ART_ID/zip" > "$LIVE_DIR/signing.zip" \
+              && mkdir -p "$LIVE_DIR/artifact-download" \
+              && unzip -q -o "$LIVE_DIR/signing.zip" -d "$LIVE_DIR/artifact-download" \
+              && extract_signing_dir "$LIVE_DIR/artifact-download"; then
+              SOURCE="one-time-artifact"
+            fi
+          fi
+
+          if [ -z "$SOURCE" ]; then
+            printf '%s' "wesal2026" > "$LIVE_DIR/pass.txt"
+            keytool -genkeypair -noprompt \
+              -keystore "$LIVE_DIR/wesal-release.jks" \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias wesal \
+              -storepass wesal2026 \
+              -keypass wesal2026 \
+              -dname "CN=Wesal Chat, OU=Mobile, O=Wesal, L=Cairo, C=EG"
+            SOURCE="generated-and-persisted"
+          fi
+
+          test -s "$LIVE_DIR/wesal-release.jks"
+          test -s "$LIVE_DIR/pass.txt"
+          cp "$LIVE_DIR/wesal-release.jks" app/wesal-release.jks
+          PASS=$(cat "$LIVE_DIR/pass.txt")
+          echo "KEYSTORE_PASS=$PASS" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=wesal" >> "$GITHUB_ENV"
+          echo "KEY_PASS=$PASS" >> "$GITHUB_ENV"
+          echo "SIGNING_SOURCE=$SOURCE" >> "$GITHUB_ENV"
+          echo "Signing key source: $SOURCE"
+          echo "### Wesal signing" >> "$GITHUB_STEP_SUMMARY"
+          echo "Signing key source: \`$SOURCE\`" >> "$GITHUB_STEP_SUMMARY"
+
+          # Keep the cache warm for later builds.
+          cp "$LIVE_DIR/wesal-release.jks" "$CACHE_DIR/wesal-release.jks"
+          cp "$LIVE_DIR/pass.txt" "$CACHE_DIR/pass.txt"
+
+          # Persist into the private draft-release vault if it does not
+          # already hold this key. Draft releases are not public and are
+          # ignored by the app's "latest release" update checker.
+          if ! gh release view "$VAULT_TAG" >/dev/null 2>&1; then
+            {
+              echo "WESAL_KEYSTORE_PASS=$PASS"
+              echo "WESAL_KEY_ALIAS=wesal"
+              echo "WESAL_KEY_PASS=$PASS"
+            } > "$LIVE_DIR/github-secrets-values.txt"
+            gh release create "$VAULT_TAG" \
+              "$LIVE_DIR/wesal-release.jks" \
+              "$LIVE_DIR/github-secrets-values.txt" \
+              --draft \
+              --target "${{ github.sha }}" \
+              --title "Wesal signing vault — DO NOT PUBLISH" \
+              --notes "Private signing-key vault for Wesal CI. Never publish this draft release." \
+              || echo "Vault creation skipped (it may already exist)."
+          fi
+
+      - name: Build signed Release APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APK signature and metadata
+        working-directory: android
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK_PATH"
+          ls -lh "$APK_PATH"
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_PATH"
+          "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | head -n 15
+          SIGNER=$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$APK_PATH" | grep -m1 'certificate SHA-256 digest' | sed 's/.*: //')
+          test -n "$SIGNER"
+          echo "Wesal signer certificate SHA-256: $SIGNER" | tee ../APK_SIGNER_SHA256.txt
+          echo "### Wesal APK signer" >> "$GITHUB_STEP_SUMMARY"
+          echo "Signer certificate SHA-256: \`$SIGNER\`" >> "$GITHUB_STEP_SUMMARY"
+          cp "$APK_PATH" ../Wesal-v1.57.1.apk
+          cd ..
+          sha256sum Wesal-v1.57.1.apk | tee Wesal-v1.57.1.apk.sha256
+
+      - name: Live Supabase REST RPC smoke test
+        run: |
+          python3 scripts/smoke_test_supabase.py
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wesal-v1.57.1-apk
+          path: |
+            Wesal-v1.57.1.apk
+            Wesal-v1.57.1.apk.sha256
+            APK_SIGNER_SHA256.txt
+          retention-days: 90
+
+      - name: Publish public GitHub Release for direct Android download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="wesal-v1.57.1"
+          SIZE=$(du -h Wesal-v1.57.1.apk | cut -f1)
+          SHA=$(cut -d' ' -f1 Wesal-v1.57.1.apk.sha256)
+          cat > release-notes.md <<EOF
+          تطبيق **وصال (Wesal) v1.57.1** — حسابك برقم هاتفك الشخصي! 📱🔒
+
+          **الجديد في v1.57.1 (أداء أسرع ⚡):**
+          - الشاشة الرئيسية كانت بتعيد رسم قائمة المحادثات كل 8 ثواني حتى من غير تغيير — دلوقتي بتتحدث بس لما حاجة تتغير فعلًا.
+          - مع إصلاحات v1.57.0 (إيقاف إعادة رسم المحادثة كل ثانيتين + تخفيف فحوصات الخلفية): فتح أسرع، تمرير أنعم، وبطارية أهدى.
+          - الحجم: ${SIZE} | SHA-256: \`${SHA}\`
+
+          **ملاحظة التحديث:** من v1.48.0 وطالع كل الإصدارات بنفس مفتاح التوقيع الدائم، فالتحديث بيتثبت فوق النسخة الحالية من إشعار التحديث مباشرة. التثبيت فوق أي نسخة أقدم من v1.48.0 ما زال مرفوضًا من أندرويد نفسه لاختلاف التوقيع القديم المؤقت.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" Wesal-v1.57.1.apk Wesal-v1.57.1.apk.sha256 APK_SIGNER_SHA256.txt --clobber
+            gh release edit "$TAG" --title "وصال (Wesal) v1.57.1 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
+          else
+            gh release create "$TAG" Wesal-v1.57.1.apk Wesal-v1.57.1.apk.sha256 APK_SIGNER_SHA256.txt \
+              --target "${{ github.sha }}" \
+              --title "وصال (Wesal) v1.57.1 — حساب برقم الهاتف APK" \
+              --notes-file release-notes.md \
+              --latest
+          fi

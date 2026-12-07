@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3D round send button: shadow base + glossy violet top -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="#3D1470" />
+        </shape>
+    </item>
+    <item android:bottom="3dp">
+        <shape android:shape="oval">
+            <gradient
+                android:angle="135"
+                android:startColor="@color/brand_gradient_start"
+                android:endColor="@color/brand_gradient_end"
+                android:type="linear" />
+        </shape>
+    </item>
+</layer-list>

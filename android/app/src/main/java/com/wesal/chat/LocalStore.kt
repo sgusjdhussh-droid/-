@@ -1,0 +1,952 @@
+package com.wesal.chat
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+class LocalStore(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("wesal_prefs", Context.MODE_PRIVATE)
+    private val cacheDir = File(appContext.filesDir, "rooms_cache").apply { mkdirs() }
+
+    @Synchronized
+    fun getOrCreateDeviceId(): String {
+        val existing = prefs.getString(KEY_DEVICE_ID, null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = "and_" + UUID.randomUUID().toString().replace("-", "")
+        prefs.edit().putString(KEY_DEVICE_ID, created).apply()
+        return created
+    }
+
+    @Synchronized
+    fun setDeviceId(accountId: String) {
+        prefs.edit().putString(KEY_DEVICE_ID, accountId).apply()
+    }
+
+    fun getDisplayName(): String = prefs.getString(KEY_DISPLAY_NAME, "")?.trim().orEmpty()
+
+    fun setDisplayName(name: String) {
+        prefs.edit().putString(KEY_DISPLAY_NAME, name.trim()).apply()
+    }
+
+    // --- Public avatars cache (hash -> version + base64), filled on demand ---
+    fun getAvatarEntry(phoneHash: String): Pair<Long, String>? {
+        if (phoneHash.isBlank()) return null
+        val raw = prefs.getString(KEY_AVATARS, null) ?: return null
+        return try {
+            val entry = org.json.JSONObject(raw).optJSONObject(phoneHash) ?: return null
+            val b64 = entry.optString("b", "")
+            if (b64.isBlank()) null else entry.optLong("v", 0L) to b64
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun putAvatarEntry(phoneHash: String, ver: Long, base64: String) {
+        if (phoneHash.isBlank() || base64.isBlank()) return
+        try {
+            val root = prefs.getString(KEY_AVATARS, null)?.let { org.json.JSONObject(it) } ?: org.json.JSONObject()
+            root.put(phoneHash, org.json.JSONObject().apply {
+                put("v", ver)
+                put("b", base64)
+            })
+            // keep the cache bounded: drop oldest-ish entries beyond 60 people
+            if (root.length() > 60) {
+                val keys = root.keys()
+                while (root.length() > 60 && keys.hasNext()) root.remove(keys.next())
+            }
+            prefs.edit().putString(KEY_AVATARS, root.toString()).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Decoded avatar bitmap for a user hash, or null (letter avatar then). */
+    fun avatarBitmap(phoneHash: String): android.graphics.Bitmap? {
+        val b64 = getAvatarEntry(phoneHash)?.second ?: return null
+        return try {
+            val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Local profile photo (my avatar). JPEG lives in filesDir/profile_photo.jpg; version busts caches. */
+    fun profilePhotoFile(): File = File(appContext.filesDir, "profile_photo.jpg")
+
+    fun hasProfilePhoto(): Boolean = profilePhotoFile().exists() && profilePhotoFile().length() > 0
+
+    fun getProfilePhotoVersion(): Long = prefs.getLong(KEY_PROFILE_PHOTO_VER, 0L)
+
+    fun bumpProfilePhotoVersion() {
+        prefs.edit().putLong(KEY_PROFILE_PHOTO_VER, System.currentTimeMillis()).apply()
+    }
+
+    fun clearProfilePhoto() {
+        runCatching { profilePhotoFile().delete() }
+        bumpProfilePhotoVersion()
+    }
+
+    /** Voice playback speed: 0=1×, 1=1.5×, 2=2×. */
+    fun getVoiceSpeedIndex(): Int = prefs.getInt(KEY_VOICE_SPEED, 0).coerceIn(0, 2)
+
+    fun setVoiceSpeedIndex(index: Int) {
+        prefs.edit().putInt(KEY_VOICE_SPEED, index.coerceIn(0, 2)).apply()
+    }
+
+    /** User-picked app accent key (violet is the original Wesal identity). */
+    fun getAccentKey(): String = prefs.getString(KEY_ACCENT, "violet") ?: "violet"
+
+    fun setAccentKey(key: String) {
+        prefs.edit().putString(KEY_ACCENT, key).apply()
+    }
+
+    /** Private account: strangers must be accepted friends before DMing me. */
+    fun isAccountPrivate(): Boolean = prefs.getBoolean(KEY_ACCOUNT_PRIVATE, false)
+
+    fun setAccountPrivate(value: Boolean) {
+        prefs.edit().putBoolean(KEY_ACCOUNT_PRIVATE, value).apply()
+    }
+
+    fun isSendSoundEnabled(): Boolean = prefs.getBoolean(KEY_SEND_SOUND, true)
+
+    /** Data saver: lighter images + slower status refresh = less mobile data. */
+    fun isDataSaver(): Boolean = prefs.getBoolean(KEY_DATA_SAVER, false)
+
+    // ---- voice-note transcripts (record -> text), per message ----
+    fun getVoiceTranscript(key: String): String {
+        val obj = try { JSONObject(prefs.getString("voice_transcripts", "{}") ?: "{}") } catch (_: Throwable) { JSONObject() }
+        return obj.optString(key, "")
+    }
+
+    fun setVoiceTranscript(key: String, text: String) {
+        val obj = try { JSONObject(prefs.getString("voice_transcripts", "{}") ?: "{}") } catch (_: Throwable) { JSONObject() }
+        obj.put(key, text)
+        prefs.edit().putString("voice_transcripts", obj.toString()).apply()
+    }
+
+    fun getAllVoiceTranscripts(): Map<String, String> {
+        val obj = try { JSONObject(prefs.getString("voice_transcripts", "{}") ?: "{}") } catch (_: Throwable) { return emptyMap() }
+        val out = HashMap<String, String>()
+        val it = obj.keys()
+        while (it.hasNext()) { val k = it.next(); out[k] = obj.optString(k, "") }
+        return out
+    }
+
+    // ---- away auto-reply ("I'm offline now", once per chat) ----
+    fun isAwayMode(): Boolean = prefs.getBoolean("away_mode", false)
+    fun setAwayMode(v: Boolean) { prefs.edit().putBoolean("away_mode", v).apply() }
+    fun getAwayText(): String = prefs.getString("away_text", "🌙 صاحب الحساب قافل دلوقتي، هيرد عليك أول ما يفتح التطبيق") ?: "🌙 صاحب الحساب قافل دلوقتي"
+    fun setAwayText(v: String) { prefs.edit().putString("away_text", v).apply() }
+    fun getAwayReplied(): Map<String, Long> {
+        val obj = try { JSONObject(prefs.getString("away_replied", "{}") ?: "{}") } catch (_: Throwable) { return emptyMap() }
+        val out = HashMap<String, Long>()
+        val it = obj.keys()
+        while (it.hasNext()) { val k = it.next(); out[k] = obj.optLong(k, 0L) }
+        return out
+    }
+    fun setAwayReplied(roomHash: String, lastMsgId: Long) {
+        val obj = try { JSONObject(prefs.getString("away_replied", "{}") ?: "{}") } catch (_: Throwable) { JSONObject() }
+        obj.put(roomHash, lastMsgId)
+        prefs.edit().putString("away_replied", obj.toString()).apply()
+    }
+    fun clearAwayReplied(roomHash: String) {
+        val obj = try { JSONObject(prefs.getString("away_replied", "{}") ?: "{}") } catch (_: Throwable) { JSONObject() }
+        obj.remove(roomHash)
+        prefs.edit().putString("away_replied", obj.toString()).apply()
+    }
+    fun clearAllAwayReplied() { prefs.edit().remove("away_replied").apply() }
+
+    // ---- update prompt throttling ----
+    fun updatePromptHandled(version: String): Boolean =
+        prefs.getString("upd_prompted_ver", "") == version &&
+            System.currentTimeMillis() - prefs.getLong("upd_prompted_at", 0L) < 24 * 3600_000L
+    fun markUpdatePrompted(version: String) {
+        prefs.edit().putString("upd_prompted_ver", version).putLong("upd_prompted_at", System.currentTimeMillis()).apply()
+    }
+
+    // ---- file sending settings ----
+    fun getFileMaxMb(): Int = prefs.getInt("file_max_mb", 50)
+    fun setFileMaxMb(v: Int) { prefs.edit().putInt("file_max_mb", v).apply() }
+    fun isFileWifiOnly(): Boolean = prefs.getBoolean("file_wifi_only", false)
+    fun setFileWifiOnly(v: Boolean) { prefs.edit().putBoolean("file_wifi_only", v).apply() }
+
+    fun getLastUpdateCheckAt(): Long = prefs.getLong("upd_last_check_at", 0L)
+    fun setLastUpdateCheckAt(v: Long) { prefs.edit().putLong("upd_last_check_at", v).apply() }
+
+    // ---- one-notification-per-version + downloadable update state ----
+    fun getUpdateNotifiedVersion(): String = prefs.getString("upd_notified_ver", "") ?: ""
+    fun setUpdateNotifiedVersion(v: String) { prefs.edit().putString("upd_notified_ver", v).apply() }
+    fun getUpdateReadyVersion(): String = prefs.getString("upd_ready_ver", "") ?: ""
+    fun setUpdateReadyVersion(v: String) { prefs.edit().putString("upd_ready_ver", v).apply() }
+    fun saveUpdateInfo(info: UpdateChecker.UpdateInfo) {
+        prefs.edit()
+            .putString("upd_info_ver", info.version)
+            .putString("upd_info_url", info.downloadUrl)
+            .putString("upd_info_sha", info.expectedSha256)
+            .putLong("upd_info_size", info.expectedSize)
+            .apply()
+    }
+    fun getSavedUpdateInfo(): UpdateChecker.UpdateInfo? {
+        val url = prefs.getString("upd_info_url", "") ?: ""
+        if (url.isBlank()) return null
+        return UpdateChecker.UpdateInfo(
+            version = prefs.getString("upd_info_ver", "") ?: "",
+            downloadUrl = url,
+            notes = "",
+            expectedSize = prefs.getLong("upd_info_size", -1L),
+            expectedSha256 = prefs.getString("upd_info_sha", "") ?: ""
+        )
+    }
+
+    fun isAiVoiceReplies(): Boolean = prefs.getBoolean("ai_voice_replies", false)
+    fun setAiVoiceReplies(v: Boolean) { prefs.edit().putBoolean("ai_voice_replies", v).apply() }
+
+    // ---- persistent in-chat AI companion (explicitly enabled per room) ----
+    fun isAiCompanionEnabled(roomHash: String): Boolean =
+        prefs.getBoolean("ai_companion_enabled_$roomHash", false)
+
+    fun setAiCompanionEnabled(roomHash: String, enabled: Boolean) {
+        prefs.edit().putBoolean("ai_companion_enabled_$roomHash", enabled).apply()
+    }
+
+    fun getAiCompanionLastHandledId(roomHash: String): Long =
+        prefs.getLong("ai_companion_handled_$roomHash", 0L)
+
+    fun setAiCompanionLastHandledId(roomHash: String, messageId: Long) {
+        val current = getAiCompanionLastHandledId(roomHash)
+        if (messageId > current) {
+            prefs.edit().putLong("ai_companion_handled_$roomHash", messageId).apply()
+        }
+    }
+
+    fun getAiCompanionRoomHashes(): List<String> = prefs.all.keys
+        .filter { it.startsWith("ai_companion_enabled_") }
+        .map { it.removePrefix("ai_companion_enabled_") }
+        .filter { isAiCompanionEnabled(it) }
+
+    fun setDataSaver(value: Boolean) {
+        prefs.edit().putBoolean(KEY_DATA_SAVER, value).apply()
+    }
+
+    fun setSendSoundEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SEND_SOUND, value).apply()
+    }
+
+    /** Status owners whose stories I already watched (grey ring, WhatsApp-style). */
+    fun isStatusOwnerSeen(ownerHash: String): Boolean =
+        prefs.getStringSet(KEY_SEEN_STATUS_OWNERS, emptySet())?.contains(ownerHash) == true
+
+    fun markStatusOwnerSeen(ownerHash: String) {
+        if (ownerHash.isBlank()) return
+        val set = HashSet(prefs.getStringSet(KEY_SEEN_STATUS_OWNERS, emptySet()) ?: emptySet())
+        set.add(ownerHash)
+        prefs.edit().putStringSet(KEY_SEEN_STATUS_OWNERS, set).apply()
+    }
+
+    fun getAbout(): String = prefs.getString(KEY_ABOUT, "متاح على وصال 💬")?.trim().orEmpty().ifBlank { "متاح على وصال 💬" }
+
+    fun setAbout(about: String) {
+        prefs.edit().putString(KEY_ABOUT, about.trim()).apply()
+    }
+
+    fun isPhoneRegistered(): Boolean =
+        getMyPhoneHash().length == 64 && getMyPhoneE164().startsWith("+")
+
+    fun getMyPhoneE164(): String = prefs.getString(KEY_PHONE_E164, "").orEmpty()
+
+    fun getMyPhoneHash(): String = prefs.getString(KEY_PHONE_HASH, "").orEmpty()
+
+    fun hasRecoveryPin(): Boolean = prefs.getBoolean(KEY_HAS_PIN, false)
+
+    fun setHasRecoveryPin(hasPin: Boolean) {
+        prefs.edit().putBoolean(KEY_HAS_PIN, hasPin).apply()
+    }
+
+    fun getDefaultCountryDial(): String = prefs.getString(KEY_COUNTRY_DIAL, "20").orEmpty().ifBlank { "20" }
+
+    fun setDefaultCountryDial(dial: String) {
+        prefs.edit().putString(KEY_COUNTRY_DIAL, dial).apply()
+    }
+
+    fun isCountryCustomized(): Boolean = prefs.getBoolean(KEY_COUNTRY_CUSTOMIZED, false)
+
+    fun setCountryCustomized(customized: Boolean) {
+        prefs.edit().putBoolean(KEY_COUNTRY_CUSTOMIZED, customized).apply()
+    }
+
+    fun getLastContactsSyncMs(): Long = prefs.getLong(KEY_CONTACTS_SYNC_MS, 0L)
+
+    fun setLastContactsSyncMs(ms: Long) {
+        prefs.edit().putLong(KEY_CONTACTS_SYNC_MS, ms).apply()
+    }
+
+    fun getLastPhoneInput(): String = prefs.getString(KEY_LAST_PHONE_INPUT, "").orEmpty()
+
+    fun setLastPhoneInput(phone: String) {
+        prefs.edit().putString(KEY_LAST_PHONE_INPUT, phone.trim()).apply()
+    }
+
+    @Synchronized
+    fun saveFriendSuggestions(matches: List<ContactMatch>) {
+        val arr = JSONArray()
+        for (m in matches) {
+            val u = m.user
+            arr.put(JSONObject().apply {
+                put("phoneHash", u.phoneHash)
+                put("phoneDisplay", u.phoneDisplay)
+                put("displayName", u.displayName)
+                put("about", u.about)
+                put("identityPubSpki", u.identityPubSpki)
+                put("isOnline", u.isOnline)
+                put("lastSeenAtMs", u.lastSeenAtMs)
+                put("roomHash", u.roomHash)
+                put("isFriend", u.isFriend)
+                put("iBlocked", u.iBlocked)
+                put("blockedMe", u.blockedMe)
+                put("localContactName", m.localContactName)
+            })
+        }
+        prefs.edit().putString(KEY_FRIEND_SUGGESTIONS, arr.toString()).apply()
+    }
+
+    fun getFriendSuggestions(): List<ContactMatch> {
+        val raw = prefs.getString(KEY_FRIEND_SUGGESTIONS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val out = ArrayList<ContactMatch>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                out.add(
+                    ContactMatch(
+                        user = PhoneUser(
+                            phoneHash = o.getString("phoneHash"),
+                            phoneDisplay = o.optString("phoneDisplay", ""),
+                            displayName = o.optString("displayName", ""),
+                            about = o.optString("about", ""),
+                            identityPubSpki = o.optString("identityPubSpki", ""),
+                            isOnline = o.optBoolean("isOnline", false),
+                            lastSeenAtMs = o.optLong("lastSeenAtMs", 0L),
+                            roomHash = o.optString("roomHash", ""),
+                            isFriend = o.optBoolean("isFriend", false),
+                            iBlocked = o.optBoolean("iBlocked", false),
+                            blockedMe = o.optBoolean("blockedMe", false)
+                        ),
+                        localContactName = o.optString("localContactName", "")
+                    )
+                )
+            }
+            out
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun getOrCreateAuthToken(): String {
+        val existing = prefs.getString(KEY_AUTH_TOKEN, null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = CryptoManager.generateAuthToken()
+        prefs.edit().putString(KEY_AUTH_TOKEN, created).apply()
+        return created
+    }
+
+    fun getAuthTokenHash(): String = CryptoManager.deriveAuthTokenHash(getOrCreateAuthToken())
+
+    @Synchronized
+    fun getOrCreateIdentityEcdhPair(): CryptoManager.EncodedEcdhPair {
+        val priv = prefs.getString(KEY_ID_PRIV, null)
+        val pub = prefs.getString(KEY_ID_PUB, null)
+        if (!priv.isNullOrBlank() && !pub.isNullOrBlank()) {
+            return CryptoManager.EncodedEcdhPair(priv, pub)
+        }
+        val created = CryptoManager.generateEcdhKeyPair()
+        setIdentityEcdhPair(created)
+        return created
+    }
+
+    @Synchronized
+    fun setIdentityEcdhPair(pair: CryptoManager.EncodedEcdhPair) {
+        prefs.edit()
+            .putString(KEY_ID_PRIV, pair.privatePkcs8B64)
+            .putString(KEY_ID_PUB, pair.publicSpkiB64)
+            .apply()
+    }
+
+    @Synchronized
+    fun savePhoneAccount(
+        phoneE164: String,
+        phoneHash: String,
+        accountId: String,
+        displayName: String,
+        about: String,
+        hasPin: Boolean,
+        countryDial: String
+    ) {
+        prefs.edit()
+            .putString(KEY_PHONE_E164, phoneE164)
+            .putString(KEY_PHONE_HASH, phoneHash)
+            .putString(KEY_DEVICE_ID, accountId)
+            .putString(KEY_DISPLAY_NAME, displayName.trim())
+            .putString(KEY_ABOUT, about.trim().ifBlank { "متاح على وصال 💬" })
+            .putBoolean(KEY_HAS_PIN, hasPin)
+            .putString(KEY_COUNTRY_DIAL, countryDial.ifBlank { "20" })
+            .apply()
+    }
+
+    @Synchronized
+    fun logoutPhoneAccount() {
+        val nonDmRooms = getRooms().filterNot { it.isPhoneDm() }
+        getRooms().filter { it.isPhoneDm() }.forEach { r ->
+            File(cacheDir, "${r.roomHash}.json").delete()
+            prefs.edit().remove("draft_${r.roomHash}").remove("rev_${r.roomHash}").apply()
+        }
+        saveRooms(nonDmRooms)
+        prefs.edit()
+            .remove(KEY_PHONE_E164)
+            .remove(KEY_PHONE_HASH)
+            .remove(KEY_HAS_PIN)
+            .remove(KEY_AUTH_TOKEN)
+            .remove(KEY_ID_PRIV)
+            .remove(KEY_ID_PUB)
+            .putString(KEY_DEVICE_ID, "and_" + UUID.randomUUID().toString().replace("-", ""))
+            .apply()
+    }
+
+    @Synchronized
+    fun saveContactNames(map: Map<String, String>) {
+        if (map.isEmpty()) return
+        val existing = getContactNamesMap().toMutableMap()
+        existing.putAll(map)
+        val obj = JSONObject()
+        for ((k, v) in existing) obj.put(k, v)
+        prefs.edit().putString(KEY_CONTACT_NAMES, obj.toString()).apply()
+    }
+
+    @Synchronized
+    fun getContactNamesMap(): Map<String, String> {
+        val raw = prefs.getString(KEY_CONTACT_NAMES, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val out = HashMap<String, String>()
+            val it = obj.keys()
+            while (it.hasNext()) {
+                val k = it.next()
+                out[k] = obj.optString(k, "")
+            }
+            out
+        } catch (_: Throwable) {
+            emptyMap()
+        }
+    }
+
+    fun getContactName(phoneHash: String): String =
+        getContactNamesMap()[phoneHash].orEmpty()
+
+    fun isDarkMode(): Boolean = prefs.getBoolean(KEY_DARK_MODE, true)
+
+    fun setDarkMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DARK_MODE, enabled).apply()
+    }
+
+    // --- Privacy controls ---
+    fun isHideLastSeen(): Boolean = prefs.getBoolean(KEY_HIDE_LAST_SEEN, false)
+
+    fun setHideLastSeen(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_LAST_SEEN, enabled).apply()
+    }
+
+    fun isHideTyping(): Boolean = prefs.getBoolean(KEY_HIDE_TYPING, false)
+
+    fun setHideTyping(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HIDE_TYPING, enabled).apply()
+    }
+
+    // --- App lock (local PIN, hashed; never leaves the device) ---
+    fun isAppLockEnabled(): Boolean = prefs.getString(KEY_APP_LOCK_PIN_HASH, null).orEmpty().isNotBlank()
+
+    fun setAppLockPin(pin: String) {
+        val hash = CryptoManager.sha256Hex("wesal:applock:v1:$pin")
+        prefs.edit().putString(KEY_APP_LOCK_PIN_HASH, hash).apply()
+    }
+
+    fun verifyAppLockPin(pin: String): Boolean {
+        val stored = prefs.getString(KEY_APP_LOCK_PIN_HASH, null).orEmpty()
+        if (stored.isBlank()) return false
+        return stored == CryptoManager.sha256Hex("wesal:applock:v1:$pin")
+    }
+
+    fun clearAppLock() {
+        prefs.edit().remove(KEY_APP_LOCK_PIN_HASH).apply()
+    }
+
+    // --- My GIF stickers (base64, local only, most recent first, max 12) ---
+    fun getMyGifStickers(): List<String> {
+        val raw = prefs.getString(KEY_MY_GIFS, null) ?: return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun addMyGifSticker(base64: String) {
+        if (base64.isBlank()) return
+        val current = getMyGifStickers().filter { it != base64 }
+        val next = (listOf(base64) + current).take(12)
+        val arr = org.json.JSONArray()
+        for (item in next) arr.put(item)
+        prefs.edit().putString(KEY_MY_GIFS, arr.toString()).apply()
+    }
+
+    // --- Wesal AI (free by default; optional own API key) ---
+    // --- AI buddy name (user-renamable) ---
+    fun getAiName(): String = prefs.getString(KEY_AI_NAME, "وصال AI").orEmpty().ifBlank { "وصال AI" }
+
+    fun setAiName(name: String) {
+        prefs.edit().putString(KEY_AI_NAME, name.trim().take(24)).apply()
+    }
+
+    // --- My own names for friends (local override, never sent anywhere) ---
+    fun getCustomName(phoneHash: String): String {
+        if (phoneHash.isBlank()) return ""
+        return try {
+            val raw = prefs.getString(KEY_CUSTOM_NAMES, null) ?: return ""
+            org.json.JSONObject(raw).optString(phoneHash, "")
+        } catch (_: Throwable) { "" }
+    }
+
+    fun setCustomName(phoneHash: String, name: String) {
+        if (phoneHash.isBlank()) return
+        try {
+            val root = prefs.getString(KEY_CUSTOM_NAMES, null)?.let { org.json.JSONObject(it) } ?: org.json.JSONObject()
+            if (name.isBlank()) root.remove(phoneHash) else root.put(phoneHash, name.trim().take(40))
+            prefs.edit().putString(KEY_CUSTOM_NAMES, root.toString()).apply()
+        } catch (_: Throwable) {}
+    }
+
+    // --- Hidden friends/chats (behind the app-lock PIN) ---
+    fun isHiddenContact(phoneHash: String): Boolean =
+        phoneHash.isNotBlank() && getHiddenContacts().contains(phoneHash)
+
+    fun getHiddenContacts(): Set<String> {
+        return try {
+            val arr = org.json.JSONArray(prefs.getString(KEY_HIDDEN_CONTACTS, "[]"))
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        } catch (_: Throwable) { emptySet() }
+    }
+
+    fun setHiddenContact(phoneHash: String, hidden: Boolean) {
+        if (phoneHash.isBlank()) return
+        val set = getHiddenContacts().toMutableSet()
+        if (hidden) set.add(phoneHash) else set.remove(phoneHash)
+        val arr = org.json.JSONArray()
+        for (h in set) arr.put(h)
+        prefs.edit().putString(KEY_HIDDEN_CONTACTS, arr.toString()).apply()
+    }
+
+    // --- Per-chat lock (PIN of the app lock) ---
+    fun isChatLocked(roomHash: String): Boolean =
+        roomHash.isNotBlank() && getLockedChats().contains(roomHash)
+
+    fun getLockedChats(): Set<String> {
+        return try {
+            val arr = org.json.JSONArray(prefs.getString(KEY_LOCKED_CHATS, "[]"))
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        } catch (_: Throwable) { emptySet() }
+    }
+
+    fun setChatLocked(roomHash: String, locked: Boolean) {
+        if (roomHash.isBlank()) return
+        val set = getLockedChats().toMutableSet()
+        if (locked) set.add(roomHash) else set.remove(roomHash)
+        val arr = org.json.JSONArray()
+        for (h in set) arr.put(h)
+        prefs.edit().putString(KEY_LOCKED_CHATS, arr.toString()).apply()
+        if (!locked) unlockedSessionChats.add(roomHash)
+    }
+
+    /** Chats unlocked during this app session (in-memory only). */
+    val unlockedSessionChats: MutableSet<String> = HashSet()
+
+    // --- Per-chat theme: (wallpaper, bubble preset) ---
+    fun getChatTheme(roomHash: String): Pair<String, String> {
+        if (roomHash.isBlank()) return "default" to "violet"
+        return try {
+            val root = org.json.JSONObject(prefs.getString(KEY_CHAT_THEMES, "{}"))
+            val o = root.optJSONObject(roomHash) ?: return "default" to "violet"
+            o.optString("bg", "default") to o.optString("bubble", "violet")
+        } catch (_: Throwable) { "default" to "violet" }
+    }
+
+    fun setChatTheme(roomHash: String, bg: String, bubble: String) {
+        if (roomHash.isBlank()) return
+        try {
+            val root = org.json.JSONObject(prefs.getString(KEY_CHAT_THEMES, "{}"))
+            root.put(roomHash, org.json.JSONObject().apply { put("bg", bg); put("bubble", bubble) })
+            prefs.edit().putString(KEY_CHAT_THEMES, root.toString()).apply()
+        } catch (_: Throwable) {}
+    }
+
+    fun chatBgFile(roomHash: String): java.io.File = java.io.File(appContext.filesDir, "chat_bg_$roomHash.jpg")
+
+    // --- Starred (favorite) messages per room, by clientMsgId ---
+    fun isStarred(roomHash: String, clientMsgId: String): Boolean =
+        getStarredIds(roomHash).contains(clientMsgId)
+
+    fun getStarredIds(roomHash: String): Set<String> {
+        if (roomHash.isBlank()) return emptySet()
+        return try {
+            val root = org.json.JSONObject(prefs.getString(KEY_STARRED, "{}"))
+            val arr = root.optJSONArray(roomHash) ?: return emptySet()
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        } catch (_: Throwable) { emptySet() }
+    }
+
+    fun setStarred(roomHash: String, clientMsgId: String, starred: Boolean) {
+        if (roomHash.isBlank() || clientMsgId.isBlank()) return
+        try {
+            val set = getStarredIds(roomHash).toMutableSet()
+            if (starred) set.add(clientMsgId) else set.remove(clientMsgId)
+            val root = org.json.JSONObject(prefs.getString(KEY_STARRED, "{}"))
+            val arr = org.json.JSONArray()
+            for (id in set) arr.put(id)
+            root.put(roomHash, arr)
+            prefs.edit().putString(KEY_STARRED, root.toString()).apply()
+        } catch (_: Throwable) {}
+    }
+
+    // --- Status privacy audience: mode all|only|except + hash set ---
+    fun getStatusAudience(): Pair<String, Set<String>> {
+        val mode = prefs.getString(KEY_STATUS_AUDIENCE_MODE, "all").orEmpty().ifBlank { "all" }
+        val set = try {
+            val arr = org.json.JSONArray(prefs.getString(KEY_STATUS_AUDIENCE_SET, "[]"))
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        } catch (_: Throwable) { emptySet() }
+        return mode to set
+    }
+
+    fun setStatusAudience(mode: String, hashes: Set<String>) {
+        val arr = org.json.JSONArray()
+        for (h in hashes) arr.put(h)
+        prefs.edit().putString(KEY_STATUS_AUDIENCE_MODE, mode).putString(KEY_STATUS_AUDIENCE_SET, arr.toString()).apply()
+    }
+
+    // --- My status archive (local history of what I posted) ---
+    fun addStatusArchive(kind: String, text: String, createdAtMs: Long) {
+        try {
+            val arr = org.json.JSONArray(prefs.getString(KEY_STATUS_ARCHIVE, "[]"))
+            arr.put(org.json.JSONObject().apply {
+                put("kind", kind)
+                put("text", text.take(500))
+                put("at", createdAtMs)
+            })
+            while (arr.length() > 60) arr.remove(0)
+            prefs.edit().putString(KEY_STATUS_ARCHIVE, arr.toString()).apply()
+        } catch (_: Throwable) {}
+    }
+
+    fun getStatusArchive(): List<Triple<String, String, Long>> {
+        return try {
+            val arr = org.json.JSONArray(prefs.getString(KEY_STATUS_ARCHIVE, "[]"))
+            (0 until arr.length()).map {
+                val o = arr.optJSONObject(it)
+                Triple(o?.optString("kind", "text").orEmpty(), o?.optString("text", "").orEmpty(), o?.optLong("at", 0L) ?: 0L)
+            }.reversed()
+        } catch (_: Throwable) { emptyList() }
+    }
+
+    fun clearStatusArchive() {
+        prefs.edit().remove(KEY_STATUS_ARCHIVE).apply()
+    }
+
+    fun getAiProvider(): String = prefs.getString(KEY_AI_PROVIDER, AiHelper.PROVIDER_POLLINATIONS).orEmpty()
+        .ifBlank { AiHelper.PROVIDER_POLLINATIONS }
+
+    fun setAiProvider(provider: String) {
+        prefs.edit().putString(KEY_AI_PROVIDER, provider).apply()
+    }
+
+    fun getAiApiKey(): String = prefs.getString(KEY_AI_API_KEY, "").orEmpty()
+
+    fun setAiApiKey(key: String) {
+        prefs.edit().putString(KEY_AI_API_KEY, key.trim()).apply()
+    }
+
+    /** Local AI chat history: list of [role, text] pairs (role = "user" | "ai"). */
+    fun getAiHistory(): List<Pair<String, String>> {
+        val raw = prefs.getString(KEY_AI_HISTORY, null) ?: return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            val out = ArrayList<Pair<String, String>>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out.add(o.optString("r", "user") to o.optString("t", ""))
+            }
+            out.filter { it.second.isNotBlank() }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun saveAiHistory(history: List<Pair<String, String>>) {
+        val arr = org.json.JSONArray()
+        for ((role, text) in history.takeLast(60)) {
+            arr.put(org.json.JSONObject().apply {
+                put("r", role)
+                put("t", text)
+            })
+        }
+        prefs.edit().putString(KEY_AI_HISTORY, arr.toString()).apply()
+    }
+
+    // --- Scheduled messages (local, sent when due) ---
+    fun getScheduledMessages(): List<ScheduledMessage> {
+        val raw = prefs.getString(KEY_SCHEDULED, null) ?: return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            val out = ArrayList<ScheduledMessage>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out.add(
+                    ScheduledMessage(
+                        roomHash = o.optString("roomHash", ""),
+                        clientMsgId = o.optString("clientMsgId", ""),
+                        text = o.optString("text", ""),
+                        sendAtMs = o.optLong("sendAtMs", 0L)
+                    )
+                )
+            }
+            out.filter { it.roomHash.isNotBlank() && it.text.isNotBlank() }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun saveScheduledMessages(list: List<ScheduledMessage>) {
+        val arr = org.json.JSONArray()
+        for (s in list) {
+            arr.put(org.json.JSONObject().apply {
+                put("roomHash", s.roomHash)
+                put("clientMsgId", s.clientMsgId)
+                put("text", s.text)
+                put("sendAtMs", s.sendAtMs)
+            })
+        }
+        prefs.edit().putString(KEY_SCHEDULED, arr.toString()).apply()
+    }
+
+    fun addScheduledMessage(item: ScheduledMessage) {
+        saveScheduledMessages(getScheduledMessages() + item)
+    }
+
+    fun removeScheduledMessage(clientMsgId: String) {
+        saveScheduledMessages(getScheduledMessages().filter { it.clientMsgId != clientMsgId })
+    }
+
+    fun isLiveBgEnabled(): Boolean = prefs.getBoolean(KEY_LIVE_BG, true)
+
+    fun setLiveBgEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LIVE_BG, enabled).apply()
+    }
+
+    fun isAutoOpenEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_OPEN, true)
+
+    fun setAutoOpenEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_OPEN, enabled).apply()
+    }
+
+    @Synchronized
+    fun getOrCreatePendingEcdhPair(): CryptoManager.EncodedEcdhPair {
+        val priv = prefs.getString(KEY_PENDING_PRIV, null)
+        val pub = prefs.getString(KEY_PENDING_PUB, null)
+        if (!priv.isNullOrBlank() && !pub.isNullOrBlank()) {
+            return CryptoManager.EncodedEcdhPair(priv, pub)
+        }
+        return rotatePendingEcdhPair()
+    }
+
+    @Synchronized
+    fun rotatePendingEcdhPair(): CryptoManager.EncodedEcdhPair {
+        val created = CryptoManager.generateEcdhKeyPair()
+        prefs.edit()
+            .putString(KEY_PENDING_PRIV, created.privatePkcs8B64)
+            .putString(KEY_PENDING_PUB, created.publicSpkiB64)
+            .apply()
+        return created
+    }
+
+    fun getDraft(roomHash: String): String =
+        prefs.getString("draft_$roomHash", "").orEmpty()
+
+    fun setDraft(roomHash: String, text: String) {
+        if (text.isEmpty()) {
+            prefs.edit().remove("draft_$roomHash").apply()
+        } else {
+            prefs.edit().putString("draft_$roomHash", text).apply()
+        }
+    }
+
+    @Synchronized
+    fun getRooms(): List<SavedRoom> {
+        val raw = prefs.getString(KEY_ROOMS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<SavedRoom>()
+            for (i in 0 until arr.length()) {
+                list.add(SavedRoom.fromJson(arr.getJSONObject(i)))
+            }
+            list.sortedByDescending { maxOf(it.lastMessageAt, it.createdAt) }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun getRoom(roomHash: String): SavedRoom? = getRooms().firstOrNull { it.roomHash == roomHash }
+
+    @Synchronized
+    fun upsertRoom(room: SavedRoom) {
+        val list = getRooms().toMutableList()
+        val idx = list.indexOfFirst { it.roomHash == room.roomHash }
+        if (idx >= 0) list[idx] = room else list.add(room)
+        saveRooms(list)
+    }
+
+    @Synchronized
+    fun updateRoom(roomHash: String, transform: (SavedRoom) -> SavedRoom) {
+        val list = getRooms().toMutableList()
+        val idx = list.indexOfFirst { it.roomHash == roomHash }
+        if (idx >= 0) {
+            list[idx] = transform(list[idx])
+            saveRooms(list)
+        }
+    }
+
+    @Synchronized
+    fun deleteRoom(roomHash: String) {
+        val list = getRooms().filterNot { it.roomHash == roomHash }
+        saveRooms(list)
+        File(cacheDir, "$roomHash.json").delete()
+        prefs.edit().remove("draft_$roomHash").remove("rev_$roomHash").apply()
+    }
+
+    private fun saveRooms(rooms: List<SavedRoom>) {
+        val arr = JSONArray()
+        rooms.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString(KEY_ROOMS, arr.toString()).apply()
+    }
+
+    fun getLastRev(roomHash: String): Long = prefs.getLong("rev_$roomHash", 0L)
+
+    fun setLastRev(roomHash: String, rev: Long) {
+        prefs.edit().putLong("rev_$roomHash", rev).apply()
+    }
+
+    @Synchronized
+    fun loadCachedMessages(roomHash: String): List<ChatMessage> {
+        val f = File(cacheDir, "$roomHash.json")
+        if (!f.exists()) return emptyList()
+        return try {
+            val arr = JSONArray(f.readText())
+            val out = ArrayList<ChatMessage>(arr.length())
+            for (i in 0 until arr.length()) {
+                out.add(ChatMessage.fromCacheJson(arr.getJSONObject(i)))
+            }
+            out
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun saveCachedMessages(roomHash: String, messages: List<ChatMessage>) {
+        try {
+            // Keep latest 300 messages cached to keep app storage crisp and fast
+            val slice = if (messages.size > 300) messages.takeLast(300) else messages
+            val arr = JSONArray()
+            slice.forEach { arr.put(it.toCacheJson()) }
+            val tmp = File(cacheDir, "$roomHash.tmp")
+            val dst = File(cacheDir, "$roomHash.json")
+            tmp.writeText(arr.toString())
+            if (!tmp.renameTo(dst)) {
+                dst.writeText(arr.toString())
+                tmp.delete()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun clearCachedMessages(roomHash: String) {
+        File(cacheDir, "$roomHash.json").delete()
+        setLastRev(roomHash, 0L)
+    }
+
+    companion object {
+        private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_DISPLAY_NAME = "display_name"
+        private const val KEY_ABOUT = "about_bio"
+        private const val KEY_PHONE_E164 = "phone_e164"
+        private const val KEY_PHONE_HASH = "phone_hash"
+        private const val KEY_HAS_PIN = "has_recovery_pin"
+        private const val KEY_COUNTRY_DIAL = "default_country_dial"
+        private const val KEY_COUNTRY_CUSTOMIZED = "country_customized"
+        private const val KEY_CONTACTS_SYNC_MS = "contacts_sync_ms"
+        private const val KEY_LAST_PHONE_INPUT = "last_phone_input"
+        private const val KEY_FRIEND_SUGGESTIONS = "friend_suggestions_cache"
+        private const val KEY_AUTH_TOKEN = "account_auth_token"
+        private const val KEY_ID_PRIV = "identity_ecdh_priv"
+        private const val KEY_ID_PUB = "identity_ecdh_pub"
+        private const val KEY_CONTACT_NAMES = "contact_names_cache"
+        private const val KEY_DARK_MODE = "dark_mode"
+        private const val KEY_LIVE_BG = "live_bg"
+        private const val KEY_HIDE_LAST_SEEN = "privacy_hide_last_seen"
+        private const val KEY_HIDE_TYPING = "privacy_hide_typing"
+        private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
+        private const val KEY_SCHEDULED = "scheduled_messages_v1"
+        private const val KEY_AI_PROVIDER = "ai_provider"
+        private const val KEY_AI_API_KEY = "ai_api_key"
+        private const val KEY_AI_HISTORY = "ai_chat_history"
+        private const val KEY_PROFILE_PHOTO_VER = "profile_photo_ver"
+        private const val KEY_VOICE_SPEED = "voice_speed_idx"
+        private const val KEY_ACCOUNT_PRIVATE = "account_private"
+        private const val KEY_ACCENT = "accent_key"
+        private const val KEY_SEND_SOUND = "send_sound_enabled"
+        private const val KEY_DATA_SAVER = "data_saver"
+        private const val KEY_SEEN_STATUS_OWNERS = "seen_status_owners"
+        private const val KEY_MY_GIFS = "my_gif_stickers_v1"
+        private const val KEY_AVATARS = "public_avatars_v1"
+        private const val KEY_AI_NAME = "ai_buddy_name"
+        private const val KEY_CUSTOM_NAMES = "custom_friend_names_v1"
+        private const val KEY_HIDDEN_CONTACTS = "hidden_contacts_v1"
+        private const val KEY_LOCKED_CHATS = "locked_chats_v1"
+        private const val KEY_CHAT_THEMES = "chat_themes_v1"
+        private const val KEY_STARRED = "starred_messages_v1"
+        private const val KEY_STATUS_AUDIENCE_MODE = "status_audience_mode"
+        private const val KEY_STATUS_AUDIENCE_SET = "status_audience_set"
+        private const val KEY_STATUS_ARCHIVE = "status_archive_v1"
+        private const val KEY_AUTO_OPEN = "auto_open_chat"
+        private const val KEY_PENDING_PRIV = "pending_ecdh_priv"
+        private const val KEY_PENDING_PUB = "pending_ecdh_pub"
+        private const val KEY_ROOMS = "saved_rooms_v1"
+
+        fun avatarColorFor(seed: String): Int {
+            val palette = intArrayOf(
+                0xFF7C3AED.toInt(),
+                0xFF6366F1.toInt(),
+                0xFFA855F7.toInt(),
+                0xFFD946EF.toInt(),
+                0xFF8B5CF6.toInt(),
+                0xFF6D28D9.toInt(),
+                0xFF9333EA.toInt(),
+                0xFF5B5BD6.toInt()
+            )
+            val idx = (seed.hashCode() and 0x7FFFFFFF) % palette.size
+            return palette[idx]
+        }
+    }
+}

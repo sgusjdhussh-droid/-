@@ -1,0 +1,4 @@
+-keepattributes *Annotation*
+-keep class com.wesal.chat.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**

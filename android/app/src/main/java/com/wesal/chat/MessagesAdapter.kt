@@ -1,0 +1,781 @@
+package com.wesal.chat
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.util.LruCache
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
+import com.wesal.chat.databinding.ItemDateHeaderBinding
+import com.wesal.chat.databinding.ItemMessageInBinding
+import com.wesal.chat.databinding.ItemMessageOutBinding
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed class ChatRow {
+    /** Local-only AI answer shown inside the chat. Never sent, never persisted. */
+    data class AiNote(val noteId: Long, val text: String, val isTyping: Boolean, val createdAtMs: Long) : ChatRow()
+
+    data object E2eHeader : ChatRow()
+    data class DateHeader(val dayKey: String, val label: String) : ChatRow()
+    data class Msg(
+        val message: ChatMessage,
+        val isMine: Boolean,
+        val isReadByPartner: Boolean,
+        val isHighlighted: Boolean,
+        val searchQuery: String,
+        val isVoicePlaying: Boolean,
+        val voiceProgress: Int,
+        val voicePositionSec: Int
+    ) : ChatRow()
+}
+
+class MessagesAdapter(
+    private val scope: CoroutineScope,
+    private val onLongPress: (ChatMessage) -> Unit,
+    private val onImageClick: (ChatMessage) -> Unit,
+    private val onVoiceToggle: (ChatMessage) -> Unit,
+    private val onVoiceSpeed: (ChatMessage) -> Unit = {},
+    private val onReplyClick: (Long) -> Unit,
+    private val onRetryClick: (ChatMessage) -> Unit,
+    private val onSwipeReply: (ChatMessage) -> Unit = {},
+    private val onPollVote: (ChatMessage, String) -> Unit = { _, _ -> },
+    private val onDoubleTapReact: (ChatMessage) -> Unit = {},
+    private val onAiNoteClick: (ChatRow.AiNote) -> Unit = {},
+    private val onFileClick: (ChatMessage) -> Unit = {}
+) : ListAdapter<ChatRow, RecyclerView.ViewHolder>(RowDiff) {
+
+    /** AiNote ids whose entrance/typewriter animation already played. */
+    private val animatedAiNotes = HashSet<Long>()
+
+    /** Message at an adapter position (for swipe gestures), or null for headers. */
+    fun messageAt(position: Int): ChatMessage? =
+        (getItem(position) as? ChatRow.Msg)?.message
+
+    fun requestSwipeReply(position: Int) {
+        messageAt(position)?.let { onSwipeReply(it) }
+    }
+
+    /** accountId -> display name, used to label senders inside group chats. */
+    var groupSenderNames: Map<String, String> = emptyMap()
+
+    /** Optional per-chat bubble gradient for outgoing messages (start,end colors). */
+    var outBubbleColors: Pair<Int, Int>? = null
+
+    /** Starred message ids in this chat (a star is shown next to the time). */
+    var starredIds: Set<String> = emptySet()
+
+    /** Voice-note transcripts (message key -> text), filled from ChatActivity. */
+    var voiceTranscripts: Map<String, String> = emptyMap()
+
+    /** My own device/account id, used to highlight my poll vote. */
+    var myDeviceId: String = ""
+
+    /** Current voice playback-speed label shown on voice bubbles (1× / 1.5× / 2×). */
+    var voiceSpeedLabel: String = "1×"
+
+    /** Live voice-playback state, updated by the player tick so only the
+     *  playing row rebinds instead of the whole list every 220ms. */
+    var livePlayingKey: String? = null
+    var liveProgress: Int = 0
+    var livePosSec: Int = 0
+    private val shakenKeys = HashSet<String>()
+
+    /** Set to true by the host after the first render: only messages arriving afterwards animate in. */
+    var animateNewMessages: Boolean = false
+    private val seenMsgKeys = HashSet<String>()
+
+    private val bitmapCache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    override fun getItemViewType(position: Int): Int = when (val item = getItem(position)) {
+        is ChatRow.AiNote -> TYPE_AI_NOTE
+        is ChatRow.E2eHeader -> TYPE_E2E
+        is ChatRow.DateHeader -> TYPE_DATE
+        is ChatRow.Msg -> if (item.isMine) TYPE_OUT else TYPE_IN
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return when (viewType) {
+            TYPE_AI_NOTE -> AiNoteVH(inflater.inflate(R.layout.item_ai_note, parent, false))
+            TYPE_E2E -> SimpleVH(inflater.inflate(R.layout.item_e2e_header, parent, false))
+            TYPE_DATE -> DateVH(ItemDateHeaderBinding.inflate(inflater, parent, false))
+            TYPE_OUT -> OutVH(ItemMessageOutBinding.inflate(inflater, parent, false))
+            else -> InVH(ItemMessageInBinding.inflate(inflater, parent, false))
+        }
+    }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (val row = getItem(position)) {
+            is ChatRow.AiNote -> (holder as AiNoteVH).bind(row)
+            is ChatRow.E2eHeader -> Unit
+            is ChatRow.DateHeader -> (holder as DateVH).b.tvDate.text = row.label
+            is ChatRow.Msg -> {
+                if (holder is OutVH) holder.bind(row)
+                else if (holder is InVH) holder.bind(row)
+                val detector = android.view.GestureDetector(
+                    holder.itemView.context,
+                    object : android.view.GestureDetector.SimpleOnGestureListener() {
+                        override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                            onDoubleTapReact(row.message)
+                            return true
+                        }
+                    }
+                )
+                holder.itemView.setOnTouchListener { _, ev ->
+                    detector.onTouchEvent(ev)
+                    false
+                }
+                val key = row.message.clientMsgId.ifBlank { "id:${row.message.id}" }
+                val isNew = seenMsgKeys.add(key)
+                if (isNew && animateNewMessages) {
+                    if (seenMsgKeys.size > 3000) seenMsgKeys.clear()
+                    // Motion tokens: mine pops from the bottom edge (spring),
+                    // theirs fades/slides in quietly.
+                    if (row.isMine) Motion.popOut(holder.itemView) else Motion.slideIn(holder.itemView)
+                }
+            }
+        }
+    }
+
+    fun clearBitmapCache() {
+        bitmapCache.evictAll()
+    }
+
+    private class SimpleVH(view: View) : RecyclerView.ViewHolder(view)
+    private class DateVH(val b: ItemDateHeaderBinding) : RecyclerView.ViewHolder(b.root)
+
+    inner class OutVH(val b: ItemMessageOutBinding) : RecyclerView.ViewHolder(b.root) {
+        fun bind(row: ChatRow.Msg) {
+            val m = row.message
+            val ctx = b.root.context
+            bindCommon(
+                row = row,
+                rowContainer = b.rowContainer,
+                bubble = b.bubble,
+                replyBox = b.replyBox,
+                tvReplyAuthor = b.tvReplyAuthor,
+                tvReplyText = b.tvReplyText,
+                ivPhoto = b.ivPhoto,
+                voiceBox = b.voiceBox,
+                btnPlayVoice = b.btnPlayVoice,
+                pbVoice = b.pbVoice,
+                tvVoiceDuration = b.tvVoiceDuration,
+                tvVoiceSpeed = b.tvVoiceSpeed,
+                tvVoiceTranscript = b.tvVoiceTranscript,
+                fileBox = b.fileBox,
+                tvFileIcon = b.tvFileIcon,
+                tvFileName = b.tvFileName,
+                tvFileMeta = b.tvFileMeta,
+                tvFileAction = b.tvFileAction,
+                tvBody = b.tvBody,
+                tvTime = b.tvTime,
+                tvReactions = b.tvReactions,
+                pollBox = b.pollBox,
+                tvSenderName = null,
+                bubbleBgRes = R.drawable.bg_bubble_out,
+                senderName = "",
+                normalTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_out),
+                metaTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta)
+            )
+
+            // per-chat bubble gradient + favorite star
+            val oc = outBubbleColors
+            if (oc != null && m.msgType != "sticker") {
+                b.bubble.background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(oc.first, oc.second)
+                ).apply {
+                    val d = ctx.resources.displayMetrics.density
+                    cornerRadii = floatArrayOf(22*d, 22*d, 10*d, 10*d, 22*d, 22*d, 22*d, 22*d)
+                }
+            }
+            if (starredIds.contains(m.clientMsgId)) {
+                b.tvTime.text = b.tvTime.text.toString() + " ⭐"
+            }
+
+            // Delivery & Read receipt indicator
+            when {
+                m.isDeleted -> b.tvStatus.visibility = View.GONE
+                m.sendState == SendState.SENDING -> {
+                    b.tvStatus.visibility = View.VISIBLE
+                    b.tvStatus.text = "⏱"
+                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta))
+                }
+                m.sendState == SendState.FAILED -> {
+                    b.tvStatus.visibility = View.VISIBLE
+                    b.tvStatus.text = "!"
+                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_danger))
+                }
+                row.isReadByPartner -> {
+                    b.tvStatus.visibility = View.VISIBLE
+                    b.tvStatus.text = "✓✓"
+                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_read))
+                }
+                else -> {
+                    // WhatsApp-style: ✓ sent, ✓✓ delivered (grey), ✓✓ blue when read
+                    b.tvStatus.visibility = View.VISIBLE
+                    b.tvStatus.text = if (m.id > 0L) "✓✓" else "✓"
+                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta))
+                }
+            }
+
+            if (m.sendState == SendState.FAILED) {
+                b.tvRetry.visibility = View.VISIBLE
+                b.tvRetry.setOnClickListener { onRetryClick(m) }
+                if (shakenKeys.add(m.clientMsgId.ifBlank { "id:${m.id}" })) Motion.shake(b.bubble)
+                if (shakenKeys.size > 500) shakenKeys.clear()
+            } else {
+                b.tvRetry.visibility = View.GONE
+                b.tvRetry.setOnClickListener(null)
+            }
+        }
+    }
+
+    inner class InVH(val b: ItemMessageInBinding) : RecyclerView.ViewHolder(b.root) {
+        fun bind(row: ChatRow.Msg) {
+            val m = row.message
+            val ctx = b.root.context
+            bindCommon(
+                row = row,
+                rowContainer = b.rowContainer,
+                bubble = b.bubble,
+                replyBox = b.replyBox,
+                tvReplyAuthor = b.tvReplyAuthor,
+                tvReplyText = b.tvReplyText,
+                ivPhoto = b.ivPhoto,
+                voiceBox = b.voiceBox,
+                btnPlayVoice = b.btnPlayVoice,
+                pbVoice = b.pbVoice,
+                tvVoiceDuration = b.tvVoiceDuration,
+                tvVoiceSpeed = b.tvVoiceSpeed,
+                tvVoiceTranscript = b.tvVoiceTranscript,
+                fileBox = b.fileBox,
+                tvFileIcon = b.tvFileIcon,
+                tvFileName = b.tvFileName,
+                tvFileMeta = b.tvFileMeta,
+                tvFileAction = b.tvFileAction,
+                tvBody = b.tvBody,
+                tvTime = b.tvTime,
+                tvReactions = b.tvReactions,
+                pollBox = b.pollBox,
+                tvSenderName = b.tvSenderName,
+                bubbleBgRes = R.drawable.bg_bubble_in,
+                senderName = if (m.isAi) "🤖 وصال AI — طرف ثالث" else groupSenderNames[m.senderDeviceId].orEmpty(),
+                normalTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_in),
+                metaTextColor = ContextCompat.getColor(ctx, R.color.text_on_bubble_in_meta)
+            )
+            if (starredIds.contains(m.clientMsgId)) {
+                b.tvTime.text = b.tvTime.text.toString() + " ⭐"
+            }
+        }
+    }
+
+    private fun bindCommon(
+        row: ChatRow.Msg,
+        rowContainer: LinearLayout,
+        bubble: LinearLayout,
+        replyBox: LinearLayout,
+        tvReplyAuthor: TextView,
+        tvReplyText: TextView,
+        ivPhoto: ImageView,
+        voiceBox: LinearLayout,
+        btnPlayVoice: ImageButton,
+        pbVoice: WaveformView,
+        tvVoiceDuration: TextView,
+        tvVoiceSpeed: TextView,
+        tvVoiceTranscript: TextView,
+        fileBox: LinearLayout,
+        tvFileIcon: TextView,
+        tvFileName: TextView,
+        tvFileMeta: TextView,
+        tvFileAction: TextView,
+        tvBody: TextView,
+        tvTime: TextView,
+        tvReactions: TextView,
+        pollBox: LinearLayout,
+        tvSenderName: TextView?,
+        bubbleBgRes: Int,
+        senderName: String,
+        normalTextColor: Int,
+        metaTextColor: Int
+    ) {
+        val m = row.message
+        val ctx = rowContainer.context
+        val density = ctx.resources.displayMetrics.density
+        bubble.setBackgroundResource(bubbleBgRes)
+        bubble.minimumWidth = (84 * density).toInt()
+        bubble.setPadding((11 * density).toInt(), (7 * density).toInt(), (11 * density).toInt(), (6 * density).toInt())
+        if (tvSenderName != null) {
+            if (senderName.isNotBlank() && m.senderDeviceId.isNotBlank()) {
+                tvSenderName.visibility = View.VISIBLE
+                tvSenderName.text = senderName
+            } else {
+                tvSenderName.visibility = View.GONE
+            }
+        }
+
+        rowContainer.setBackgroundColor(
+            if (row.isHighlighted) ContextCompat.getColor(ctx, R.color.bubble_highlight)
+            else Color.TRANSPARENT
+        )
+
+        tvTime.text = TimeFormatter.formatTime(m.createdAtMs) +
+            (if (m.forwarded) " • ↪️ مُعادة توجيهها" else "") +
+            (if (m.edited) " • معدّلة" else "") + if (m.disappearSec > 0) " ⏳" else ""
+
+        if (m.systemEvent.isNotBlank()) {
+            replyBox.visibility = View.GONE
+            tvSenderName?.visibility = View.GONE
+            ivPhoto.visibility = View.GONE
+            voiceBox.visibility = View.GONE
+            fileBox.visibility = View.GONE
+            tvReactions.visibility = View.GONE
+            pollBox.visibility = View.GONE
+            tvBody.visibility = View.VISIBLE
+            tvBody.textSize = 13.5f
+            tvBody.setTypeface(null, Typeface.ITALIC)
+            tvBody.setTextColor(metaTextColor)
+            bubble.setBackgroundResource(R.drawable.bg_date_pill)
+            tvBody.text = when (m.systemEvent) {
+                "screenshot" -> if (m.senderDeviceId == myDeviceId) {
+                    "📸 أخذت لقطة شاشة — ووصل تنبيه للطرف الآخر"
+                } else {
+                    "📸 الطرف الآخر أخذ لقطة شاشة من المحادثة"
+                }
+                else -> "🔔 تنبيه"
+            }
+            return
+        }
+
+        if (m.isDeleted) {
+            replyBox.visibility = View.GONE
+            tvSenderName?.visibility = View.GONE
+            ivPhoto.visibility = View.GONE
+            voiceBox.visibility = View.GONE
+            fileBox.visibility = View.GONE
+            tvReactions.visibility = View.GONE
+            tvBody.visibility = View.VISIBLE
+            tvBody.textSize = 14f
+            tvBody.setTypeface(null, Typeface.ITALIC)
+            tvBody.setTextColor(metaTextColor)
+            tvBody.text = "🚫 تم حذف هذه الرسالة"
+            bubble.setOnLongClickListener(null)
+            return
+        }
+
+        if (m.decryptFailed) {
+            replyBox.visibility = View.GONE
+            tvSenderName?.visibility = View.GONE
+            ivPhoto.visibility = View.GONE
+            voiceBox.visibility = View.GONE
+            fileBox.visibility = View.GONE
+            tvReactions.visibility = View.GONE
+            tvBody.visibility = View.VISIBLE
+            tvBody.textSize = 13.5f
+            tvBody.setTypeface(null, Typeface.ITALIC)
+            tvBody.setTextColor(metaTextColor)
+            tvBody.text = "🔒 تعذر فك تشفير هذه الرسالة"
+            bubble.setOnLongClickListener(null)
+            return
+        }
+
+        // Reply quote
+        val rep = m.reply
+        if (rep != null) {
+            replyBox.visibility = View.VISIBLE
+            tvReplyAuthor.text = rep.senderName.ifBlank { "رسالة" }
+            tvReplyText.text = rep.preview
+            replyBox.setOnClickListener {
+                if (rep.msgId > 0L) onReplyClick(rep.msgId)
+            }
+        } else {
+            replyBox.visibility = View.GONE
+            replyBox.setOnClickListener(null)
+        }
+
+        // Image / photo sticker
+        if ((m.msgType == "image" || m.msgType == "sticker") && m.mediaBase64.isNotEmpty()) {
+            ivPhoto.visibility = View.VISIBLE
+            val isStickerImg = m.msgType == "sticker"
+            ivPhoto.layoutParams = ivPhoto.layoutParams.apply {
+                width = ((if (isStickerImg) 188 else 230) * density).toInt()
+                height = if (isStickerImg) (188 * density).toInt() else ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            if (isStickerImg) {
+                bubble.background = null
+                bubble.minimumWidth = 0
+                bubble.setPadding(0, 0, 0, 0)
+            }
+            val key = m.clientMsgId.ifEmpty { "id_${m.id}" }
+            ivPhoto.tag = key
+            if (m.mediaMime.equals("image/gif", ignoreCase = true)) {
+                ivPhoto.setImageDrawable(null)
+                scope.launch {
+                    val drawable = withContext(Dispatchers.Default) {
+                        try {
+                            val bytes = android.util.Base64.decode(m.mediaBase64, android.util.Base64.DEFAULT)
+                            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                                val src = android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+                                android.graphics.ImageDecoder.decodeDrawable(src)
+                            } else {
+                                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                if (bmp != null) android.graphics.drawable.BitmapDrawable(ctx.resources, bmp) else null
+                            }
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                    if (ivPhoto.tag == key && drawable != null) {
+                        ivPhoto.setImageDrawable(drawable)
+                        (drawable as? android.graphics.drawable.AnimatedImageDrawable)?.start()
+                    }
+                }
+                ivPhoto.setOnClickListener { onImageClick(m) }
+                ivPhoto.setOnLongClickListener {
+                    onLongPress(m)
+                    true
+                }
+            } else if (true) {
+            val cached = bitmapCache.get(key)
+            if (cached != null) {
+                ivPhoto.setImageBitmap(cached)
+            } else {
+                ivPhoto.setImageDrawable(null)
+                scope.launch {
+                    val bmp = withContext(Dispatchers.Default) {
+                        MediaHelper.decodeBase64Bitmap(m.mediaBase64, 720)
+                    }
+                    if (bmp != null) {
+                        bitmapCache.put(key, bmp)
+                        if (ivPhoto.tag == key) {
+                            ivPhoto.setImageBitmap(bmp)
+                        }
+                    }
+                }
+            }
+            ivPhoto.setOnClickListener { onImageClick(m) }
+            ivPhoto.setOnLongClickListener {
+                onLongPress(m)
+                true
+            }
+            }
+        } else {
+            ivPhoto.visibility = View.GONE
+            ivPhoto.setImageDrawable(null)
+            ivPhoto.setOnClickListener(null)
+        }
+
+        // Voice note
+        if (m.msgType == "voice" && m.mediaBase64.isNotEmpty()) {
+            voiceBox.visibility = View.VISIBLE
+            val isLive = livePlayingKey != null && m.clientMsgId == livePlayingKey
+            val effPlaying = row.isVoicePlaying || isLive
+            btnPlayVoice.setImageResource(if (effPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            pbVoice.seed = m.clientMsgId.ifBlank { "id:${m.id}" }
+            pbVoice.progressPercent = when {
+                isLive -> liveProgress
+                row.isVoicePlaying -> row.voiceProgress
+                else -> 0
+            }
+            val durText = if (effPlaying) {
+                val posSec = if (isLive) livePosSec else row.voicePositionSec
+                "🎤 ${TimeFormatter.formatDuration(posSec)} / ${TimeFormatter.formatDuration(m.durationSec)}"
+            } else {
+                "🎤 ${TimeFormatter.formatDuration(m.durationSec)}"
+            }
+            tvVoiceDuration.text = durText
+            btnPlayVoice.setOnClickListener { onVoiceToggle(m) }
+            tvVoiceSpeed.text = voiceSpeedLabel
+            tvVoiceSpeed.setOnClickListener { onVoiceSpeed(m) }
+            val transcriptKey = m.clientMsgId.ifEmpty { "id_${m.id}" }
+            val transcript = voiceTranscripts[transcriptKey].orEmpty()
+            if (transcript.isNotBlank()) {
+                tvVoiceTranscript.visibility = View.VISIBLE
+                tvVoiceTranscript.text = "📝 $transcript"
+            } else {
+                tvVoiceTranscript.visibility = View.GONE
+            }
+        } else {
+            voiceBox.visibility = View.GONE
+            tvVoiceTranscript.visibility = View.GONE
+            btnPlayVoice.setOnClickListener(null)
+            tvVoiceSpeed.setOnClickListener(null)
+        }
+
+        // Generic file card (any type: audio, video, documents, archives…)
+        if (m.msgType == "file") {
+            fileBox.visibility = View.VISIBLE
+            val mime = m.mediaMime.lowercase()
+            tvFileIcon.text = when {
+                mime.startsWith("video/") -> "🎬"
+                mime.startsWith("audio/") -> "🎵"
+                mime.startsWith("image/") -> "🖼️"
+                mime.contains("pdf") -> "📕"
+                mime.contains("zip") || mime.contains("compressed") || mime.contains("rar") || mime.contains("7z") -> "🗜️"
+                mime.startsWith("text/") -> "📄"
+                else -> "📎"
+            }
+            tvFileName.text = m.fileName.ifBlank { "ملف مرفق" }
+            val stateText = when (m.sendState) {
+                SendState.SENDING -> "جاري الرفع والتشفير…"
+                SendState.FAILED -> "فشل الإرسال — اضغط لإعادة المحاولة"
+                SendState.SENT -> "اضغط للتنزيل والفتح"
+            }
+            tvFileMeta.text = "${FileStorage.formatSize(m.fileSize)} • ${m.mediaMime.ifBlank { "نوع غير معروف" }}\n$stateText"
+            tvFileAction.text = if (m.sendState == SendState.FAILED) "إعادة" else "فتح"
+            fileBox.setOnClickListener { onFileClick(m) }
+            fileBox.setOnLongClickListener {
+                Motion.breathe(bubble)
+                onLongPress(m)
+                true
+            }
+        } else {
+            fileBox.visibility = View.GONE
+            fileBox.setOnClickListener(null)
+            fileBox.setOnLongClickListener(null)
+        }
+
+        // Text body
+        if (m.text.isNotEmpty() && m.pollQuestion.isBlank()) {
+            tvBody.visibility = View.VISIBLE
+            tvBody.setTypeface(null, Typeface.NORMAL)
+            tvBody.setTextColor(normalTextColor)
+            val isPhraseSticker = m.msgType == "sticker" && m.mediaBase64.isEmpty() && m.text.trim().length > 2
+            tvBody.textSize = when {
+                isPhraseSticker -> 20f
+                m.msgType == "sticker" && m.mediaBase64.isEmpty() -> 58f
+                m.msgType == "text" && m.reply == null && isShortEmojiOnly(m.text) -> 32f
+                else -> 15.5f
+            }
+            if (isPhraseSticker) {
+                bubble.setBackgroundResource(R.drawable.bg_sticker_phrase)
+                bubble.setPadding((18 * density).toInt(), (12 * density).toInt(), (18 * density).toInt(), (10 * density).toInt())
+                tvBody.setTypeface(null, Typeface.BOLD)
+                tvBody.setTextColor(0xFFFFFFFF.toInt())
+                tvTime.setTextColor(0xFFE9E2FF.toInt())
+            } else {
+                tvTime.setTextColor(metaTextColor)
+            }
+            if (m.msgType == "sticker" && m.mediaBase64.isEmpty() && !isPhraseSticker) {
+                bubble.background = null
+                bubble.minimumWidth = 0
+                bubble.setPadding(0, 0, 0, 0)
+            }
+            if (row.searchQuery.isNotBlank()) {
+                tvBody.text = highlightQuery(m.text, row.searchQuery)
+            } else {
+                tvBody.text = m.text
+            }
+        } else {
+            tvBody.visibility = View.GONE
+        }
+
+        // Poll card (votes ride on the reactions map: one option-emoji per voter)
+        if (m.pollQuestion.isNotBlank() && m.pollOptions.isNotEmpty()) {
+            pollBox.visibility = View.VISIBLE
+            pollBox.removeAllViews()
+            pollBox.minimumWidth = (264 * density).toInt()
+            val voterCount = m.reactions.values.count { v -> POLL_EMOJIS.any { v.contains(it) } }
+            val totalVotes = m.reactions.values.sumOf { v -> POLL_EMOJIS.count { v.contains(it) } }
+            val questionView = TextView(ctx).apply {
+                text = "📊 ${m.pollQuestion}"
+                textSize = 17f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(normalTextColor)
+                setPadding(0, (4 * density).toInt(), 0, (6 * density).toInt())
+            }
+            pollBox.addView(questionView)
+            for ((idx, option) in m.pollOptions.withIndex()) {
+                val emoji = POLL_EMOJIS.getOrElse(idx) { "" }
+                val votes = m.reactions.values.count { it.contains(emoji) }
+                val pct = if (totalVotes > 0) (votes * 100 / totalVotes) else 0
+                val mine = m.reactions[myDeviceId]?.contains(emoji) == true
+                val rowView = TextView(ctx).apply {
+                    text = "${if (mine) "✅" else "▫️"} $option   •   $votes صوت ($pct٪)"
+                    textSize = 15f
+                    if (mine) setTypeface(null, Typeface.BOLD)
+                    setTextColor(normalTextColor)
+                    setBackgroundResource(R.drawable.bg_reply_quote)
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    minHeight = (56 * density).toInt()
+                    setPadding(
+                        (14 * density).toInt(), (12 * density).toInt(),
+                        (14 * density).toInt(), (12 * density).toInt()
+                    )
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = (8 * density).toInt() }
+                    setOnClickListener { onPollVote(m, emoji) }
+                }
+                pollBox.addView(rowView)
+            }
+            val footer = TextView(ctx).apply {
+                text = when {
+                    voterCount == 0 && m.pollMulti -> "اختيار متعدد — دوس على أي اختيارات تعجبك 👆"
+                    voterCount == 0 -> "كن أول واحد يصوّت 👆 دوس على اختيارك"
+                    m.pollMulti -> "عدد المصوّتين: $voterCount • اختيار متعدد ✌️"
+                    else -> "عدد المصوّتين: $voterCount"
+                }
+                textSize = 12f
+                setTextColor(metaTextColor)
+                setPadding(0, (8 * density).toInt(), 0, (2 * density).toInt())
+            }
+            pollBox.addView(footer)
+        } else {
+            pollBox.visibility = View.GONE
+            pollBox.removeAllViews()
+        }
+
+        // Reactions pill
+        if (m.reactions.isNotEmpty() && m.pollQuestion.isBlank()) {
+            val counts = linkedMapOf<String, Int>()
+            m.reactions.values.filter { it.isNotBlank() }.forEach { emoji ->
+                counts[emoji] = (counts[emoji] ?: 0) + 1
+            }
+            if (counts.isNotEmpty()) {
+                tvReactions.visibility = View.VISIBLE
+                val label = counts.entries.joinToString(" ") { (e, c) ->
+                    if (c > 1) "$e $c" else e
+                }
+                if (tvReactions.tag != label) {
+                    tvReactions.tag = label
+                    UiKit.pop(tvReactions)
+                }
+                tvReactions.text = label
+                tvReactions.setOnClickListener { onLongPress(m) }
+            } else {
+                tvReactions.visibility = View.GONE
+            }
+        } else {
+            tvReactions.visibility = View.GONE
+        }
+
+        bubble.setOnLongClickListener {
+            Motion.breathe(bubble)
+            onLongPress(m)
+            true
+        }
+        tvBody.setOnLongClickListener {
+            Motion.breathe(bubble)
+            onLongPress(m)
+            true
+        }
+    }
+
+    private fun highlightQuery(text: String, query: String): CharSequence {
+        val lowerText = text.lowercase()
+        val lowerQ = query.lowercase()
+        val idx = lowerText.indexOf(lowerQ)
+        if (idx < 0) return text
+        val sp = SpannableString(text)
+        var start = idx
+        while (start >= 0) {
+            sp.setSpan(
+                BackgroundColorSpan(0x99FACC15.toInt()),
+                start,
+                start + lowerQ.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            start = lowerText.indexOf(lowerQ, start + lowerQ.length)
+        }
+        return sp
+    }
+
+    private fun isShortEmojiOnly(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.length > 10) return false
+        var cpCount = 0
+        var i = 0
+        while (i < trimmed.length) {
+            val cp = trimmed.codePointAt(i)
+            i += Character.charCount(cp)
+            if (Character.isWhitespace(cp) || cp == 0xFE0F || cp == 0x200D) continue
+            if (Character.isLetterOrDigit(cp) || cp < 0x2000) return false
+            cpCount++
+            if (cpCount > 3) return false
+        }
+        return cpCount in 1..3
+    }
+
+    private object RowDiff : DiffUtil.ItemCallback<ChatRow>() {
+        override fun areItemsTheSame(oldItem: ChatRow, newItem: ChatRow): Boolean = when {
+            oldItem is ChatRow.E2eHeader && newItem is ChatRow.E2eHeader -> true
+            oldItem is ChatRow.DateHeader && newItem is ChatRow.DateHeader -> oldItem.dayKey == newItem.dayKey
+            oldItem is ChatRow.AiNote && newItem is ChatRow.AiNote -> oldItem.noteId == newItem.noteId
+            oldItem is ChatRow.Msg && newItem is ChatRow.Msg -> {
+                if (oldItem.message.id > 0L && newItem.message.id > 0L) {
+                    oldItem.message.id == newItem.message.id
+                } else {
+                    oldItem.message.clientMsgId == newItem.message.clientMsgId
+                }
+            }
+            else -> false
+        }
+
+        override fun areContentsTheSame(oldItem: ChatRow, newItem: ChatRow): Boolean =
+            oldItem == newItem
+    }
+
+    inner class AiNoteVH(view: View) : RecyclerView.ViewHolder(view) {
+        private val card: LinearLayout = view.findViewById(R.id.aiNoteCard)
+        private val tv: TextView = view.findViewById(R.id.tvAiNoteText)
+
+        fun bind(row: ChatRow.AiNote) {
+            itemView.setOnClickListener { onAiNoteClick(row) }
+            if (row.isTyping) {
+                tv.text = "بيفكّر في رد... ✨"
+                UiKit.pop(card)
+                return
+            }
+            if (animatedAiNotes.add(row.noteId)) {
+                // entrance: pop + gentle typewriter reveal (short, cheap, once)
+                UiKit.pop(card)
+                val full = row.text
+                val steps = 14
+                val chunk = maxOf(1, full.length / steps)
+                tv.text = ""
+                var shown = 0
+                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                val tick = object : Runnable {
+                    override fun run() {
+                        shown = minOf(full.length, shown + chunk)
+                        tv.text = full.substring(0, shown)
+                        if (shown < full.length) handler.postDelayed(this, 28L)
+                    }
+                }
+                handler.post(tick)
+            } else {
+                tv.text = row.text
+            }
+        }
+    }
+
+    companion object {
+        val POLL_EMOJIS: List<String> = listOf("1️⃣", "2️⃣", "3️⃣", "4️⃣")
+
+        private const val TYPE_E2E = 0
+        private const val TYPE_DATE = 1
+        private const val TYPE_OUT = 2
+        private const val TYPE_IN = 3
+        private const val TYPE_AI_NOTE = 4
+    }
+}

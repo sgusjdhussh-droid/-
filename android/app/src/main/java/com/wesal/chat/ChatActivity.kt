@@ -264,9 +264,22 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /** Messages we already auto-retried this session (no retry storms). */
+    private val autoRetriedIds = HashSet<String>()
+
     override fun onResume() {
         super.onResume()
         PaperInk.apply(this, store, b.root)
+        // Handle failures silently: anything that failed to send (e.g.
+        // sent while offline, or rejected before a server fix) retries
+        // itself once when the chat is opened — no error taps needed.
+        if (::adapter.isInitialized) {
+            val failed = messages.filter {
+                it.sendState == SendState.FAILED && it.msgType != "file" &&
+                    autoRetriedIds.add(it.clientMsgId)
+            }
+            for (m in failed) retryFailedMessage(m)
+        }
         registerScreenshotWatch()
         WesalApp.guardWithLock(this)
         WesalApp.activeRoomHash = room.roomHash
@@ -2223,6 +2236,23 @@ class ChatActivity : AppCompatActivity() {
                 textSize = 12f
                 setPadding(0, dp(8), 0, 0)
             })
+        }
+        if (!fromCamera) {
+            // One tidy entry to the full editor (draw/text) — the result
+            // replaces the preview and is what gets sent.
+            val btnEditPhoto = com.google.android.material.button.MaterialButton(this).apply {
+                text = "🎨 تعديل الصورة — رسم ونص"
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10) }
+                setOnClickListener {
+                    fullPhotoEditorLauncher.launch(
+                        android.content.Intent(this@ChatActivity, PhotoEditorActivity::class.java)
+                            .putExtra(PhotoEditorActivity.EXTRA_URI, uri.toString())
+                    )
+                }
+            }
+            root.addView(btnEditPhoto)
         }
         val etOverlay = android.widget.EditText(this).apply {
             hint = "✍️ اكتب كلام على الصورة نفسها (اختياري)"

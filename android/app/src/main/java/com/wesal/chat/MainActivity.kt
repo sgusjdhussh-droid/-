@@ -591,9 +591,6 @@ class MainActivity : AppCompatActivity() {
         Motion.pressable(b.btnAi)
         // Subtle scale feedback on the home actions + bottom nav
         // (pressable never consumes the click).
-        Motion.pressable(b.btnPeopleHome)
-        Motion.pressable(b.btnOpenContacts)
-        Motion.pressable(b.btnEditPhotoHome)
         Motion.pressable(b.navChats)
         Motion.pressable(b.navFriends)
         Motion.pressable(b.navGroups)
@@ -985,9 +982,6 @@ class MainActivity : AppCompatActivity() {
         b.rvRooms.layoutManager = LinearLayoutManager(this)
         b.rvRooms.adapter = adapter
 
-        b.btnPeopleHome.setOnClickListener {
-            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_DISCOVER))
-        }
         b.btnAi.setOnClickListener {
             startActivity(Intent(this, AiChatActivity::class.java))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
@@ -1029,16 +1023,6 @@ class MainActivity : AppCompatActivity() {
         b.etRoomSearch.setOnClickListener {
             startActivity(Intent(this, GlobalSearchActivity::class.java))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
-        b.btnOpenContacts.setOnClickListener {
-            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_CONTACTS))
-        }
-        b.btnEditPhotoHome.setOnClickListener {
-            photoEditorPickLauncher.launch(
-                androidx.activity.result.PickVisualMediaRequest(
-                    ActivityResultContracts.PickVisualMedia.ImageOnly
-                )
-            )
         }
         b.btnEmptyInvite.setOnClickListener {
             val invite = CryptoManager.buildAppInviteMessage(store.getDisplayName(), store.getMyPhoneE164())

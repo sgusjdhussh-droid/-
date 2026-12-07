@@ -662,8 +662,15 @@ class MessagesAdapter(
                 append(musicTrack.artist)
                 if (musicTrack.album.isNotBlank()) append(" • ").append(musicTrack.album)
                 append("\n")
-                append("%d:%02d / %s".format(posMs / 60000, (posMs / 1000) % 60, musicTrack.durationText()))
-                if (isThis && liveMusicPlaying) append(" • ▶️ شغالة")
+                if (isThis && (liveMusicPlaying || posMs > 0)) {
+                    append("▶️ ")
+                    append("%d:%02d".format(posMs / 60000, (posMs / 1000) % 60))
+                    append(" من ")
+                    append(musicTrack.durationText())
+                } else {
+                    append("⏱ المدة ")
+                    append(musicTrack.durationText())
+                }
             }
             tvFileAction.text = if (isThis && liveMusicPlaying) "⏸️" else "▶️"
             fileBox.setOnClickListener { onMusicToggle(m) }
@@ -844,7 +851,17 @@ class MessagesAdapter(
         if (m.pollQuestion.isNotBlank() && m.pollOptions.isNotEmpty()) {
             pollBox.visibility = View.VISIBLE
             pollBox.removeAllViews()
-            pollBox.minimumWidth = (264 * density).toInt()
+            // Explicit width (minWidth alone got squeezed in wrap_content
+            // bubbles): a poll is a card, ~264dp wide, capped for small screens.
+            val pollTargetW = minOf(
+                (264 * density).toInt(),
+                (ctx.resources.displayMetrics.widthPixels - (104 * density).toInt())
+                    .coerceAtLeast((190 * density).toInt())
+            )
+            (pollBox.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                lp.width = pollTargetW
+                pollBox.layoutParams = lp
+            }
             val voterCount = m.reactions.values.count { v -> POLL_EMOJIS.any { v.contains(it) } }
             val totalVotes = m.reactions.values.sumOf { v -> POLL_EMOJIS.count { v.contains(it) } }
             val questionView = TextView(ctx).apply {
@@ -862,15 +879,15 @@ class MessagesAdapter(
                 val mine = m.reactions[myDeviceId]?.contains(emoji) == true
                 val rowView = TextView(ctx).apply {
                     text = "${if (mine) "✅" else "▫️"} $option   •   $votes صوت ($pct٪)"
-                    textSize = 15f
+                    textSize = 14.5f
                     if (mine) setTypeface(null, Typeface.BOLD)
                     setTextColor(normalTextColor)
                     setBackgroundResource(R.drawable.bg_reply_quote)
                     gravity = android.view.Gravity.CENTER_VERTICAL
-                    minHeight = (56 * density).toInt()
+                    minHeight = (46 * density).toInt()
                     setPadding(
-                        (14 * density).toInt(), (12 * density).toInt(),
-                        (14 * density).toInt(), (12 * density).toInt()
+                        (12 * density).toInt(), (8 * density).toInt(),
+                        (12 * density).toInt(), (8 * density).toInt()
                     )
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
@@ -895,6 +912,10 @@ class MessagesAdapter(
         } else {
             pollBox.visibility = View.GONE
             pollBox.removeAllViews()
+            (pollBox.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                lp.width = LinearLayout.LayoutParams.MATCH_PARENT
+                pollBox.layoutParams = lp
+            }
         }
 
         // Reactions pill

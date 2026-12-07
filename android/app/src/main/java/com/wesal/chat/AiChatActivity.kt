@@ -287,6 +287,13 @@ class AiChatActivity : AppCompatActivity() {
                 .show()
         }
         b.btnAiImageRemove.setOnClickListener { clearPendingAiImage() }
+        b.btnAiEditImage.setOnClickListener {
+            val uri = pendingAiImageUri ?: return@setOnClickListener
+            aiEditorLauncher.launch(
+                android.content.Intent(this, PhotoEditorActivity::class.java)
+                    .putExtra(PhotoEditorActivity.EXTRA_URI, uri.toString())
+            )
+        }
         b.btnAiMic.setOnClickListener { checkMicAndRecord() }
         b.btnAiRecDelete.setOnClickListener { cancelAiRecording() }
         b.btnAiRecSend.setOnClickListener { finishAiRecording() }
@@ -873,6 +880,7 @@ class AiChatActivity : AppCompatActivity() {
                 if (prepared != null) {
                     pendingAiImageB64 = prepared.second
                     pendingAiImageBmp = prepared.first
+                    pendingAiImageUri = uri
                     b.imgAiPending.setImageBitmap(prepared.first)
                     b.aiImagePreview.visibility = View.VISIBLE
                 } else {
@@ -884,6 +892,28 @@ class AiChatActivity : AppCompatActivity() {
 
     private var pendingAiImageB64: String? = null
     private var pendingAiImageBmp: android.graphics.Bitmap? = null
+    private var pendingAiImageUri: android.net.Uri? = null
+
+    /** Full photo editor for the pending AI image; the edited file
+     *  becomes the image that will be sent. */
+    private val aiEditorLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val path = res.data?.getStringExtra(PhotoEditorActivity.EXTRA_RESULT_PATH)
+        if (res.resultCode == RESULT_OK && !path.isNullOrBlank()) {
+            val uri = android.net.Uri.fromFile(java.io.File(path))
+            pendingAiImageUri = uri
+            lifecycleScope.launch {
+                val prepared = withContext(Dispatchers.IO) { prepareAiImage(uri) }
+                if (prepared != null) {
+                    pendingAiImageB64 = prepared.second
+                    pendingAiImageBmp = prepared.first
+                    b.imgAiPending.setImageBitmap(prepared.first)
+                    b.aiImagePreview.visibility = View.VISIBLE
+                }
+            }
+        }
+    }
 
     private val aiImagePicker = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
@@ -920,6 +950,7 @@ class AiChatActivity : AppCompatActivity() {
     private fun clearPendingAiImage() {
         pendingAiImageB64 = null
         pendingAiImageBmp = null
+        pendingAiImageUri = null
         b.aiImagePreview.visibility = View.GONE
     }
 

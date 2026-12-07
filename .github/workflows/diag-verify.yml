@@ -1,0 +1,24 @@
+name: Verify v1.53 methods live
+
+on:
+  push:
+    branches:
+      - 'arena/73910536-repo'
+    paths:
+      - 'scripts/diag_verify_v153.py'
+      - '.github/workflows/diag-verify.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run live verification
+        run: |
+          python3 scripts/diag_verify_v153.py | tee /tmp/v.txt || true
+          grep -E "^VERIFY" /tmp/v.txt | while IFS= read -r line; do echo "::error title=verify::$line"; done

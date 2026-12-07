@@ -198,6 +198,8 @@ object NotificationHelper {
             // Also surface app updates in notifications (throttled inside),
             // so a new Wesal version reaches the user even before they open it.
             runCatching { UpdateNotifier.checkAndNotify(context) }
+            // new arrivals should show on the home-screen widget too
+            runCatching { WesalWidgetProvider.refresh(context) }
         } finally {
             pollInFlight.set(false)
         }

@@ -950,6 +950,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         lastRoomsUiSnapshot = rooms
+        // keep the home-screen widget in sync with what the user sees here
+        WesalWidgetProvider.refresh(this)
         // pull any group photos I don't have yet (tiny, cached by room)
         val groupHashes = rooms.filter { it.isGroup }.map { it.roomHash }
             .filter { store.getAvatarEntry("g:" + it) == null }

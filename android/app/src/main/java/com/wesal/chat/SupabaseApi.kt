@@ -197,7 +197,17 @@ object SupabaseApi {
         msgType: String,
         payloadEnc: String,
         /** How much of the payload really went out (0..1). */
-        onProgress: ((Float) -> Unit)? = null
+        onProgress: ((Float) -> Unit)? = null,
+        /**
+         * Does this message mean "the human is here"?
+         *
+         * True for everything a person writes. False for the automated
+         * reply of the AI companion: the message is real and everybody
+         * sees it, but it must not move the human's "last seen", must
+         * not mark the chat as read, and must not make the partner think
+         * the human is sitting in that conversation.
+         */
+        presence: Boolean = true
     ): ApiResult<RemoteRawMessage> {
         val body = JSONObject().apply {
             put("p_room_hash", roomHash)
@@ -205,6 +215,7 @@ object SupabaseApi {
             put("p_client_msg_id", clientMsgId)
             put("p_msg_type", msgType)
             put("p_payload_enc", payloadEnc)
+            put("p_presence", presence)
         }
         // Automatic retries with the same client_msg_id (the send RPC is
         // idempotent per client_msg_id): a momentary network drop right
@@ -788,31 +799,77 @@ object SupabaseApi {
     }
 
     /**
-     * Registers the account signal token: the phone listens on the single
-     * Realtime topic `nt:<token>` and the server announces every room
-     * there — including a conversation this phone has not discovered yet.
+     * Registers the account signal token of THIS phone: the phone listens
+     * on the single Realtime topic `nt:<token>` and the server announces
+     * every room of the account there — including a conversation this
+     * phone has not discovered yet.
+     *
+     * The account secret (`p_auth_token_hash`) is the proof that the
+     * caller really is that account: knowing an account id is not enough
+     * to hijack the signal of another person. The token belongs to the
+     * installation (`p_device_id`), so a second phone of the same account
+     * gets its own token instead of overwriting the first one.
      */
-    suspend fun setAccountNotifyToken(deviceId: String, token: String): ApiResult<JSONObject> {
+    suspend fun setAccountSignal(
+        accountId: String,
+        installId: String,
+        token: String,
+        authTokenHash: String
+    ): ApiResult<JSONObject> {
         val body = JSONObject().apply {
-            put("p_device_id", deviceId)
+            put("p_account_id", accountId)
+            put("p_device_id", installId)
             put("p_token", token)
+            put("p_auth_token_hash", authTokenHash)
         }
-        return callRpc("wesal_set_account_notify_token", body)
+        return callRpc("wesal_set_account_signal", body)
     }
 
-    /** Registers the Firebase Cloud Messaging token of this phone. */
-    suspend fun registerPushToken(deviceId: String, token: String): ApiResult<JSONObject> {
+    /** Forgets the signal of this phone (the user turned the delivery off). */
+    suspend fun unregisterAccountSignal(
+        accountId: String,
+        installId: String,
+        authTokenHash: String
+    ): ApiResult<JSONObject> {
         val body = JSONObject().apply {
+            put("p_account_id", accountId)
+            put("p_device_id", installId)
+            put("p_auth_token_hash", authTokenHash)
+        }
+        return callRpc("wesal_unregister_account_signal", body)
+    }
+
+    /**
+     * Registers the Firebase Cloud Messaging token of this phone.
+     *
+     * The account secret is the proof: without it a stolen device id
+     * could not push to somebody else's phone.
+     */
+    suspend fun registerPushToken(
+        accountId: String,
+        deviceId: String,
+        token: String,
+        authTokenHash: String
+    ): ApiResult<JSONObject> {
+        val body = JSONObject().apply {
+            put("p_account_id", accountId)
             put("p_device_id", deviceId)
             put("p_token", token)
+            put("p_auth_token_hash", authTokenHash)
         }
         return callRpc("wesal_register_push_token", body)
     }
 
     /** Forgets the push token of this phone (the user turned push off). */
-    suspend fun unregisterPushToken(deviceId: String): ApiResult<JSONObject> {
+    suspend fun unregisterPushToken(
+        accountId: String,
+        deviceId: String,
+        authTokenHash: String
+    ): ApiResult<JSONObject> {
         val body = JSONObject().apply {
+            put("p_account_id", accountId)
             put("p_device_id", deviceId)
+            put("p_auth_token_hash", authTokenHash)
         }
         return callRpc("wesal_unregister_push_token", body)
     }

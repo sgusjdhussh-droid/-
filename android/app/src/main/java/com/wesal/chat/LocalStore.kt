@@ -344,12 +344,16 @@ class LocalStore(context: Context) {
 
     // --- the account signal ------------------------------------------
     //
-    // ONE token for the whole account: the phone listens on the single
-    // Realtime topic `nt:<token>` and the server announces every room
+    // ONE token PER PHONE: the phone listens on the single Realtime topic
+    // `nt:<token>` and the server announces every room of the account
     // there. The per-room tokens above cannot reach a conversation the
     // phone has not discovered yet (the first message of a brand-new
-    // contact), so the account token is what makes the delivery truly
+    // contact), so the account signal is what makes the delivery truly
     // event-driven.
+    //
+    // The token belongs to THIS phone, not to the account: a second
+    // phone of the same account gets its own token and its own topic,
+    // so registering on the new phone can never silence the old one.
 
     fun getAccountNotifyToken(): String = prefs.getString(KEY_ACCOUNT_NOTIFY_TOKEN, "") ?: ""
 
@@ -357,11 +361,29 @@ class LocalStore(context: Context) {
         prefs.edit().putString(KEY_ACCOUNT_NOTIFY_TOKEN, token).apply()
     }
 
-    /** The account token only has to be registered once per device. */
+    /** The install the account token was last registered for. */
     fun getAccountNotifyTokenDevice(): String = prefs.getString(KEY_ACCOUNT_TOKEN_DEVICE, "") ?: ""
 
     fun setAccountNotifyTokenDevice(deviceId: String) {
         prefs.edit().putString(KEY_ACCOUNT_TOKEN_DEVICE, deviceId).apply()
+    }
+
+    /**
+     * The id of THIS installation — never the account id.
+     *
+     * The account id is shared by every phone of the account, so it
+     * cannot tell two phones apart: when the second one registered its
+     * signal, it would have overwritten the first one. The install id
+     * is random, local and permanent, so the server can keep one signal
+     * row per phone.
+     */
+    @Synchronized
+    fun getInstallId(): String {
+        val existing = prefs.getString(KEY_INSTALL_ID, null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = "inst_" + UUID.randomUUID().toString().replace("-", "")
+        prefs.edit().putString(KEY_INSTALL_ID, created).apply()
+        return created
     }
 
     // --- the push token (Firebase Cloud Messaging) --------------------
@@ -1485,6 +1507,7 @@ class LocalStore(context: Context) {
         private const val KEY_NOTIFY_TOKEN_DEVICE = "notify_token_device"
         private const val KEY_ACCOUNT_NOTIFY_TOKEN = "account_notify_token"
         private const val KEY_ACCOUNT_TOKEN_DEVICE = "account_notify_token_device"
+        private const val KEY_INSTALL_ID = "install_id"
         private const val KEY_PUSH_TOKEN = "push_token"
         private const val KEY_PRESS_HAPTICS = "press_haptics"
         private const val KEY_GROUP_PULSE_MODE = "group_pulse_mode"

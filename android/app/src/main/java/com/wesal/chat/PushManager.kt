@@ -103,7 +103,15 @@ object PushManager {
             try {
                 val store = LocalStore(app)
                 if (store.getPushToken() == token) return@launch
-                val res = SupabaseApi.registerPushToken(store.getOrCreateDeviceId(), token)
+                if (!store.isPhoneRegistered()) return@launch
+                // The account secret is the proof: a stolen device id
+                // alone cannot push to somebody else's phone.
+                val res = SupabaseApi.registerPushToken(
+                    accountId = store.getOrCreateDeviceId(),
+                    deviceId = store.getInstallId(),
+                    token = token,
+                    authTokenHash = store.getAuthTokenHash()
+                )
                 if (res is ApiResult.Success) {
                     store.setPushToken(token)
                 }
@@ -118,7 +126,13 @@ object PushManager {
         scope.launch {
             try {
                 val store = LocalStore(app)
-                SupabaseApi.unregisterPushToken(store.getOrCreateDeviceId())
+                if (store.isPhoneRegistered()) {
+                    SupabaseApi.unregisterPushToken(
+                        accountId = store.getOrCreateDeviceId(),
+                        deviceId = store.getInstallId(),
+                        authTokenHash = store.getAuthTokenHash()
+                    )
+                }
                 store.clearPushToken()
             } catch (_: Throwable) {
             }

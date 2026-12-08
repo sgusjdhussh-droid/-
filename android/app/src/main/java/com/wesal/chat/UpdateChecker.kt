@@ -8,7 +8,11 @@ import java.net.URL
 
 /**
  * Checks GitHub Releases for a newer Wesal build so every user gets told
- * about updates the moment they open the app, with a one-tap download.
+ * about updates the moment they open the app.
+ *
+ * It only READS the release page: the app never downloads the APK and
+ * never installs it. The one action it offers opens the release page,
+ * where the user decides what happens.
  */
 object UpdateChecker {
 

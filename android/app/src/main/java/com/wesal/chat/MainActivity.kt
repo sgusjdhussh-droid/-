@@ -3037,6 +3037,33 @@ class MainActivity : AppCompatActivity() {
         dialog.setContentView(sb.root)
         Motion.pressAll(sb.root)
 
+        // The six sections of the sheet. They are SIBLINGS: exactly one
+        // panel is open at a time, so nothing is buried in one long
+        // list and nothing is nested inside anything else.
+        val tabPanels = listOf(
+            sb.tabAccount to sb.sectionAccount,
+            sb.tabAppearance to sb.sectionAppearance,
+            sb.tabNotifications to sb.sectionNotifications,
+            sb.tabChat to sb.sectionChat,
+            sb.tabPrivacy to sb.sectionPrivacy,
+            sb.tabTools to sb.sectionTools
+        )
+        fun showSection(tabId: Int) {
+            val target = tabPanels.firstOrNull { it.first.id == tabId } ?: return
+            // The chosen tab first, so the strip never ends up with no
+            // tab marked at all.
+            target.first.isChecked = true
+            for ((tab, panel) in tabPanels) {
+                val on = tab.id == tabId
+                panel.visibility = if (on) View.VISIBLE else View.GONE
+                if (!on && tab.isChecked) tab.isChecked = false
+            }
+        }
+        for ((tab, _) in tabPanels) {
+            tab.setOnClickListener { showSection(tab.id) }
+        }
+        showSection(sb.tabAccount.id)
+
         val isPhoneReg = store.isPhoneRegistered()
         val myPhoneE164 = store.getMyPhoneE164()
         val myPhoneDisplay = CryptoManager.formatPhonePretty(myPhoneE164)
@@ -3451,6 +3478,14 @@ class MainActivity : AppCompatActivity() {
             updateActiveView()
         }
         dialog.show()
+        // The sheet is now a strip of sections above one panel, so it
+        // needs a real height: without this it would collapse to the
+        // height of the tab strip alone.
+        dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+            val lp = sheet.layoutParams
+            lp.height = (resources.displayMetrics.heightPixels * 0.92f).toInt()
+            sheet.layoutParams = lp
+        }
     }
 
     private fun requestNotifPermissionIfNeeded() {

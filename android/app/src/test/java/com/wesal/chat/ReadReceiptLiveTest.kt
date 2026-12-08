@@ -10,38 +10,57 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * The account signal and the read receipt, proven against the real server.
+ * The delivery path, proven against the real server.
  *
- * TWO things are checked here, and the first one is the more important:
+ * FOUR things are checked here, and the first one is the most
+ * important:
  *
- *  1. THE ACCOUNT SIGNAL. The phone registers ONE token for its whole
- *     account and listens to the single topic `nt:<token>`; the server
- *     announces every conversation of that account there. The per-room
- *     tokens cannot reach a conversation the phone has not discovered
- *     yet — the very first message of a brand-new contact — so this
- *     path is what makes the delivery truly event-driven.
+ *  1. THE ACCOUNT SIGNAL IS PROTECTED. The phone registers ONE token
+ *     for itself and listens to the single topic `nt:<token>`; the
+ *     server announces every conversation of that account there. The
+ *     per-room tokens cannot reach a conversation the phone has not
+ *     discovered yet — the very first message of a brand-new contact —
+ *     so this path is what makes the delivery truly event-driven.
  *
- *  2. THE READ RECEIPT. When the partner reads my message, the tick
+ *     Registering it needs the account secret: knowing an account id is
+ *     NOT enough (the account id travels to the other side of every
+ *     conversation, so it is not a secret).
+ *
+ *  2. TWO PHONES OF THE SAME ACCOUNT BOTH HEAR IT. The signal belongs
+ *     to the phone, not to the account: registering on the second phone
+ *     must not silence the first one.
+ *
+ *  3. THE READ RECEIPT. When the partner reads my message, the tick
  *     under it must appear immediately, without waiting for the next
  *     safety sweep. The server broadcasts a CONTENT-FREE "read" event
  *     and the client turns it into the tick.
+ *
+ *  4. THE PRESENCE OF THE HUMAN. An automated reply (the AI companion)
+ *     is a real message, but it is not the human: it must not move the
+ *     human's "last seen" and must not mark the chat as read.
  *
  * The test walks the whole path. Alice is the sender, Bob is the
  * receiver, and the phone in the test is ALICE's — she is the one who
  * has to see the tick:
  *   1. two phone accounts are registered (the account topic only exists
  *      for a registered account),
- *   2. Alice registers her account signal token,
+ *   2. Alice registers her account signal token — and a stranger's
+ *      attempt to register one for her account is refused,
  *   3. a direct conversation is opened,
  *   4. Bob sends a message — Alice's account topic must hear about it,
- *   5. Alice answers, and Bob reads her message (his marker moves),
- *   6. the "read" event must arrive on Alice's topic — with the room
- *      and nothing else.
+ *   5. Alice's SECOND phone registers its own signal — the first phone
+ *      must still hear everything,
+ *   6. Alice answers, and Bob reads her message (his marker moves),
+ *   7. the "read" event must arrive on Alice's topic — with the room
+ *      and nothing else,
+ *   8. an automated reply must not move Alice's presence or her read
+ *      marker.
  *
  * It is skipped unless WESAL_LIVE=1 (CI sets it), so an offline machine
  * does not produce a false failure.
@@ -85,6 +104,9 @@ class ReadReceiptLiveTest {
         // is the one who has to see the tick.
         val tokenA = UUID.randomUUID().toString().replace("-", "").substring(0, 32)
         val topic = "nt:$tokenA"
+        // Alice's second phone: same account, its own signal.
+        val tokenB = UUID.randomUUID().toString().replace("-", "").substring(0, 32)
+        val topicB = "nt:$tokenB"
 
         val digitsA = (0 until 8).map { (Math.random() * 10).toInt() }.joinToString("")
         val digitsB = (0 until 8).map { (Math.random() * 10).toInt() }.joinToString("")
@@ -96,6 +118,8 @@ class ReadReceiptLiveTest {
         val tokB = tokenHash()
         val accA = "ci_read_a_" + UUID.randomUUID().toString().replace("-", "").take(10)
         val accB = "ci_read_b_" + UUID.randomUUID().toString().replace("-", "").take(10)
+        val installA = "ci_read_inst_a_" + UUID.randomUUID().toString().replace("-", "").take(8)
+        val installB = "ci_read_inst_b_" + UUID.randomUUID().toString().replace("-", "").take(8)
 
         var res = rpc(
             "wesal_register_phone",
@@ -125,15 +149,30 @@ class ReadReceiptLiveTest {
         )
         assertTrue("register B failed: $res", res.optBoolean("ok", false))
 
-        // The account signal token of Alice — this is the topic
-        // everything has to arrive on.
+        // --- 1) THE PROOF. A stranger who knows the account id (it
+        // travels to the other side of every conversation) must NOT be
+        // able to register a signal of their own on that account.
         res = rpc(
-            "wesal_set_account_notify_token",
+            "wesal_set_account_signal",
             JSONObject()
-                .put("p_device_id", accA)
-                .put("p_token", tokenA)
+                .put("p_account_id", accA)
+                .put("p_device_id", "ci_read_thief_" + UUID.randomUUID().toString().take(8))
+                .put("p_token", "f".repeat(32))
+                .put("p_auth_token_hash", tokenHash())
         )
-        assertTrue("register the account token failed: $res", res.optBoolean("ok", false))
+        assertFalse("a stranger registered a signal on somebody else's account: $res", res.optBoolean("ok", false))
+        assertEquals("the wrong proof must be refused", "unauthorized", res.optString("error", ""))
+
+        // And the right one is accepted.
+        res = rpc(
+            "wesal_set_account_signal",
+            JSONObject()
+                .put("p_account_id", accA)
+                .put("p_device_id", installA)
+                .put("p_token", tokenA)
+                .put("p_auth_token_hash", tokA)
+        )
+        assertTrue("register the account signal failed: $res", res.optBoolean("ok", false))
 
         res = rpc(
             "wesal_open_dm_by_phone",
@@ -148,6 +187,7 @@ class ReadReceiptLiveTest {
         val room = res.getString("room_hash")
 
         val pings = CopyOnWriteArrayList<String>()
+        val pingsB = CopyOnWriteArrayList<String>()
         val reads = CopyOnWriteArrayList<String>()
         val frames = CopyOnWriteArrayList<String>()
         val signal = RealtimeSignal(
@@ -157,8 +197,16 @@ class ReadReceiptLiveTest {
             onRead = { roomHash -> reads.add(roomHash) },
             onFrame = { frame -> frames.add("IN: " + frame) }
         )
+        // Alice's second phone listens on its own topic.
+        val signalB = RealtimeSignal(
+            baseUrl = baseUrl,
+            apiKey = anonKey,
+            onPing = { roomHash -> pingsB.add(roomHash) },
+            onFrame = { frame -> frames.add("IN-B: " + frame) }
+        )
         try {
             signal.setTopics(setOf(topic))
+            signalB.setTopics(setOf(topicB))
             val connected = waitFor(20_000L) { signal.isConnected }
             if (!connected) {
                 println(
@@ -169,7 +217,7 @@ class ReadReceiptLiveTest {
             assertTrue("websocket did not connect", connected)
             Thread.sleep(1_200L)
 
-            // --- 1) Bob sends: Alice's account topic must hear about it -
+            // --- 2) Bob sends: Alice's account topic must hear about it -
             res = rpc(
                 "wesal_send_message",
                 JSONObject()
@@ -189,7 +237,45 @@ class ReadReceiptLiveTest {
             )
             assertEquals("the ping carried the wrong room", room, pings[0])
 
-            // --- 2) Alice answers, so Bob has something of hers to read -
+            // --- 3) Alice's SECOND phone registers its own signal.
+            // The first phone must keep hearing everything: the signal
+            // belongs to the phone, not to the account.
+            res = rpc(
+                "wesal_set_account_signal",
+                JSONObject()
+                    .put("p_account_id", accA)
+                    .put("p_device_id", installB)
+                    .put("p_token", tokenB)
+                    .put("p_auth_token_hash", tokA)
+            )
+            assertTrue("the second phone could not register its signal: $res", res.optBoolean("ok", false))
+
+            pings.clear()
+            pingsB.clear()
+            res = rpc(
+                "wesal_send_message",
+                JSONObject()
+                    .put("p_room_hash", room)
+                    .put("p_device_id", accB)
+                    .put("p_client_msg_id", "ci_read_b2_" + UUID.randomUUID().toString().take(8))
+                    .put("p_msg_type", "text")
+                    .put("p_payload_enc", "iv_placeholder:ct_placeholder")
+            )
+            assertTrue("send the second message failed: $res", res.optBoolean("ok", false))
+
+            val firstStillHears = waitFor(25_000L) { pings.isNotEmpty() }
+            assertTrue(
+                "the second phone silenced the first one; frames=" +
+                    frames.takeLast(8).joinToString(" ||| "),
+                firstStillHears
+            )
+            assertEquals("the first phone heard the wrong room", room, pings[0])
+            val secondHears = waitFor(10_000L) { pingsB.isNotEmpty() }
+            assertTrue("the second phone did not hear the message", secondHears)
+            assertEquals("the second phone heard the wrong room", room, pingsB[0])
+            assertNotEquals("the two phones must not share a token", tokenA, tokenB)
+
+            // --- 4) Alice answers, so Bob has something of hers to read -
             // (Sending bumps the SENDER's own read marker, so Bob has to
             // read a message that Alice sent — that is the only way the
             // marker really moves, and the only way the receipt means
@@ -206,7 +292,7 @@ class ReadReceiptLiveTest {
             assertTrue("send the second message failed: $res", res.optBoolean("ok", false))
             val messageId = res.getJSONObject("message").getLong("id")
 
-            // --- 3) Bob reads it: Alice has to see the tick right away ---
+            // --- 5) Bob reads it: Alice has to see the tick right away --
             res = rpc(
                 "wesal_sync",
                 JSONObject()
@@ -262,6 +348,85 @@ class ReadReceiptLiveTest {
             assertTrue("the second read sync failed: $res", res.optBoolean("ok", false))
             val repeated = waitFor(5_000L) { reads.isNotEmpty() }
             assertFalse("the same read was announced twice", repeated)
+
+            // --- 6) THE PRESENCE OF THE HUMAN. Bob's marker and his
+            // "last seen" are recorded now; an automated reply from
+            // Alice (the AI companion) must move neither.
+            val before = rpc(
+                "wesal_sync",
+                JSONObject()
+                    .put("p_room_hash", room)
+                    .put("p_device_id", accA)
+                    .put("p_after_rev", 0)
+                    .put("p_passive", true)
+            ).optJSONObject("partner")
+            val bobReadBefore = before?.optLong("last_read_msg_id", 0L) ?: 0L
+            val bobSeenBefore = before?.optString("last_seen_at", "") ?: ""
+
+            res = rpc(
+                "wesal_send_message",
+                JSONObject()
+                    .put("p_room_hash", room)
+                    .put("p_device_id", accA)
+                    .put("p_client_msg_id", "ci_read_ai_" + UUID.randomUUID().toString().take(8))
+                    .put("p_msg_type", "text")
+                    .put("p_payload_enc", "iv_placeholder:ct_placeholder")
+                    .put("p_presence", false)
+            )
+            assertTrue("the automated reply failed: $res", res.optBoolean("ok", false))
+            val aiMessageId = res.getJSONObject("message").getLong("id")
+
+            val after = rpc(
+                "wesal_sync",
+                JSONObject()
+                    .put("p_room_hash", room)
+                    .put("p_device_id", accA)
+                    .put("p_after_rev", 0)
+                    .put("p_passive", true)
+            ).optJSONObject("partner")
+            val bobReadAfter = after?.optLong("last_read_msg_id", 0L) ?: 0L
+            val bobSeenAfter = after?.optString("last_seen_at", "") ?: ""
+            assertEquals(
+                "the automated reply marked the chat as read for the human",
+                bobReadBefore,
+                bobReadAfter
+            )
+            assertEquals(
+                "the automated reply moved the human's last seen",
+                bobSeenBefore,
+                bobSeenAfter
+            )
+
+            // And a REAL message from the human does move it — otherwise
+            // the check above would pass for the wrong reason.
+            res = rpc(
+                "wesal_send_message",
+                JSONObject()
+                    .put("p_room_hash", room)
+                    .put("p_device_id", accA)
+                    .put("p_client_msg_id", "ci_read_human_" + UUID.randomUUID().toString().take(8))
+                    .put("p_msg_type", "text")
+                    .put("p_payload_enc", "iv_placeholder:ct_placeholder")
+            )
+            assertTrue("the human message failed: $res", res.optBoolean("ok", false))
+            val humanMessageId = res.getJSONObject("message").getLong("id")
+            val afterHuman = rpc(
+                "wesal_sync",
+                JSONObject()
+                    .put("p_room_hash", room)
+                    .put("p_device_id", accA)
+                    .put("p_after_rev", 0)
+                    .put("p_passive", true)
+            ).optJSONObject("partner")
+            val bobReadAfterHuman = afterHuman?.optLong("last_read_msg_id", 0L) ?: 0L
+            assertTrue(
+                "a real message did not move the marker ($bobReadAfterHuman)",
+                bobReadAfterHuman >= humanMessageId
+            )
+            assertTrue(
+                "the automated reply must not be counted as the newest read ($aiMessageId)",
+                bobReadAfterHuman >= aiMessageId
+            )
         } catch (e: Throwable) {
             println(
                 "::error title=Read live test::exception " + e.javaClass.simpleName +
@@ -270,6 +435,7 @@ class ReadReceiptLiveTest {
             throw e
         } finally {
             signal.shutdown()
+            signalB.shutdown()
         }
     }
 

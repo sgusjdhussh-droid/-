@@ -13,8 +13,8 @@ import java.security.SecureRandom
  * How it works:
  *  1. The phone gets a random 128-bit token. There are two of them:
  *
- *     * an ACCOUNT token, registered once for the whole account
- *       (`wesal_users.notify_token`). The phone listens on the single
+ *     * an ACCOUNT token, registered once per PHONE
+ *       (`wesal_account_signals`). The phone listens on the single
  *       Realtime topic `nt:<account token>` and the server announces
  *       EVERY room of the account there. This is the one that made the
  *       delivery truly event-driven: the per-room tokens could only
@@ -123,12 +123,17 @@ object InstantDelivery {
     }
 
     /**
-     * The account token of this phone.
+     * The account signal token of THIS phone.
      *
      * It only exists for a registered account (a phone number): the
-     * server stores it on the account row, so every room of that
-     * account — including one the phone has not discovered yet — can
-     * announce itself on it.
+     * server stores one row per phone, so every room of that account —
+     * including one the phone has not discovered yet — can announce
+     * itself on the phone's own topic.
+     *
+     * The registration carries the account secret, so knowing an account
+     * id is not enough to listen to somebody else's conversations, and
+     * it carries the install id, so a second phone of the same account
+     * registers its own token instead of overwriting this one.
      */
     private suspend fun ensureAccountToken(store: LocalStore, deviceId: String): String {
         if (!store.isPhoneRegistered()) return ""
@@ -137,15 +142,21 @@ object InstantDelivery {
             token = randomToken()
             store.setAccountNotifyToken(token)
         }
+        val installId = store.getInstallId()
         val registeredFor = store.getAccountNotifyTokenDevice()
-        if (registeredFor != deviceId) {
-            val res = SupabaseApi.setAccountNotifyToken(deviceId, token)
+        if (registeredFor != installId) {
+            val res = SupabaseApi.setAccountSignal(
+                accountId = deviceId,
+                installId = installId,
+                token = token,
+                authTokenHash = store.getAuthTokenHash()
+            )
             if (res is ApiResult.Success) {
-                store.setAccountNotifyTokenDevice(deviceId)
+                store.setAccountNotifyTokenDevice(installId)
             } else {
                 // The server did not take it (the account may not exist
-                // yet): do not mark it as registered, so the next refresh
-                // tries again.
+                // yet, or the secret did not match): do not mark it as
+                // registered, so the next refresh tries again.
                 return ""
             }
         }

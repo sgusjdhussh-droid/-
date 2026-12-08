@@ -34,6 +34,42 @@ object AiCompanionEngine {
             message.pollQuestion.isNotBlank()
     }
 
+    /**
+     * The reply as an ORDINARY chat message.
+     *
+     * It is not a local note and not a system bubble: it travels the
+     * normal encrypted path, everybody in the conversation sees it, and
+     * it is marked as the third party so nobody mistakes it for a
+     * human. The foreground and the background build it with the same
+     * function, so both behave the same.
+     */
+    fun buildReplyMessage(
+        text: String,
+        myDeviceId: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): ChatMessage = ChatMessage(
+        id = 0L,
+        rev = 0L,
+        clientMsgId = UUID.randomUUID().toString(),
+        senderDeviceId = myDeviceId,
+        msgType = "text",
+        text = text,
+        isAi = true,
+        createdAtMs = nowMs,
+        sendState = SendState.SENDING
+    )
+
+    /**
+     * Does this message mean "the human is here"?
+     *
+     * Everything a person writes does. The reply of the companion does
+     * NOT: it is written by an automation in a conversation the human
+     * may not even be looking at, so it must not move the human's
+     * "last seen" and must not mark the chat as read — otherwise the
+     * partner would believe the human is sitting right there.
+     */
+    fun carriesHumanPresence(message: ChatMessage): Boolean = !message.isAi
+
     suspend fun buildReply(
         store: LocalStore,
         room: SavedRoom,
@@ -160,17 +196,7 @@ object AiCompanionEngine {
             return
         }
 
-        val aiMessage = ChatMessage(
-            id = 0L,
-            rev = 0L,
-            clientMsgId = UUID.randomUUID().toString(),
-            senderDeviceId = deviceId,
-            msgType = "text",
-            text = answer,
-            isAi = true,
-            createdAtMs = System.currentTimeMillis(),
-            sendState = SendState.SENDING
-        )
+        val aiMessage = buildReplyMessage(answer, deviceId)
         val key = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
         val encrypted = withContext(Dispatchers.Default) {
             CryptoManager.encryptString(aiMessage.toPayloadJson(), key)
@@ -180,7 +206,14 @@ object AiCompanionEngine {
             deviceId = deviceId,
             clientMsgId = aiMessage.clientMsgId,
             msgType = aiMessage.msgType,
-            payloadEnc = encrypted
+            payloadEnc = encrypted,
+            // The reply is a normal chat message — everybody sees it and
+            // it travels the normal encrypted path. But it is written by
+            // the companion, not by the human, so it must not move the
+            // human's "last seen" and must not mark the chat as read:
+            // otherwise the partner would think the operator is sitting
+            // in that conversation right now.
+            presence = carriesHumanPresence(aiMessage)
         )
         if (sent is ApiResult.Success) {
             val saved = aiMessage.copy(

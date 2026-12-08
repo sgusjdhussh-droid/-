@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  The folders the app shares with other apps (a camera, a gallery, a
+  messenger). The old "updates" folder is gone: the app does not
+  download an APK any more, so nothing writes there.
+-->
 <paths>
-    <cache-path
-        name="updates"
-        path="updates/" />
     <cache-path
         name="opened_files"
         path="opened_files/" />

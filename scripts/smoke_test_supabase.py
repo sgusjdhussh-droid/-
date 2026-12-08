@@ -480,7 +480,7 @@ def test_social_discover_flow() -> None:
 
 
 def test_rls_blocked() -> None:
-    for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks", "wesal_groups", "wesal_group_keys", "wesal_friend_requests", "wesal_status_events"):
+    for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks", "wesal_groups", "wesal_group_keys", "wesal_friend_requests", "wesal_status_events", "wesal_account_signals", "wesal_push_devices"):
         req = urllib.request.Request(
             f"{BASE_URL}/rest/v1/{table}?select=*",
             headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
@@ -653,12 +653,101 @@ def test_instant_typing_flow() -> None:
         rpc("wesal_leave_room", {"p_room_hash": room_hash, "p_device_id": d2})
 
 
+def test_account_signal_and_presence() -> None:
+    """The hardened delivery path (v1.122.0).
+
+    Three rules, checked against the live server:
+
+      1. THE SIGNAL NEEDS THE ACCOUNT SECRET. Knowing an account id is
+         not enough: the account id travels to the other side of every
+         conversation, so it is NOT a secret. A stranger who knows it
+         must be refused.
+      2. THE SIGNAL BELONGS TO THE PHONE. The second phone of the same
+         account registers its own token, and the first one keeps its
+         own — registering on the new phone must not silence the old.
+      3. AN AUTOMATED REPLY IS NOT THE HUMAN. It is a real message, but
+         it must not move the human's read marker: otherwise a partner
+         would believe the human read everything.
+    """
+    import secrets as _secrets
+
+    def phone_hash(e164: str) -> str:
+        return hashlib.sha256(f"wesal:v3:phone:{e164}".encode("utf-8")).hexdigest()
+
+    def token_hash() -> str:
+        return hashlib.sha256(f"wesal:v3:auth:{_secrets.token_hex(32)}".encode("utf-8")).hexdigest()
+
+    digits_a = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+    digits_b = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+    phone_a = f"+2015{digits_a}"
+    phone_b = f"+2016{digits_b}"
+    hash_a, hash_b = phone_hash(phone_a), phone_hash(phone_b)
+    tok_a, tok_b = token_hash(), token_hash()
+    acc_a = "ci_signal_a_" + uuid.uuid4().hex[:10]
+    acc_b = "ci_signal_b_" + uuid.uuid4().hex[:10]
+    inst_a = "ci_signal_inst_a_" + uuid.uuid4().hex[:8]
+    inst_b = "ci_signal_inst_b_" + uuid.uuid4().hex[:8]
+    token_one = uuid.uuid4().hex[:32]
+    token_two = uuid.uuid4().hex[:32]
+
+    ra = rpc("wesal_register_phone", {"p_phone_hash": hash_a, "p_phone_display": phone_a, "p_display_name": "CI Signal A", "p_account_id": acc_a, "p_auth_token_hash": tok_a, "p_identity_pub_spki": "A" * 120, "p_pin_verifier_hash": None, "p_priv_backup_enc": None})
+    assert ra.get("ok") is True, ra
+    rb = rpc("wesal_register_phone", {"p_phone_hash": hash_b, "p_phone_display": phone_b, "p_display_name": "CI Signal B", "p_account_id": acc_b, "p_auth_token_hash": tok_b, "p_identity_pub_spki": "B" * 120, "p_pin_verifier_hash": None, "p_priv_backup_enc": None})
+    assert rb.get("ok") is True, rb
+
+    # 1) The wrong secret is refused — knowing the account id is not enough.
+    bad = rpc("wesal_set_account_signal", {"p_account_id": acc_a, "p_device_id": "ci_thief_" + uuid.uuid4().hex[:6], "p_token": uuid.uuid4().hex[:32], "p_auth_token_hash": token_hash()})
+    assert bad.get("ok") is False and bad.get("error") == "unauthorized", bad
+
+    # The right secret is accepted.
+    good = rpc("wesal_set_account_signal", {"p_account_id": acc_a, "p_device_id": inst_a, "p_token": token_one, "p_auth_token_hash": tok_a})
+    assert good.get("ok") is True, good
+
+    # 2) The second phone of the same account gets its own signal.
+    second = rpc("wesal_set_account_signal", {"p_account_id": acc_a, "p_device_id": inst_b, "p_token": token_two, "p_auth_token_hash": tok_a})
+    assert second.get("ok") is True, second
+    assert token_one != token_two
+
+    # 3) An automated reply must not move the human's read marker.
+    opened = rpc("wesal_open_dm_by_phone", {"p_phone_hash": hash_a, "p_auth_token_hash": tok_a, "p_target_phone_hash": hash_b, "p_my_name_enc": "enc_a", "p_target_name_enc": "enc_b"})
+    assert opened.get("ok") is True, opened
+    room_hash = opened["room_hash"]
+
+    before = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": acc_b, "p_after_rev": 0, "p_passive": True})
+    assert before.get("ok") is True, before
+    read_before = before["partner"]["last_read_msg_id"]
+
+    ai = rpc("wesal_send_message", {"p_room_hash": room_hash, "p_device_id": acc_a, "p_client_msg_id": "ci_ai_" + uuid.uuid4().hex[:8], "p_msg_type": "text", "p_payload_enc": "iv_placeholder:ct_placeholder", "p_presence": False})
+    assert ai.get("ok") is True, ai
+
+    after = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": acc_b, "p_after_rev": 0, "p_passive": True})
+    assert after.get("ok") is True, after
+    assert after["partner"]["last_read_msg_id"] == read_before, (
+        "the automated reply marked the chat as read for the human: "
+        f"{read_before} -> {after['partner']['last_read_msg_id']}"
+    )
+
+    # The message itself IS there: it is a normal chat message.
+    seen = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": acc_b, "p_after_rev": 0, "p_passive": True})
+    assert any(m["client_msg_id"] == ai["message"]["client_msg_id"] for m in seen["messages"]), seen
+
+    # A real message from the human DOES move the marker — otherwise the
+    # check above would pass for the wrong reason.
+    human = rpc("wesal_send_message", {"p_room_hash": room_hash, "p_device_id": acc_a, "p_client_msg_id": "ci_human_" + uuid.uuid4().hex[:8], "p_msg_type": "text", "p_payload_enc": "iv_placeholder:ct_placeholder"})
+    assert human.get("ok") is True, human
+    after_human = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": acc_b, "p_after_rev": 0, "p_passive": True})
+    assert after_human["partner"]["last_read_msg_id"] >= human["message"]["id"], after_human
+
+    print("SUPABASE_ACCOUNT_SIGNAL_AND_PRESENCE_OK")
+
+
 def main() -> None:
     steps = [
         ("messaging", test_messaging_flow),
         ("instant-typing", test_instant_typing_flow),
         ("auto-pairing", test_auto_pairing_flow),
         ("phone-friends", test_phone_friends_flow),
+        ("account-signal", test_account_signal_and_presence),
         ("group-chat", test_group_chat_flow),
         ("privacy", test_privacy_controls),
         ("statuses", test_statuses_flow),

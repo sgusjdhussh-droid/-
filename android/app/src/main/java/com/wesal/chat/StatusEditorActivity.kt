@@ -61,6 +61,10 @@ class StatusEditorActivity : AppCompatActivity() {
         0xFF8E24AA.toInt(), 0xFFEC407A.toInt()
     )
 
+    private val multiPicker = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(4)
+    ) { uris -> if (uris.isNotEmpty()) buildCollage(uris) }
+
     private val drawLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -97,7 +101,10 @@ class StatusEditorActivity : AppCompatActivity() {
         }
 
         if (mediaKind == "video") {
+            // A video cannot be a collage and cannot be repainted.
             b.btnEditorDraw.visibility = View.GONE
+            b.btnEditorLayout.visibility = View.GONE
+            b.btnEditAi.visibility = View.GONE
             loadVideo()
         } else {
             loadPhoto()
@@ -107,8 +114,11 @@ class StatusEditorActivity : AppCompatActivity() {
         b.btnEditorMusic.setOnClickListener {
             StatusMusicPicker.show(this) { picked -> applyTrack(picked) }
         }
+        b.btnEditorSticker.setOnClickListener { askSticker() }
+        b.btnEditorLayout.setOnClickListener { pickCollage() }
         b.btnEditorText.setOnClickListener { askOverlayText() }
         b.btnEditorDraw.setOnClickListener { openDrawEditor() }
+        b.btnEditAi.setOnClickListener { askAiEdit() }
         b.chipRemove.setOnClickListener { clearTrack() }
         b.chipPlay.setOnClickListener { togglePreview() }
         b.tvEditorAudience.text = StatusPublisher.audienceLabel(store)
@@ -229,10 +239,10 @@ class StatusEditorActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun addOverlay(text: String, color: Int) {
+    private fun addOverlay(text: String, color: Int, sizeSp: Float = 22f) {
         val tv = TextView(this).apply {
             this.text = text
-            textSize = 22f
+            textSize = sizeSp
             setTextColor(color)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setShadowLayer(8f, 0f, 2f, Color.argb(170, 0, 0, 0))
@@ -268,6 +278,147 @@ class StatusEditorActivity : AppCompatActivity() {
                     true
                 }
                 else -> false
+            }
+        }
+    }
+
+    /** A sticker (emoji) dropped on top of the media. */
+    private fun askSticker() {
+        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(20))
+        }
+        root.addView(TextView(this).apply {
+            text = "😄 اختار ستيكر"
+            textSize = 16f
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@StatusEditorActivity, R.color.text_primary))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, 0, 0, dp(8))
+        })
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = 5
+            rowCount = 0
+        }
+        val emojis = (StickerLibrary.builtIns.map { it.emoji } +
+            listOf("✨", "🔥", "💯", "🎉", "🌸", "🌈", "☕", "🍕", "⚽", "🎧", "🚀", "💜"))
+        for (emoji in emojis) {
+            val cell = TextView(this).apply {
+                text = emoji
+                textSize = 32f
+                gravity = android.view.Gravity.CENTER
+                setPadding(dp(8), dp(10), dp(8), dp(10))
+                Motion.pressable(this)
+                setOnClickListener {
+                    sheet.dismiss()
+                    addOverlay(emoji, Color.WHITE, 44f)
+                }
+            }
+            grid.addView(cell)
+        }
+        root.addView(grid)
+        sheet.setContentView(root)
+        Motion.pressAll(root)
+        sheet.show()
+    }
+
+    /** The collage tool: 2..4 photos become the picture of the status. */
+    private fun pickCollage() {
+        try {
+            multiPicker.launch(
+                androidx.activity.result.PickVisualMediaRequest(
+                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                )
+            )
+        } catch (_: Throwable) {
+            toast("تعذر فتح منتقي الصور")
+        }
+    }
+
+    private fun buildCollage(uris: List<android.net.Uri>) {
+        toast("جاري تجهيز الكولاج... 🎨")
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                MediaHelper.buildCollageFile(this@StatusEditorActivity, uris, "wesal_status_collage")
+            }
+            if (file == null) {
+                toast("اختار صورتين على الأقل")
+            } else {
+                photoUri = android.net.Uri.fromFile(file).toString()
+                loadPhoto()
+                toast("🎨 الكولاج جاهز")
+            }
+        }
+    }
+
+    /** "Edit with AI": repaints the photo from what the user writes. */
+    private fun askAiEdit() {
+        val input = EditText(this).apply {
+            hint = "قول عايز تغيّر إيه في الصورة... 🪄"
+            minLines = 2
+            maxLines = 3
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("✨ عدّل بالذكاء الاصطناعي")
+            .setView(container)
+            .setPositiveButton("عدّل") { _, _ ->
+                val prompt = input.text?.toString()?.trim().orEmpty()
+                if (prompt.isBlank()) {
+                    toast("اكتب عايز تغيّر إيه الأول")
+                } else {
+                    runAiEdit(prompt)
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun runAiEdit(prompt: String) {
+        if (photoUri.isBlank()) {
+            toast("التعديل بالذكاء الاصطناعي للصور بس")
+            return
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("🪄 جاري التعديل...")
+            .setMessage("بيعدّل صورتك... ممكن تاخد دقيقة.")
+            .setNegativeButton("إلغاء", null)
+            .create()
+        dialog.show()
+        lifecycleScope.launch {
+            val b64 = withContext(Dispatchers.IO) {
+                MediaHelper.compressImageUri(this@StatusEditorActivity, android.net.Uri.parse(photoUri))?.base64
+            }
+            if (b64 == null) {
+                dialog.dismiss()
+                toast("تعذر تجهيز الصورة")
+                return@launch
+            }
+            val bytes = AiHelper.editImage(store, b64, prompt) { pct ->
+                runOnUiThread { dialog.setMessage("🪄 بيعدّل صورتك... $pct%") }
+            }
+            dialog.dismiss()
+            if (bytes == null || bytes.isEmpty()) {
+                toast("خدمة التعديل مشغولة — جرّب تاني")
+                return@launch
+            }
+            val file = withContext(Dispatchers.IO) {
+                runCatching {
+                    val f = File(cacheDir, "wesal_ai_edit_${System.currentTimeMillis()}.jpg")
+                    f.writeBytes(bytes)
+                    f
+                }.getOrNull()
+            }
+            if (file == null) {
+                toast("تعذر حفظ الصورة")
+            } else {
+                photoUri = android.net.Uri.fromFile(file).toString()
+                loadPhoto()
+                toast("🪄 اتعدّلت الصورة")
             }
         }
     }

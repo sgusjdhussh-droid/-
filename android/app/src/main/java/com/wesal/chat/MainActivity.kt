@@ -64,21 +64,6 @@ class MainActivity : AppCompatActivity() {
     private var roomQuery: String = ""
     private var statusOwners: List<OwnerStatuses> = emptyList()
 
-    private val statusCameraLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val path = result.data?.getStringExtra(CameraActivity.EXTRA_PHOTO_PATH)
-        if (result.resultCode == RESULT_OK && !path.isNullOrBlank()) {
-            openStatusEditor(uri = android.net.Uri.fromFile(java.io.File(path)))
-        }
-    }
-
-    private val statusPhotoPicker = registerForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) openStatusEditor(uri = uri)
-    }
-
     /** Standalone photo editor: pick an image -> draw/text -> gallery. */
     private val photoEditorPickLauncher = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -190,29 +175,6 @@ class MainActivity : AppCompatActivity() {
             )
         }.onFailure {
             Toast.makeText(this, "تعذر فتح منتقي الصور", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private val statusVideoPicker = registerForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            Toast.makeText(this, "جاري تجهيز الفيديو... 🎬", Toast.LENGTH_SHORT).show()
-            lifecycleScope.launch {
-                val picked = withContext(Dispatchers.IO) {
-                    MediaHelper.readUriBytes(this@MainActivity, uri, MediaHelper.MAX_STATUS_VIDEO_BYTES)
-                }
-                val mime = picked?.second.orEmpty()
-                if (picked == null || !mime.startsWith("video/")) {
-                    Toast.makeText(this@MainActivity, "اختار فيديو قصير وخفيف (لحد ~2.5MB)", Toast.LENGTH_LONG).show()
-                } else {
-                    openStatusEditor(
-                        kind = "video",
-                        base64 = android.util.Base64.encodeToString(picked.first, android.util.Base64.NO_WRAP),
-                        mime = mime
-                    )
-                }
-            }
         }
     }
 
@@ -381,45 +343,6 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         } catch (_: Throwable) {
-        }
-    }
-
-    // ---------------- 🎬 Status editor (media + song + caption) ----------------
-
-    /**
-     * Opens the status editor: the media, an optional song from Wesal's
-     * own search, an optional caption, the audience and the send button.
-     */
-    private fun openStatusEditor(
-        kind: String = "photo",
-        uri: android.net.Uri? = null,
-        base64: String = "",
-        mime: String = ""
-    ) {
-        val intent = Intent(this, StatusEditorActivity::class.java)
-            .putExtra(StatusEditorActivity.EXTRA_MEDIA_KIND, kind)
-        if (kind == "video") {
-            intent.putExtra(StatusEditorActivity.EXTRA_MEDIA_BASE64, base64)
-                .putExtra(StatusEditorActivity.EXTRA_MEDIA_MIME, mime)
-            startActivity(intent)
-            return
-        }
-        if (uri == null) return
-        // Copy into our cache: picker read-grants do not survive the
-        // hop into another activity.
-        lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) {
-                MediaHelper.copyUriToCacheFile(this@MainActivity, uri, "wesal_status_src")
-            }
-            if (file == null) {
-                Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show()
-            } else {
-                intent.putExtra(
-                    StatusEditorActivity.EXTRA_MEDIA_URI,
-                    android.net.Uri.fromFile(file).toString()
-                )
-                startActivity(intent)
-            }
         }
     }
 
@@ -2179,148 +2102,10 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "سجّل برقم الهاتف أولاً", Toast.LENGTH_SHORT).show()
             return
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("إضافة حالة ✨")
-            .setItems(arrayOf("✍️ حالة نصية", "🖼️ صورة من المعرض", "📸 صورة بالكاميرا", "🎬 فيديو قصير", "🎵 حالة بالأغنية (من البحث)", "🎞️ GIF مضحك")) { _, which ->
-                when (which) {
-                    0 -> showTextStatusDialog()
-                    5 -> GifPicker.show(this) { bytes ->
-                        askStatusCaption(
-                            StatusContent(
-                                kind = "photo",
-                                mediaBase64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
-                                mediaMime = "image/gif"
-                            )
-                        )
-                    }
-                    2 -> statusCameraLauncher.launch(Intent(this, CameraActivity::class.java))
-                    1 -> try {
-                        statusPhotoPicker.launch(
-                            androidx.activity.result.PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.ImageOnly
-                            )
-                        )
-                    } catch (_: Throwable) {
-                        Toast.makeText(this, "تعذر فتح المعرض", Toast.LENGTH_SHORT).show()
-                    }
-                    3 -> try {
-                        statusVideoPicker.launch(
-                            androidx.activity.result.PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.VideoOnly
-                            )
-                        )
-                    } catch (_: Throwable) {
-                        Toast.makeText(this, "تعذر فتح المعرض", Toast.LENGTH_SHORT).show()
-                    }
-                    else -> showMusicStatusDialog()
-                }
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    private fun showTextStatusDialog() {
-        val input = EditText(this).apply {
-            hint = "اكتب حالتك... ✍️"
-            minLines = 2
-            maxLines = 5
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
-            addView(input)
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("حالة نصية ✍️")
-            .setView(container)
-            .setPositiveButton("التالي") { _, _ ->
-                val text = input.text?.toString()?.trim().orEmpty()
-                if (text.isBlank()) {
-                    Toast.makeText(this, "اكتب حاجة الأول", Toast.LENGTH_SHORT).show()
-                } else {
-                    askStatusAudience(StatusContent(kind = "text", text = text))
-                }
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    private fun showMusicStatusDialog() {
-        // No pasted links anymore: pick a real song from the in-app
-        // search; its official preview is what plays inside statuses.
-        var chosen: MusicTrack? = null
-        val captionInput = EditText(this).apply {
-            hint = "اكتب حاجة مع الأغنية (اختياري) 🎧"
-            setSingleLine(false)
-            maxLines = 2
-        }
-        val pickedLabel = TextView(this).apply {
-            text = "لسه مخترتش أغنية"
-            textSize = 12.5f
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
-            setPadding(0, dp(8), 0, 0)
-        }
-        val appSearchBtn = com.google.android.material.button.MaterialButton(this).apply {
-            text = "🎧 اختار أغنية من البحث"
-            setOnClickListener {
-                StatusMusicPicker.show(this@MainActivity) { track ->
-                    chosen = track
-                    captionInput.setText("🎵 ${track.title} — ${track.artist}")
-                    pickedLabel.text = "✅ ${track.title} — ${track.artist}"
-                }
-            }
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
-            addView(appSearchBtn)
-            addView(pickedLabel)
-            addView(captionInput)
-        }
-        Motion.pressAll(container)
-        MaterialAlertDialogBuilder(this)
-            .setTitle("حالة موسيقية 🎵")
-            .setView(container)
-            .setPositiveButton("التالي") { _, _ ->
-                val track = chosen
-                if (track == null || track.previewUrl.isBlank()) {
-                    Toast.makeText(this, "اختار أغنية من البحث الأول 🎧", Toast.LENGTH_SHORT).show()
-                } else {
-                    askStatusAudience(
-                        StatusContent(
-                            kind = "music",
-                            text = captionInput.text?.toString()?.trim().orEmpty(),
-                            musicUrl = track.previewUrl,
-                            music = track
-                        )
-                    )
-                }
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    /** Optional caption written on top of a photo/video status. */
-    private fun askStatusCaption(content: StatusContent) {
-        val input = EditText(this).apply {
-            hint = "اكتب كلام على الحالة (اختياري) ✍️"
-            setSingleLine(false)
-            maxLines = 3
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
-            addView(input)
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("✍️ كلام على الحالة؟")
-            .setView(container)
-            .setPositiveButton("متابعة") { _, _ ->
-                val caption = input.text?.toString()?.trim().orEmpty()
-                askStatusAudience(if (caption.isBlank()) content else content.copy(text = caption))
-            }
-            .setNegativeButton("من غير كلام") { _, _ -> askStatusAudience(content) }
-            .show()
+        // The full "add status" screen: text, song, collage, voice, AI
+        // picture and the phone's gallery.
+        startActivity(Intent(this, AddStatusActivity::class.java))
+        overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
     }
 
     /** Who can see this status? Keys are only wrapped for the chosen audience. */

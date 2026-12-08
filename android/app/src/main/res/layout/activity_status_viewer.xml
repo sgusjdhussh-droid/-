@@ -247,6 +247,19 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- the play button of a voice status -->
+    <ImageButton
+        android:id="@+id/btnVoicePlay"
+        android:layout_width="68dp"
+        android:layout_height="68dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="120dp"
+        android:background="@drawable/bg_circle_brand"
+        android:contentDescription="تشغيل الحالة الصوتية"
+        android:padding="18dp"
+        android:src="@drawable/ic_play"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/tvStatusCaption"
         android:layout_width="match_parent"

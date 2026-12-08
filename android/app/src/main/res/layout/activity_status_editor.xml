@@ -66,6 +66,26 @@
             android:padding="11dp"
             android:src="@drawable/ic_music_note" />
 
+        <ImageButton
+            android:id="@+id/btnEditorSticker"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_icon_circle_dark"
+            android:contentDescription="أضف ستيكر"
+            android:padding="11dp"
+            android:src="@drawable/ic_sticker_white" />
+
+        <ImageButton
+            android:id="@+id/btnEditorLayout"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_icon_circle_dark"
+            android:contentDescription="كولاج"
+            android:padding="11dp"
+            android:src="@drawable/ic_grid_white" />
+
         <TextView
             android:id="@+id/btnEditorText"
             android:layout_width="46dp"
@@ -96,7 +116,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
         android:layout_marginStart="14dp"
-        android:layout_marginBottom="146dp"
+        android:layout_marginBottom="196dp"
         android:background="@drawable/bg_status_music_chip"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -143,6 +163,38 @@
             android:contentDescription="إزالة الأغنية"
             android:padding="7dp"
             android:src="@drawable/ic_close_white" />
+    </LinearLayout>
+
+    <!-- "edit with AI", right under the media like the reference -->
+    <LinearLayout
+        android:id="@+id/aiRow"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="136dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <ImageView
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:contentDescription=">"
+            android:rotation="180"
+            android:src="@drawable/ic_chevron_down_white" />
+
+        <TextView
+            android:id="@+id/btnEditAi"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_status_music_chip"
+            android:drawablePadding="8dp"
+            android:gravity="center_vertical"
+            android:minHeight="44dp"
+            android:paddingHorizontal="18dp"
+            android:text="✨ عدّل بالذكاء الاصطناعي"
+            android:textColor="#FFFFFF"
+            android:textSize="13.5sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <!-- caption -->

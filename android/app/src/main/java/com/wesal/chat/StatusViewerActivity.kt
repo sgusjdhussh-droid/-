@@ -154,6 +154,7 @@ class StatusViewerActivity : AppCompatActivity() {
         b.tvStatusText.visibility = View.GONE
         b.bgStatusGradient.visibility = View.GONE
         b.tvStatusCaption.visibility = View.GONE
+        b.btnVoicePlay.visibility = View.GONE
 
         applySocial(bundle)
         recordView(bundle)
@@ -200,6 +201,14 @@ class StatusViewerActivity : AppCompatActivity() {
                     next()
                 }
             }
+            "voice" -> {
+                b.bgStatusGradient.visibility = View.VISIBLE
+                b.tvStatusText.visibility = View.VISIBLE
+                b.tvStatusText.text = content.text.ifBlank { "🎤" }
+                b.btnVoicePlay.visibility = View.VISIBLE
+                b.btnVoicePlay.setOnClickListener { playVoice(bundle) }
+                startProgress(15_000L)
+            }
             "music" -> {
                 b.bgStatusGradient.visibility = View.VISIBLE
                 b.tvStatusText.visibility = View.VISIBLE
@@ -213,6 +222,25 @@ class StatusViewerActivity : AppCompatActivity() {
                 startProgress(5_000L)
             }
         }
+    }
+
+    /** Plays the clip of a voice status inside the viewer. */
+    private fun playVoice(bundle: StatusBundle) {
+        val content = bundle.content
+        if (content.mediaBase64.isBlank()) {
+            Toast.makeText(this, "مفيش تسجيل في الحالة", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val bytes = try {
+            Base64.decode(content.mediaBase64, Base64.DEFAULT)
+        } catch (_: Throwable) {
+            null
+        }
+        if (bytes == null || bytes.isEmpty()) {
+            Toast.makeText(this, "تعذر تشغيل التسجيل", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AudioPlayerEngine.playBytes("voice_" + bundle.post.id, bytes, "m4a")
     }
 
     private fun startProgress(durationMs: Long) {

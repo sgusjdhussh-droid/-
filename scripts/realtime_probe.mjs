@@ -17,6 +17,7 @@ const ANON_KEY =
   "WHKZXHsKpA9EuizJFTivOHOQKgxETKzotkrmGceMN80";
 
 const FRAMES = [];
+const SENT = [];
 function note(line) {
   console.log(line);
   FRAMES.push(line);
@@ -38,6 +39,7 @@ globalThis.WebSocket = class extends NativeWS {
   }
   send(data) {
     note(`[ws->] ${data}`);
+    SENT.push(String(data));
     return super.send(data);
   }
 };
@@ -134,11 +136,11 @@ async function main() {
 
   const evidence = FRAMES.slice(-6).join("\n");
   if (ping) {
-    emitAnnotation("Realtime probe OK", "PING RECEIVED\n" + evidence);
+    emitAnnotation("Realtime probe OK", "PING RECEIVED\nSENT:\n" + SENT.join("\n") + "\n" + evidence);
     note("REALTIME_PING_OK");
     process.exit(0);
   }
-  emitAnnotation("Realtime probe FAILED", "NO PING\n" + evidence);
+  emitAnnotation("Realtime probe FAILED", "NO PING\nSENT:\n" + SENT.join("\n") + "\n" + evidence);
   throw new Error("no realtime ping received");
 }
 

@@ -59,10 +59,22 @@ jobs:
           msg=msg.replace('%','%25').replace('\r','%0D')
           print('::error title=Unit test failure::'+msg)
           "
-            # Also surface JUnit XML failures if present
-            for f in app/build/test-results/testDebugUnitTest/*.xml; do
-              [ -f "$f" ] && grep -o '<testcase[^>]*>[^<]*<failure[^>]*>[^<]*' "$f" | head -5 || true
-            done
+            # Also surface the real JUnit failure messages (the XML holds
+            # the assertion text, which is what we need to debug).
+            python3 - <<'PY'
+            import glob, re, html
+            for f in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+                data = open(f, errors='ignore').read()
+                for m in re.finditer(r'<testcase[^>]*name="([^"]+)"[^>]*>(.*?)</testcase>', data, re.S):
+                    name, body = m.group(1), m.group(2)
+                    fm = re.search(r'<failure message="([^"]*)"', body)
+                    txt = fm.group(1) if fm else ''
+                    txt = html.unescape(txt).replace('%', '%25').replace('\n', '%0A').replace('"', "'")
+                    if txt:
+                        print('::error title=Test failed: ' + name + '::' + txt[:1500])
+                    else:
+                        print('::error title=Test failed: ' + name + '::(no message)')
+            PY
             exit $CODE
           fi
 

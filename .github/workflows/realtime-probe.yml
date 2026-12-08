@@ -1,0 +1,36 @@
+name: Realtime instant-delivery probe
+
+# Live proof that a message sent through the normal RPC reaches a
+# subscribed WebSocket client in well under a second. Runs standalone so
+# the protocol can be iterated without rebuilding the APK.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'arena/73910536-repo'
+      - 'main'
+    paths:
+      - 'scripts/realtime_probe.py'
+      - 'supabase/migrations/**'
+      - '.github/workflows/realtime-probe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Live Realtime probe (send -> trigger -> websocket ping)
+        run: python3 scripts/realtime_probe.py

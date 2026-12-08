@@ -3510,9 +3510,22 @@ class MainActivity : AppCompatActivity() {
             // the update is installed — a single «لاحقًا» must not bury the
             // update for 24 hours (it made updates feel fake/broken).
             notifyUpdateAvailable(info)
+            // The size and the first bits of the digest: the user sees
+            // exactly what is about to be downloaded.
+            val sizeText = if (info.expectedSize > 0L) {
+                " (${FileStorage.formatSize(info.expectedSize)})"
+            } else ""
+            val shaText = info.expectedSha256
+                .lowercase()
+                .removePrefix("sha256:")
+                .takeIf { it.isNotBlank() && it != "null" }
+                ?.let { "\nالبصمة: ${it.take(16)}…" }
+                ?: ""
             MaterialAlertDialogBuilder(this@MainActivity)
                 .setTitle("🎉 في تحديث جديد لوصال v${info.version}")
-                .setMessage("نزل إصدار أجمد وأسرع! دوس «تحميل التحديث» ووصال هيتحقق الأول من سلامة الملف وتوافقه مع النسخة المثبتة قبل ما يفتح المثبّت.")
+                .setMessage(
+                    "نزل إصدار أجمد وأسرع!$sizeText\nدوس «تحميل التحديث» ووصال هيتحقق الأول من سلامة الملف وتوافقه مع النسخة المثبتة قبل ما يفتح المثبّت.$shaText"
+                )
                 .setPositiveButton("⬇️ حدّث دلوقتي") { _, _ -> beginUpdate(info) }
                 .setNegativeButton("لاحقًا", null)
                 .show()

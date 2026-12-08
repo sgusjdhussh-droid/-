@@ -42,4 +42,4 @@ jobs:
         run: node scripts/realtime_probe.mjs
 
       - name: Live Realtime probe with the raw protocol (same chain, no library)
-        run: python3 scripts/realtime_probe.py
+        run: python3 scripts/realtime_raw_probe.py

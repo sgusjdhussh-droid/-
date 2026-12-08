@@ -89,6 +89,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".DiagnosticsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".AiChatActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />

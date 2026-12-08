@@ -28,6 +28,38 @@ object LauncherBadge {
     private const val CHANNEL = "wesal_badge_v1"
     private const val NOTIFICATION_ID = 4242
 
+    /**
+     * The launcher that will really show the badge on this phone — or
+     * the honest answer that there is none and the silent notification
+     * does the job.
+     */
+    fun detectedProvider(context: Context): String {
+        val names = mapOf(
+            "com.sec.android.appbadge.provider" to "سامسونج ✅",
+            "com.miui.player" to "شاومي (MIUI) ✅",
+            "com.huawei.android.launcher" to "هواWEI/Honor ✅",
+            "com.oppo.launcher" to "أوبو ✅",
+            "com.vivo.launcher" to "فيفو ✅",
+            "com.htc.launcher" to "HTC ✅",
+            "com.ztedesktop.launcher" to "ZTE ✅",
+            "com.asus.mobilelauncher" to "أسوس ✅"
+        )
+        for ((pkg, label) in names) {
+            if (isInstalled(context, pkg)) return "$label — الشارة هتظهر على الأيقونة"
+        }
+        // No provider: the badge falls back to the silent notification.
+        val notificationsOn = try {
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+        } catch (_: Throwable) {
+            false
+        }
+        return if (notificationsOn) {
+            "مفيش مزوّد خاص — الشارة هتظهر بإشعار صامت ✅"
+        } else {
+            "مفيش مزوّد خاص ⚠️ — الإشعارات مقفولة، فمفيش شارة"
+        }
+    }
+
     /** Puts the count on the launcher icon (0 removes it). */
     fun apply(context: Context, count: Int) {
         val safe = count.coerceAtLeast(0)

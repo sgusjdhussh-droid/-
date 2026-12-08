@@ -178,6 +178,18 @@ object SupabaseApi {
         }
     }
 
+    /**
+     * A tiny call that only proves the server is there: the device
+     * check shows how long it took.
+     */
+    suspend fun ping(deviceId: String): ApiResult<JSONObject> {
+        val body = JSONObject().apply {
+            put("p_rooms", JSONArray())
+            put("p_device_id", deviceId)
+        }
+        return callRpc("wesal_check_unread", body)
+    }
+
     suspend fun sendMessage(
         roomHash: String,
         deviceId: String,

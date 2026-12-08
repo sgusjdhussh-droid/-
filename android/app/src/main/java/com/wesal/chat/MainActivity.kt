@@ -3052,6 +3052,13 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("إلغاء", null)
                 .show()
         }
+        // The device check: one screen that answers every question the
+        // acceptance list asks.
+        sb.btnDeviceCheck.setOnClickListener {
+            dialog.dismiss()
+            startActivity(Intent(this, DiagnosticsActivity::class.java))
+        }
+
         sb.btnSettingsNearby.setOnClickListener {
             dialog.dismiss()
             isInPairMode = true

@@ -142,12 +142,33 @@ class CameraActivity : AppCompatActivity() {
     }
 
     /**
-     * The hint disappears as soon as the preview is really there: the
-     * first frames land within a few hundred milliseconds, and the
-     * picture itself is edge to edge (never a black band).
+     * The hint disappears the moment the preview is really streaming:
+     * CameraX tells us the state of the stream, so the user never waits
+     * for a guess. If the state never arrives, the hint still goes away
+     * after a moment — a picture is better than a spinner.
      */
     private fun waitForFirstFrame() {
-        b.cameraPreview.postDelayed({ b.tvCamLoading.visibility = View.GONE }, 450)
+        var resolved = false
+        val hide = {
+            if (!resolved) {
+                resolved = true
+                b.tvCamLoading.visibility = View.GONE
+            }
+        }
+        try {
+            // PreviewView.getPreviewStreamState() — the state of the
+            // stream, straight from CameraX.
+            b.cameraPreview.previewStreamState.observe(
+                this,
+                androidx.lifecycle.Observer { state ->
+                    if (state == androidx.camera.view.PreviewView.StreamState.STREAMING) hide()
+                }
+            )
+        } catch (_: Throwable) {
+            // The API is not there on this version: the fallback below
+            // does the job.
+        }
+        b.cameraPreview.postDelayed(hide, 1200)
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()

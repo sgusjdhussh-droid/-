@@ -125,7 +125,10 @@ async def run() -> None:
     import uuid
 
     token = uuid.uuid4().hex
-    topic = f"nt:{token}"
+    # The channel name is `nt:<token>`; on the wire the topic is prefixed
+    # with `realtime:` (that is what the official client sends).
+    channel = f"nt:{token}"
+    topic = f"realtime:{channel}"
     code = "CI-RT-" + uuid.uuid4().hex[:8].upper()
     room = hashlib.sha256(f"wesal:v1:room:{code}".encode("utf-8")).hexdigest()
     dev_a = "ci_rt_a_" + uuid.uuid4().hex[:8]
@@ -149,8 +152,11 @@ async def run() -> None:
         # --- discover the join format on throwaway topics --------------
         working = None
         for i, payload in enumerate(JOIN_VARIANTS):
-            probe_topic = f"probe:{uuid.uuid4().hex}"
-            await ws.send(json.dumps(["1", str(i + 1), probe_topic, "phx_join", payload]))
+            probe_topic = f"realtime:probe:{uuid.uuid4().hex}"
+            raw = json.dumps(["1", str(i + 1), probe_topic, "phx_join", payload])
+            note(f"[ws->] {raw}")
+            note(f"[ws-> hex] {raw.encode('utf-8').hex()}")
+            await ws.send(raw)
             frames = await drain(ws, 4.0)
             ok = join_ok(frames, probe_topic)
             note(f"[join] variant {i} -> {'OK' if ok else 'no ok-reply'}")
@@ -162,7 +168,10 @@ async def run() -> None:
             raise AssertionError("no join variant accepted")
 
         # --- the real topic --------------------------------------------
-        await ws.send(json.dumps(["9", "9", topic, "phx_join", working]))
+        raw_join = json.dumps(["9", "9", topic, "phx_join", working])
+        note(f"[ws->] {raw_join}")
+        note(f"[ws-> hex] {raw_join.encode('utf-8').hex()}")
+        await ws.send(raw_join)
         frames = await drain(ws, 5.0)
         joined = join_ok(frames, topic)
         note(f"[ws] joined {topic} -> {'OK' if joined else 'NO REPLY'}")

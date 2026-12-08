@@ -194,6 +194,18 @@ object Motion {
     }
 
     /**
+     * Give an already-shown dialog the same press treatment. Call AFTER
+     * `dialog.show()` — deliberately listener-free so it can never clobber
+     * a dialog's own OnShow/OnDismiss handlers.
+     */
+    fun adorn(dialog: android.app.Dialog) {
+        try {
+            dialog.window?.decorView?.let { pressAll(it) }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
      * App-wide press feedback (the CSS `:active` of Wesal): walks the whole
      * view tree once and gives every tappable leaf control the squish +
      * spring-back + haptic treatment. Safe by construction:

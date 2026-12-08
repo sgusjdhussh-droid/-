@@ -1831,6 +1831,7 @@ class MainActivity : AppCompatActivity() {
         }
         db.btnShareInvite.setOnClickListener { shareInvite(room) }
         dlg.show()
+        Motion.adorn(dlg)
     }
 
     private fun shareInvite(room: SavedRoom) {
@@ -2298,6 +2299,7 @@ class MainActivity : AppCompatActivity() {
             addView(pickedLabel)
             addView(captionInput)
         }
+        Motion.pressAll(container)
         MaterialAlertDialogBuilder(this)
             .setTitle("حالة موسيقية 🎵")
             .setView(container)
@@ -3289,6 +3291,7 @@ class MainActivity : AppCompatActivity() {
             isChecked = store.isFileWifiOnly()
         }
         root.addView(wifi)
+        Motion.pressAll(root)
         MaterialAlertDialogBuilder(ctx)
             .setTitle("📎 إعدادات الملفات")
             .setView(root)

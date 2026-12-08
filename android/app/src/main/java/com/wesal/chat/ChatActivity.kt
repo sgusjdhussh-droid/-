@@ -4089,6 +4089,7 @@ class ChatActivity : AppCompatActivity() {
             for (o in opts) addView(o)
             addView(multiToggle)
         }
+        Motion.pressAll(container)
         MaterialAlertDialogBuilder(this)
             .setTitle("📊 استطلاع رأي")
             .setView(container)
@@ -5467,6 +5468,7 @@ class ChatActivity : AppCompatActivity() {
             pb.tvProfileAvatar.setOnClickListener(viewBig)
         }
         dlg.show()
+        Motion.adorn(dlg)
     }
 
     /** Opens a profile/group photo in the screenshot-proof full-screen viewer. */
@@ -5549,6 +5551,7 @@ class ChatActivity : AppCompatActivity() {
         }
         db.btnShareInvite.setOnClickListener { shareInvite() }
         dlg.show()
+        Motion.adorn(dlg)
     }
 
     private fun shareInvite() {

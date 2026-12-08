@@ -29,6 +29,9 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         b = ActivityCallBinding.inflate(layoutInflater)
         setContentView(b.root)
+        // Android 15 draws edge to edge: keep the content clear of the
+        // status bar and the gesture bar.
+        SafeInsets.apply(b.root)
         Motion.pressAll(b.root)
 
         b.tvCallName.text = CallManager.peerName.ifBlank { "مكالمة" }

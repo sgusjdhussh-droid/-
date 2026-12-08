@@ -37,6 +37,9 @@ class DigestActivity : AppCompatActivity() {
         setTheme(WesalTheme.themeRes(this))
         b = ActivityDigestBinding.inflate(layoutInflater)
         setContentView(b.root)
+        // Android 15 draws edge to edge: keep the content clear of the
+        // status bar and the gesture bar.
+        SafeInsets.apply(b.root)
         Motion.pressAll(b.root)
 
         period = DigestPeriod.fromId(intent.getStringExtra(EXTRA_PERIOD))

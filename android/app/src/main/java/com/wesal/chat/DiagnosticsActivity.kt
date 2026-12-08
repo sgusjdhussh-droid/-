@@ -42,6 +42,9 @@ class DiagnosticsActivity : AppCompatActivity() {
         setTheme(WesalTheme.themeRes(this))
         b = ActivityDiagnosticsBinding.inflate(layoutInflater)
         setContentView(b.root)
+        // Android 15 draws edge to edge: keep the content clear of the
+        // status bar and the gesture bar.
+        SafeInsets.apply(b.root)
         b.btnBack.setOnClickListener { finish() }
         b.btnRefresh.setOnClickListener { runChecks() }
         runChecks()

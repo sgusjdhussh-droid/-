@@ -87,6 +87,9 @@ class GlobalSearchActivity : AppCompatActivity() {
         setTheme(WesalTheme.themeRes(this))
         b = ActivityGlobalSearchBinding.inflate(layoutInflater)
         setContentView(b.root)
+        // Android 15 draws edge to edge: keep the content clear of the
+        // status bar and the gesture bar.
+        SafeInsets.apply(b.root)
         Motion.pressAll(b.root)
         store = LocalStore(this)
         b.btnSearchBack.setOnClickListener { finish() }

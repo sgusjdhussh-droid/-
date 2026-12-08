@@ -1272,6 +1272,21 @@ class ChatActivity : AppCompatActivity() {
                 } catch (_: Throwable) {
                 }
             }
+            // A video that is too big never gets through: the user is
+            // told the limit instead of waiting for a failed upload.
+            // The limit follows the file setting when the user raised it.
+            val videoLimit = minOf(
+                MediaHelper.MAX_VIDEO_BYTES.toLong(),
+                store.getFileMaxMb().toLong() * 1024L * 1024L
+            )
+            if (fileSize > videoLimit) {
+                Toast.makeText(
+                    this@ChatActivity,
+                    "الفيديو أكبر من ${FileStorage.formatSize(videoLimit)} — اختار فيديو أقصر",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@launch
+            }
             val replySnap = activeReply
             clearReply()
             val msg = ChatMessage(

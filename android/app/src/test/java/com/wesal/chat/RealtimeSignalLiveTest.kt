@@ -112,6 +112,12 @@ class RealtimeSignalLiveTest {
             // The socket must be up before the message is sent, otherwise
             // the server has no partition for today and the ping is lost.
             val connected = waitFor(20_000L) { signal.isConnected }
+            if (!connected) {
+                println(
+                    "::error title=Realtime live test::socket never connected; " +
+                        "frames=" + frames.takeLast(6).joinToString(" ||| ")
+                )
+            }
             assertTrue("websocket did not connect", connected)
 
             // Give the join a moment to be processed by the server.
@@ -141,6 +147,12 @@ class RealtimeSignalLiveTest {
             }
             assertTrue("no realtime ping arrived within 25s", arrived)
             assertEquals("ping carried the wrong room", room, pingedRoom.toString())
+        } catch (e: Throwable) {
+            println(
+                "::error title=Realtime live test::exception " + e.javaClass.simpleName +
+                    ": " + e.message + " frames=" + frames.takeLast(6).joinToString(" ||| ")
+            )
+            throw e
         } finally {
             signal.shutdown()
         }

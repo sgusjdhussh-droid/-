@@ -7,6 +7,7 @@
 - **الإصدار الأخير (`v1.115.0` — شاشة «إضافة حالة» + كولاج + ستيكر + AI):**
   👉 [**تحميل Wesal-v1.115.0.apk مباشرة**](https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.115.0/Wesal-v1.115.0.apk)
 - **صفحة الإصدار:** [wesal-v1.115.0](https://github.com/sgusjdhussh-droid/-/releases/tag/wesal-v1.115.0)
+- **الحجم:** 9.5M (9,951,603 بايت) — **SHA-256:** `6f676c84f0cd83ae90fd9d4271ae55591d19635506590bccd752aa028dd8303b` (الملف `.sha256` موجود جوّه صفحة الإصدار كمان).
 - يدعم Android 7.0 (API 24) حتى أحدث إصدارات أندرويد.
 
 ## 📱 طريقة التشغيل (برقم الهاتف)

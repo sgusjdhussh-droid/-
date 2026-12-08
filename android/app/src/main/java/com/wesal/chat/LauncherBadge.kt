@@ -31,79 +31,86 @@ object LauncherBadge {
     /** Puts the count on the launcher icon (0 removes it). */
     fun apply(context: Context, count: Int) {
         val safe = count.coerceAtLeast(0)
-        val done = if (safe == 0) {
+        if (safe == 0) {
+            // Both ways have to be cleared, or the number sticks to the
+            // icon after the app was opened.
             removeFromLauncher(context)
-        } else {
-            setOnLauncher(context, safe)
+            cancelBadgeNotification(context)
+            return
         }
+        val done = setOnLauncher(context, safe)
         // The notification route only works while notifications are
         // allowed — so it is the second try, not the first.
-        if (!done) {
-            if (safe == 0) cancelBadgeNotification(context) else showBadgeNotification(context, safe)
-        }
+        if (!done) showBadgeNotification(context, safe)
     }
 
     // ------------------------------------------------------------ launchers
 
-    private fun setOnLauncher(context: Context, count: Int): Boolean {
+    /**
+     * The known launchers that keep their own counter. Every one of them
+     * is tried: a device can carry more than one of these packages, and
+     * the one that is actually the default launcher is the one that
+     * answers.
+     */
+    private val badgeProviders = listOf(
         // Samsung
-        if (broadcastProvider(
-                context, "com.sec.android.appbadge.provider",
-                "com.sec.android.appbadge.action.BADGE_COUNT_UPDATE",
-                "android.intent.extra.badgecount", count
-            )
-        ) return true
+        Triple(
+            "com.sec.android.appbadge.provider",
+            "com.sec.android.appbadge.action.BADGE_COUNT_UPDATE",
+            "android.intent.extra.badgecount"
+        ),
         // Xiaomi (MIUI)
-        if (broadcastProvider(
-                context, "com.miui.player",
-                "com.miui.player.intent.action.UPDATE_BADGE",
-                "miui.intent.extra.count", count
-            )
-        ) return true
+        Triple(
+            "com.miui.player",
+            "com.miui.player.intent.action.UPDATE_BADGE",
+            "miui.intent.extra.count"
+        ),
         // Huawei / Honor
-        if (broadcastProvider(
-                context, "com.huawei.android.launcher",
-                "com.huawei.android.launcher.action.BADGE_COUNT_UPDATE",
-                "huawei.intent.extra.badgecount", count
-            )
-        ) return true
+        Triple(
+            "com.huawei.android.launcher",
+            "com.huawei.android.launcher.action.BADGE_COUNT_UPDATE",
+            "huawei.intent.extra.badgecount"
+        ),
         // Oppo
-        if (broadcastProvider(
-                context, "com.oppo.launcher",
-                "com.oppo.launcher.action.BADGE_COUNT_UPDATE",
-                "oppo.intent.extra.badgecount", count
-            )
-        ) return true
+        Triple(
+            "com.oppo.launcher",
+            "com.oppo.launcher.action.BADGE_COUNT_UPDATE",
+            "oppo.intent.extra.badgecount"
+        ),
         // Vivo
-        if (broadcastProvider(
-                context, "com.vivo.launcher",
-                "com.vivo.launcher.action.BADGE_COUNT_UPDATE",
-                "vivo.intent.extra.badgecount", count
-            )
-        ) return true
+        Triple(
+            "com.vivo.launcher",
+            "com.vivo.launcher.action.BADGE_COUNT_UPDATE",
+            "vivo.intent.extra.badgecount"
+        ),
         // HTC
-        if (broadcastProvider(
-                context, "com.htc.launcher",
-                "com.htc.launcher.action.BADGE_COUNT_UPDATE",
-                "htc.intent.extra.badgecount", count
-            )
-        ) return true
+        Triple(
+            "com.htc.launcher",
+            "com.htc.launcher.action.BADGE_COUNT_UPDATE",
+            "htc.intent.extra.badgecount"
+        ),
         // ZTE
-        if (broadcastProvider(
-                context, "com.ztedesktop.launcher",
-                "com.ztedesktop.launcher.action.BADGE_COUNT_UPDATE",
-                "ztedesktop.intent.extra.badgecount", count
-            )
-        ) return true
+        Triple(
+            "com.ztedesktop.launcher",
+            "com.ztedesktop.launcher.action.BADGE_COUNT_UPDATE",
+            "ztedesktop.intent.extra.badgecount"
+        ),
         // Asus
-        if (broadcastProvider(
-                context, "com.asus.mobilelauncher",
-                "com.asus.mobilelauncher.action.BADGE_COUNT_UPDATE",
-                "badgecount", count
-            )
-        ) return true
+        Triple(
+            "com.asus.mobilelauncher",
+            "com.asus.mobilelauncher.action.BADGE_COUNT_UPDATE",
+            "badgecount"
+        )
+    )
+
+    private fun setOnLauncher(context: Context, count: Int): Boolean {
+        var any = false
+        for ((provider, action, extra) in badgeProviders) {
+            if (broadcastProvider(context, provider, action, extra, count)) any = true
+        }
         // The launchers that expose the counter through their own service.
-        return setThroughLauncherService(context, count)
+        if (setThroughLauncherService(context, count)) any = true
+        return any
     }
 
     private fun broadcastProvider(
@@ -113,16 +120,29 @@ object LauncherBadge {
         countExtra: String,
         count: Int
     ): Boolean = try {
+        // The broadcast only reaches a launcher that is really installed:
+        // sending it into the void would pretend the badge worked.
+        if (!isInstalled(context, provider)) return false
         val intent = Intent(action).apply {
             putExtra(countExtra, count)
             putExtra("badgecount", count)
             putExtra("badge_count", count)
             putExtra("badgeCount", count)
-            component = android.content.ComponentName(context.packageName, "$provider.BadgeProvider")
+            // The receiver lives in the launcher's own package — pointing
+            // it at our package would send the broadcast into the void.
+            component = android.content.ComponentName(provider, "$provider.BadgeProvider")
             putExtra("packageName", context.packageName)
             putExtra("className", context.javaClass.name)
         }
         context.sendBroadcast(intent)
+        true
+    } catch (_: Throwable) {
+        false
+    }
+
+    /** Is this launcher package really on the device? */
+    private fun isInstalled(context: Context, pkg: String): Boolean = try {
+        context.packageManager.getPackageInfo(pkg, 0)
         true
     } catch (_: Throwable) {
         false
@@ -133,6 +153,8 @@ object LauncherBadge {
         val launcher = context.packageManager.resolveActivity(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0
         )?.activityInfo?.packageName ?: return false
+        // Only the real default launcher is asked.
+        if (launcher == context.packageName) return false
         val service = launcher + ".badge"
         val intent = Intent("android.intent.action.BADGE_COUNT_UPDATE").apply {
             putExtra("badge_count", count)

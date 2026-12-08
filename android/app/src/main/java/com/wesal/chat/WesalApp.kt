@@ -41,6 +41,7 @@ class WesalApp : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 if (startedActivities == 0) {
+                    isForeground = true
                     // App came to foreground: re-lock after 45s away (or on cold start)
                     val awayMs = if (firstForeground) Long.MAX_VALUE else System.currentTimeMillis() - lastBackgroundMs
                     if (store.isAppLockEnabled() && awayMs > 45_000L) appLocked = true
@@ -56,6 +57,7 @@ class WesalApp : Application() {
                 startedActivities--
                 if (startedActivities <= 0) {
                     startedActivities = 0
+                    isForeground = false
                     lastBackgroundMs = System.currentTimeMillis()
                 }
             }
@@ -81,6 +83,14 @@ class WesalApp : Application() {
         /** True while the app-lock PIN must be entered before showing any content. */
         @Volatile
         var appLocked: Boolean = false
+
+        /**
+         * True while one of our screens is on top. The launcher badge
+         * only belongs to the background: an open app shows the count
+         * inside it, not on its icon.
+         */
+        @Volatile
+        var isForeground: Boolean = false
 
         /** Launches the lock screen if the app is currently locked. Call from Activity.onResume. */
         fun guardWithLock(activity: Activity) {

@@ -311,10 +311,14 @@ object NotificationHelper {
             runCatching { UpdateNotifier.checkAndNotify(context) }
             // new arrivals should show on the home-screen widget too
             runCatching { WesalWidgetProvider.refresh(context) }
-            // ... and on the launcher icon (the app is closed).
+            // ... and on the launcher icon — but only while the app is
+            // closed, otherwise the number shows on the icon of an app
+            // the user is looking at.
             runCatching {
-                val unread = HomeRooms.unreadBadgeCount(store.getRooms())
-                LauncherBadge.apply(context, unread)
+                if (!WesalApp.isForeground) {
+                    val unread = HomeRooms.unreadBadgeCount(store.getRooms())
+                    LauncherBadge.apply(context, unread)
+                }
             }
         } finally {
             pollInFlight.set(false)

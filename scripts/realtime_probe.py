@@ -70,13 +70,16 @@ JOIN_PAYLOAD = {
     }
 }
 
-# (serializer version, message shape)
-VARIANTS = [
-    ("1.0.0", "array"),
-    ("2.0.0", "array"),
-    ("1.0.0", "object"),
-    ("2.0.0", "object"),
-]
+# The server answers only the Phoenix v2 serializer.
+#
+# With vsn=1.0.0 Phoenix uses its legacy V1 JSON serializer, which only
+# understands the object format {"topic":…, "event":…}. A v1 client that
+# sends the array format gets no answer at all: the socket stays open but
+# the channel never joins. The official @supabase/realtime-js client uses
+# DEFAULT_VSN = "2.0.0", and so do we.
+# See scripts/realtime_handshake_matrix.py, which proved this live.
+VSN = "2.0.0"
+SHAPE = "array"
 
 
 async def drain(ws, seconds: float) -> list[str]:
@@ -116,9 +119,9 @@ def join_ok(frames: list[str], topic: str) -> bool:
     return False
 
 
-def build_join(vsn: str, shape: str, topic: str) -> str:
+def build_join(vsn: str, shape: str, topic: str, join_ref: str = "1") -> str:
     if shape == "array":
-        return json.dumps(["1", "1", topic, "phx_join", JOIN_PAYLOAD])
+        return json.dumps([join_ref, join_ref, topic, "phx_join", JOIN_PAYLOAD])
     return json.dumps(
         {
             "topic": topic,
@@ -153,35 +156,8 @@ async def run() -> None:
     assert r.get("ok") is True, f"set_notify_token failed: {r}"
     note("[setup] room + notify token ready ✅")
 
-    # --- discover the accepted combination ----------------------------
-    working = None
-    for vsn, shape in VARIANTS:
-        probe_topic = f"realtime:probe:{uuid.uuid4().hex}"
-        try:
-            async with websockets.connect(
-                f"{WS_BASE}?apikey={ANON_KEY}&vsn={vsn}",
-                open_timeout=20,
-                close_timeout=5,
-                max_size=8 * 1024 * 1024,
-                compression=None,
-            ) as probe:
-                raw = build_join(vsn, shape, probe_topic)
-                note(f"[try] vsn={vsn} shape={shape}")
-                note(f"[ws->] {raw}")
-                await probe.send(raw)
-                frames = await drain(probe, 4.0)
-        except Exception as exc:  # noqa: BLE001
-            note(f"[try] vsn={vsn} shape={shape} -> connect error {exc}")
-            continue
-        ok = join_ok(frames, probe_topic)
-        note(f"[try] vsn={vsn} shape={shape} -> {'OK' if ok else 'no ok-reply'}")
-        if ok and working is None:
-            working = (vsn, shape)
-            break
-    if working is None:
-        emit_annotation("Realtime probe FAILED", "no join variant accepted\n" + "\n".join(FRAMES[-10:]))
-        raise AssertionError("no join variant accepted")
-    note(f"[probe] working combination: vsn={working[0]} shape={working[1]}")
+    working = (VSN, SHAPE)
+    note(f"[probe] using vsn={working[0]} shape={working[1]}")
 
     # --- the real topic ------------------------------------------------
     async with websockets.connect(
@@ -194,7 +170,7 @@ async def run() -> None:
         note("[ws] connected ✅")
         await drain(ws, 1.0)
 
-        raw_join = build_join(working[0], working[1], topic).replace('"1", "1"', '"9", "9"')
+        raw_join = build_join(working[0], working[1], topic, join_ref="9")
         note(f"[ws->] {raw_join}")
         await ws.send(raw_join)
         frames = await drain(ws, 5.0)

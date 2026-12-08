@@ -28,7 +28,7 @@ import urllib.request
 from urllib.parse import urlparse
 
 BASE_URL = "https://rwxfdtlsllzdgxrujcsb.supabase.co"
-WS_URL = "wss://rwxfdtlsllzdgxrujcsb.supabase.co/realtime/v1/websocket?vsn=1.0.0"
+WS_URL = "wss://rwxfdtlsllzdgxrujcsb.supabase.co/realtime/v1/websocket?vsn=2.0.0"
 
 # Exactly what the official client sends.
 JOIN_PAYLOAD = {

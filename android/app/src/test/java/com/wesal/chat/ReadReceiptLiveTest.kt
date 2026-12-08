@@ -26,19 +26,21 @@ import org.junit.Test
  *     yet — the very first message of a brand-new contact — so this
  *     path is what makes the delivery truly event-driven.
  *
- *  2. THE READ RECEIPT. When one side reads a message, the other side
- *     must see the tick immediately, without waiting for the next
+ *  2. THE READ RECEIPT. When the partner reads my message, the tick
+ *     under it must appear immediately, without waiting for the next
  *     safety sweep. The server broadcasts a CONTENT-FREE "read" event
  *     and the client turns it into the tick.
  *
- * The test walks the whole path:
+ * The test walks the whole path. Alice is the sender, Bob is the
+ * receiver, and the phone in the test is ALICE's — she is the one who
+ * has to see the tick:
  *   1. two phone accounts are registered (the account topic only exists
  *      for a registered account),
- *   2. the second one registers its account signal token,
+ *   2. Alice registers her account signal token,
  *   3. a direct conversation is opened,
- *   4. the first side sends a message — the account topic must hear it,
- *   5. the first side marks that message as read,
- *   6. the "read" event must arrive on the account topic — with the room
+ *   4. Bob sends a message — Alice's account topic must hear about it,
+ *   5. Alice answers, and Bob reads her message (his marker moves),
+ *   6. the "read" event must arrive on Alice's topic — with the room
  *      and nothing else.
  *
  * It is skipped unless WESAL_LIVE=1 (CI sets it), so an offline machine
@@ -79,8 +81,10 @@ class ReadReceiptLiveTest {
     fun theAccountSignalAndTheReadReceiptReachThePhone() {
         assumeTrue("live test disabled", System.getenv("WESAL_LIVE") == "1")
 
-        val tokenB = UUID.randomUUID().toString().replace("-", "").substring(0, 32)
-        val topic = "nt:$tokenB"
+        // The phone in this test is Alice's: she sent the message and she
+        // is the one who has to see the tick.
+        val tokenA = UUID.randomUUID().toString().replace("-", "").substring(0, 32)
+        val topic = "nt:$tokenA"
 
         val digitsA = (0 until 8).map { (Math.random() * 10).toInt() }.joinToString("")
         val digitsB = (0 until 8).map { (Math.random() * 10).toInt() }.joinToString("")
@@ -121,13 +125,13 @@ class ReadReceiptLiveTest {
         )
         assertTrue("register B failed: $res", res.optBoolean("ok", false))
 
-        // The account signal token of B — this is the topic everything
-        // has to arrive on.
+        // The account signal token of Alice — this is the topic
+        // everything has to arrive on.
         res = rpc(
             "wesal_set_account_notify_token",
             JSONObject()
-                .put("p_device_id", accB)
-                .put("p_token", tokenB)
+                .put("p_device_id", accA)
+                .put("p_token", tokenA)
         )
         assertTrue("register the account token failed: $res", res.optBoolean("ok", false))
 
@@ -165,18 +169,17 @@ class ReadReceiptLiveTest {
             assertTrue("websocket did not connect", connected)
             Thread.sleep(1_200L)
 
-            // --- 1) the account signal hears about a new message ---------
+            // --- 1) Bob sends: Alice's account topic must hear about it -
             res = rpc(
                 "wesal_send_message",
                 JSONObject()
                     .put("p_room_hash", room)
-                    .put("p_device_id", accA)
-                    .put("p_client_msg_id", "ci_read_" + UUID.randomUUID().toString().take(8))
+                    .put("p_device_id", accB)
+                    .put("p_client_msg_id", "ci_read_b_" + UUID.randomUUID().toString().take(8))
                     .put("p_msg_type", "text")
                     .put("p_payload_enc", "iv_placeholder:ct_placeholder")
             )
-            assertTrue("send the message failed: $res", res.optBoolean("ok", false))
-            val messageId = res.getJSONObject("message").getLong("id")
+            assertTrue("send the first message failed: $res", res.optBoolean("ok", false))
 
             val pingArrived = waitFor(25_000L) { pings.isNotEmpty() }
             assertTrue(
@@ -186,12 +189,29 @@ class ReadReceiptLiveTest {
             )
             assertEquals("the ping carried the wrong room", room, pings[0])
 
-            // --- 2) reading it tells the other side right away -----------
+            // --- 2) Alice answers, so Bob has something of hers to read -
+            // (Sending bumps the SENDER's own read marker, so Bob has to
+            // read a message that Alice sent — that is the only way the
+            // marker really moves, and the only way the receipt means
+            // something.)
+            res = rpc(
+                "wesal_send_message",
+                JSONObject()
+                    .put("p_room_hash", room)
+                    .put("p_device_id", accA)
+                    .put("p_client_msg_id", "ci_read_a_" + UUID.randomUUID().toString().take(8))
+                    .put("p_msg_type", "text")
+                    .put("p_payload_enc", "iv_placeholder:ct_placeholder")
+            )
+            assertTrue("send the second message failed: $res", res.optBoolean("ok", false))
+            val messageId = res.getJSONObject("message").getLong("id")
+
+            // --- 3) Bob reads it: Alice has to see the tick right away ---
             res = rpc(
                 "wesal_sync",
                 JSONObject()
                     .put("p_room_hash", room)
-                    .put("p_device_id", accA)
+                    .put("p_device_id", accB)
                     .put("p_after_rev", 0)
                     .put("p_mark_read_id", messageId)
                     .put("p_is_typing", false)
@@ -199,12 +219,12 @@ class ReadReceiptLiveTest {
             assertTrue("the read sync failed: $res", res.optBoolean("ok", false))
 
             val arrived = waitFor(25_000L) { reads.isNotEmpty() }
-            // The server side first: the partner must see the marker.
+            // The server side first: Alice must see Bob's marker.
             val partner = rpc(
                 "wesal_sync",
                 JSONObject()
                     .put("p_room_hash", room)
-                    .put("p_device_id", accB)
+                    .put("p_device_id", accA)
                     .put("p_after_rev", 0)
                     .put("p_passive", true)
             )
@@ -234,7 +254,7 @@ class ReadReceiptLiveTest {
                 "wesal_sync",
                 JSONObject()
                     .put("p_room_hash", room)
-                    .put("p_device_id", accA)
+                    .put("p_device_id", accB)
                     .put("p_after_rev", 0)
                     .put("p_mark_read_id", messageId)
                     .put("p_is_typing", false)

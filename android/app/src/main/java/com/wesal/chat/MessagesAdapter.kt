@@ -554,8 +554,8 @@ class MessagesAdapter(
         // Image attachment
         // A video is a file whose first frame travels with it: the chat
         // shows the frame and a play mark, and the tap opens the video.
-        val isVideo = m.msgType == "file" && m.mediaMime.startsWith("video/", ignoreCase = true)
-        if ((m.msgType == "image" || isVideo) && m.mediaBase64.isNotEmpty()) {
+        val isVideo = MediaRules.isVideo(m)
+        if (MediaRules.hasPicture(m)) {
             ivPhoto.visibility = View.VISIBLE
             // The box around the picture (and the play mark of a video).
             photoBox?.visibility = View.VISIBLE

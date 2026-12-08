@@ -2483,8 +2483,7 @@ class ChatActivity : AppCompatActivity() {
                 CryptoManager.encryptString(prepared.toPayloadJson(), key)
             }
             // Only the messages that show a bar care about the bytes.
-            val showsProgress = prepared.msgType == "image" ||
-                (prepared.msgType == "file" && prepared.mediaMime.startsWith("video/", ignoreCase = true))
+            val showsProgress = prepared.msgType == "image" || MediaRules.isVideo(prepared)
             when (val res = SupabaseApi.sendMessage(
                 roomHash = room.roomHash,
                 deviceId = deviceId,

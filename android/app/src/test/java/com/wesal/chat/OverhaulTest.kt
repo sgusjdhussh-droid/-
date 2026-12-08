@@ -141,6 +141,53 @@ class OverhaulTest {
     }
 
     @Test
+    fun aVideoIsAFileWithItsFirstFrame() {
+        val video = ChatMessage(
+            id = 1L,
+            rev = 1L,
+            clientMsgId = "v2",
+            senderDeviceId = "d1",
+            msgType = "file",
+            mediaBase64 = "QUJD",
+            mediaMime = "video/mp4"
+        )
+        val picture = ChatMessage(
+            id = 2L,
+            rev = 1L,
+            clientMsgId = "p2",
+            senderDeviceId = "d1",
+            msgType = "image",
+            mediaBase64 = "QUJD",
+            mediaMime = "image/jpeg"
+        )
+        val document = ChatMessage(
+            id = 3L,
+            rev = 1L,
+            clientMsgId = "f2",
+            senderDeviceId = "d1",
+            msgType = "file",
+            mediaBase64 = "QUJD",
+            mediaMime = "application/pdf"
+        )
+        assertTrue(MediaRules.isVideo(video))
+        assertTrue(MediaRules.hasPicture(video))
+        // A picture and a document are not videos.
+        assertFalse(MediaRules.isVideo(picture))
+        assertFalse(MediaRules.isVideo(document))
+        // A file without its frame shows no picture at all.
+        val noFrame = video.copy(mediaBase64 = "")
+        assertFalse(MediaRules.hasPicture(noFrame))
+    }
+
+    @Test
+    fun thePublishedVersionHasToBeNewerThanTheOneOnThePhone() {
+        assertTrue(UpdateChecker.isNewer("1.119.0", "1.118.0"))
+        assertTrue(UpdateChecker.isNewer("1.119.0", "1.9.0"))
+        assertFalse(UpdateChecker.isNewer("1.119.0", "1.119.0"))
+        assertFalse(UpdateChecker.isNewer("1.118.0", "1.119.0"))
+    }
+
+    @Test
     fun musicTrackSurvivesTheRoundTrip() {
         val track = MusicTrack(
             trackId = 5L,

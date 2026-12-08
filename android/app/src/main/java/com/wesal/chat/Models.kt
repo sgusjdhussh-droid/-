@@ -198,7 +198,7 @@ data class ChatMessage(
         isDeleted -> "🚫 رسالة محذوفة"
         decryptFailed -> "🔒 رسالة مشفّرة"
         msgType == "image" -> if (text.isNotBlank()) "📷 $text" else "📷 صورة"
-        msgType == "file" && mediaMime.startsWith("video/", ignoreCase = true) -> "🎬 فيديو"
+        MediaRules.isVideo(this) -> "🎬 فيديو"
         msgType == "voice" -> "🎤 رسالة صوتية (${TimeFormatter.formatDuration(durationSec)})"
         msgType == "file" -> "📎 ${fileName.ifBlank { "ملف" }}"
         msgType == "location" -> "📍 موقع"
@@ -567,6 +567,24 @@ data class ContactMatch(
     val user: PhoneUser,
     val localContactName: String
 )
+
+/**
+ * The rules of the media in a message — pure, so they can be checked
+ * without a phone.
+ */
+object MediaRules {
+    /**
+     * A video is a file whose first frame travels inside the message:
+     * the server only knows these message types, so the video goes up
+     * in the file chunks and the picture rides along.
+     */
+    fun isVideo(msg: ChatMessage): Boolean =
+        msg.msgType == "file" && msg.mediaMime.startsWith("video/", ignoreCase = true)
+
+    /** The picture of a message: an image, or the frame of a video. */
+    fun hasPicture(msg: ChatMessage): Boolean =
+        (msg.msgType == "image" || isVideo(msg)) && msg.mediaBase64.isNotEmpty()
+}
 
 sealed class ApiResult<out T> {
     data class Success<T>(val data: T) : ApiResult<T>()

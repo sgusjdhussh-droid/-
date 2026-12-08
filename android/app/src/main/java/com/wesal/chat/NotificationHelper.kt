@@ -23,6 +23,7 @@ object NotificationHelper {
     const val CHANNEL_MESSAGES = "wesal_messages_v1"
     const val CHANNEL_BG_SERVICE = "wesal_live_service_v1"
     const val CHANNEL_UPDATES = "wesal_updates_v1"
+    const val CHANNEL_DIGEST = "wesal_daily_digest_v1"
     const val SERVICE_NOTIF_ID = 9001
 
     /**
@@ -99,6 +100,20 @@ object NotificationHelper {
             description = "تنزيل وتثبيت تحديثات التطبيق"
         }
         nm.createNotificationChannel(updChannel)
+
+        // The daily summary gets its own channel so the user can silence
+        // it without losing the message alerts — and so a summary never
+        // rings like a new message.
+        val digestChannel = NotificationChannel(
+            CHANNEL_DIGEST,
+            "ملخص اليوم",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "ملخص محلي للمحادثات التي فاتتك بالأمس"
+            enableVibration(true)
+            setSound(null, null)
+        }
+        nm.createNotificationChannel(digestChannel)
     }
 
     fun buildForegroundNotification(context: Context): Notification {
@@ -220,6 +235,57 @@ object NotificationHelper {
     fun cancelRoomNotification(context: Context, roomHash: String) {
         val notifId = (roomHash.hashCode() and 0x00FFFFFF) + 1000
         NotificationManagerCompat.from(context).cancel(notifId)
+    }
+
+    /**
+     * The daily summary notification («ملخص اللي فاتك امبارح»).
+     *
+     * The body is the summary itself, so the user can read what they
+     * missed without opening the app — and it says out loud that the
+     * summary was made on their own phone.
+     */
+    fun notifyDailyDigest(context: Context, digest: DailyDigest) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+        ensureChannels(context)
+
+        val intent = Intent(context, DigestActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            DigestEngine.NOTIFICATION_ID,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val body = digest.fullText()
+        val notif = NotificationCompat.Builder(context, CHANNEL_DIGEST)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(context, R.color.brand_primary))
+            .setContentTitle("📋 ملخص اللي فاتك امبارح")
+            .setContentText(digest.notificationText())
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(DigestEngine.NOTIFICATION_ID, notif)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    /** Removes the daily summary notification (after the user reads it). */
+    fun cancelDailyDigest(context: Context) {
+        NotificationManagerCompat.from(context).cancel(DigestEngine.NOTIFICATION_ID)
     }
 
     /** Shared DM discovery + unread poll + notification dispatcher used by Home, LiveSyncService, and SyncWorker. */

@@ -109,6 +109,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".DigestActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ProfilePhotoActivity"
             android:exported="false"
             android:screenOrientation="portrait" />

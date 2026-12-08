@@ -1077,6 +1077,11 @@ class MainActivity : AppCompatActivity() {
             lastRoomsUiSnapshot = null
             refreshRoomsUi()
         }
+        // «ملخص اللي فاتك امبارح» — the local daily summary.
+        b.btnDigestEntry.setOnClickListener {
+            startActivity(Intent(this, DigestActivity::class.java))
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
         // Home search opens the global (rooms + messages) search screen.
         b.etRoomSearch.keyListener = null
         b.etRoomSearch.isCursorVisible = false
@@ -1178,6 +1183,10 @@ class MainActivity : AppCompatActivity() {
         } else {
             b.btnArchivedEntry.visibility = View.GONE
         }
+        // The daily summary appears once it is switched on (or once a
+        // summary was already produced) — never as empty noise.
+        val digestReady = store.isDailyDigestEnabled() || store.getLastDigestDayKey().isNotBlank()
+        b.btnDigestEntry.visibility = if (digestReady) View.VISIBLE else View.GONE
         // The 8s home poll re-parsed and re-diffed the whole rooms list
         // even when nothing had changed — skip the UI work entirely then.
         if (rooms == lastRoomsUiSnapshot && ::adapter.isInitialized) {
@@ -3559,6 +3568,54 @@ class MainActivity : AppCompatActivity() {
         sb.btnClearMood.setOnClickListener {
             store.clearMoodData()
             Toast.makeText(this, "اتمسح تاريخ المزاج من الجهاز 🗑️", Toast.LENGTH_SHORT).show()
+        }
+        // «ملخص اللي فاتك امبارح» — the local daily summary.
+        sb.swDailyDigest.isChecked = store.isDailyDigestEnabled()
+        sb.swDailyDigest.setOnCheckedChangeListener { _, checked ->
+            store.setDailyDigestEnabled(checked)
+            WesalApp.scheduleDailyDigest(this@MainActivity)
+            lastRoomsUiSnapshot = null
+            refreshRoomsUi()
+            Toast.makeText(
+                this,
+                if (checked) "📋 هيوصلك ملخص كل يوم في الوقت اللي تختاره"
+                else "تم إيقاف الملخص اليومي",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        fun refreshDigestHourButton() {
+            val h = store.getDigestHour()
+            val label = when {
+                h == 0 || h == 12 -> "12:00 ظهرًا"
+                h in 1..11 -> "$h:00 صباحًا"
+                h in 13..23 -> "${h - 12}:00 مساءً"
+                else -> "$h:00"
+            }
+            sb.btnDigestHour.text = "🕘 وقت الملخص: $label"
+        }
+        refreshDigestHourButton()
+        sb.btnDigestHour.setOnClickListener {
+            val labels = arrayOf("🌅 7:00 صباحًا", "🌤️ 9:00 صباحًا", "🌞 12:00 ظهرًا", "🌇 6:00 مساءً", "🌙 9:00 مساءً")
+            val hours = intArrayOf(7, 9, 12, 18, 21)
+            val picked = hours.indexOfFirst { it == store.getDigestHour() }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("🕘 وقت الملخص")
+                .setMessage("الملخص بيغطي اليوم اللي فات من نص الليل لحد نص الليل بتوقيت موبايلك.")
+                .setSingleChoiceItems(labels, if (picked >= 0) picked else 1) { dlg, which ->
+                    store.setDigestHour(hours[which])
+                    refreshDigestHourButton()
+                    WesalApp.scheduleDailyDigest(this@MainActivity)
+                    dlg.dismiss()
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
+        sb.btnClearDigest.setOnClickListener {
+            store.clearDigestData()
+            NotificationHelper.cancelDailyDigest(this)
+            lastRoomsUiSnapshot = null
+            refreshRoomsUi()
+            Toast.makeText(this, "اتمسح الملخص المحفوظ من جهازك 🗑️", Toast.LENGTH_SHORT).show()
         }
         sb.swAwayMode.isChecked = store.isAwayMode()
         sb.swAwayMode.setOnCheckedChangeListener { _, checked ->

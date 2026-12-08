@@ -31,6 +31,7 @@ class WesalApp : Application() {
         applySavedTheme(store.isDarkMode())
         NotificationHelper.ensureChannels(this)
         schedulePeriodicFallback(this)
+        scheduleDailyDigest(this)
         // Instant delivery: the push socket that tells us "there is
         // something new" long before the next poll would notice.
         InstantDelivery.start(this)
@@ -66,6 +67,9 @@ class WesalApp : Application() {
     }
 
     companion object {
+        /** The unique name of the daily-summary work. */
+        const val WORK_DAILY_DIGEST = "wesal_daily_digest"
+
         @Volatile
         var activeRoomHash: String? = null
 
@@ -98,6 +102,42 @@ class WesalApp : Application() {
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 "wesal_periodic_sync",
                 ExistingPeriodicWorkPolicy.KEEP,
+                req
+            )
+        }
+
+        /**
+         * The daily summary («ملخص اللي فاتك امبارح»).
+         *
+         * It is deliberately independent from the unread poller: that one
+         * is network-constrained and only cares about new messages, while
+         * the summary is pure local work over the messages the phone
+         * already has — so it needs no connection at all.
+         *
+         * The work is unique, so enabling it twice never doubles the
+         * summary, and the day key inside the worker keeps it to one
+         * summary per day.
+         */
+        fun scheduleDailyDigest(context: Context) {
+            val store = LocalStore(context)
+            val wm = WorkManager.getInstance(context)
+            if (!store.isDailyDigestEnabled()) {
+                wm.cancelUniqueWork(WORK_DAILY_DIGEST)
+                return
+            }
+            val hour = store.getDigestHour()
+            val delay = DigestWindows.msUntilNextHour(System.currentTimeMillis(), hour)
+            val req = PeriodicWorkRequestBuilder<DigestWorker>(24, TimeUnit.HOURS)
+                .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiresBatteryNotLow(true)
+                        .build()
+                )
+                .build()
+            wm.enqueueUniquePeriodicWork(
+                WORK_DAILY_DIGEST,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 req
             )
         }

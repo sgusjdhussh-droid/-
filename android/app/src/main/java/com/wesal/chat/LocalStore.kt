@@ -241,6 +241,47 @@ class LocalStore(context: Context) {
         editor.apply()
     }
 
+    // --- daily digest («ملخص اللي فاتك امبارح») ---------------------
+    // Everything here stays on the device: the summary is built from the
+    // cached messages the phone already holds, and it is deleted from the
+    // device the moment the user asks for it.
+
+    /** Is the scheduled daily summary on? */
+    fun isDailyDigestEnabled(): Boolean = prefs.getBoolean(KEY_DIGEST_ENABLED, true)
+
+    fun setDailyDigestEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_DIGEST_ENABLED, value).apply()
+    }
+
+    /** The local hour the summary is delivered at (0..23). */
+    fun getDigestHour(): Int = prefs.getInt(KEY_DIGEST_HOUR, 9).coerceIn(0, 23)
+
+    fun setDigestHour(hour: Int) {
+        prefs.edit().putInt(KEY_DIGEST_HOUR, hour.coerceIn(0, 23)).apply()
+    }
+
+    /**
+     * The day that was already summarized — the guard that keeps the
+     * summary to one per day, no matter how often the worker fires.
+     */
+    fun getLastDigestDayKey(): String = prefs.getString(KEY_DIGEST_LAST_DAY, "") ?: ""
+
+    fun setLastDigestDayKey(dayKey: String) {
+        prefs.edit().putString(KEY_DIGEST_LAST_DAY, dayKey).apply()
+    }
+
+    /** The stored summary itself (JSON), kept on the device only. */
+    fun getLastDigestJson(): String? = prefs.getString(KEY_DIGEST_LAST_JSON, null)
+
+    fun setLastDigestJson(json: String) {
+        prefs.edit().putString(KEY_DIGEST_LAST_JSON, json).apply()
+    }
+
+    /** Wipes every stored summary from the device. */
+    fun clearDigestData() {
+        prefs.edit().remove(KEY_DIGEST_LAST_DAY).remove(KEY_DIGEST_LAST_JSON).apply()
+    }
+
     // --- instant delivery (Realtime) ---------------------------------
     // Each room gets a random token that only this device (and the
     // server) knows. The server pushes a content-free "something new"
@@ -1460,6 +1501,10 @@ class LocalStore(context: Context) {
         private const val KEY_PENDING_PRIV = "pending_ecdh_priv"
         private const val KEY_PENDING_PUB = "pending_ecdh_pub"
         private const val KEY_ROOMS = "saved_rooms_v1"
+        private const val KEY_DIGEST_ENABLED = "daily_digest_enabled"
+        private const val KEY_DIGEST_HOUR = "daily_digest_hour"
+        private const val KEY_DIGEST_LAST_DAY = "daily_digest_last_day"
+        private const val KEY_DIGEST_LAST_JSON = "daily_digest_last_json"
 
         fun avatarColorFor(seed: String): Int {
             val palette = intArrayOf(

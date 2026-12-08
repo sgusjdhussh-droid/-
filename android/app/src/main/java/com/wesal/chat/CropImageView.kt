@@ -85,7 +85,7 @@ class CropImageView @JvmOverloads constructor(
     }
     private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0x99000000
+        color = 0x99000000.toInt()
     }
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL

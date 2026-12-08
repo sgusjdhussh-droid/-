@@ -670,12 +670,15 @@ class MainActivity : AppCompatActivity() {
                     b.tvPhonePreview.setTextColor(ContextCompat.getColor(this, R.color.status_warn))
                     b.btnOnboardStart.isEnabled = false
                 } else {
-                    b.tvPhonePreview.text = "✓ تمام! هيتسجل برقم: ${CryptoManager.formatPhonePretty(e164)}"
-                    b.tvPhonePreview.setTextColor(ContextCompat.getColor(this, R.color.status_online))
-                    b.btnOnboardStart.isEnabled = name.length >= 2
-                    if (name.length < 2) {
-                        b.tvPhonePreview.text = "✓ الرقم جاهز: ${CryptoManager.formatPhonePretty(e164)} — اكتب اسمك فوق 👇"
+                    // The name is a NICE-TO-HAVE, never a condition: the
+                    // account opens with the number alone.
+                    b.tvPhonePreview.text = if (name.length >= 2) {
+                        "✓ تمام! هيتسجل برقم: ${CryptoManager.formatPhonePretty(e164)}"
+                    } else {
+                        "✓ الرقم جاهز: ${CryptoManager.formatPhonePretty(e164)} — الاسم اختياري"
                     }
+                    b.tvPhonePreview.setTextColor(ContextCompat.getColor(this, R.color.status_online))
+                    b.btnOnboardStart.isEnabled = true
                 }
             }
         }
@@ -710,11 +713,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (name.length < 2) {
-            b.etOnboardName.error = "اكتب اسم من حرفين على الأقل"
-            return
-        }
-
         if (pinRaw.isNotBlank() && (pinRaw.length != 4 || !pinRaw.all { it.isDigit() })) {
             b.etOnboardPin.error = "يجب أن يكون 4 أرقام"
             return
@@ -743,7 +741,9 @@ class MainActivity : AppCompatActivity() {
             val res = SupabaseApi.registerPhoneRaw(
                 phoneHash = phoneHash,
                 phoneDisplay = e164,
-                displayName = name,
+                // No name is fine: the account shows the number, and the
+                // user can add a name later from the settings.
+                displayName = name.ifBlank { "مستخدم" },
                 accountId = accountId,
                 authTokenHash = authTokenHash,
                 identityPubSpki = ecdhPair.publicSpkiB64,

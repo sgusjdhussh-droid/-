@@ -265,7 +265,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:hint="اسمك اللي هيظهر لأصحابك (مثلاً: أحمد)"
+                        android:hint="اسمك (اختياري — تقدر تغيّره بعدين)"
                         app:boxCornerRadiusBottomEnd="12dp"
                         app:boxCornerRadiusBottomStart="12dp"
                         app:boxCornerRadiusTopEnd="12dp"

@@ -163,9 +163,6 @@ class CameraActivity : AppCompatActivity() {
                     .setTargetRotation(targetRotation)
                     .build().also {
                         it.surfaceProvider = b.cameraPreview.surfaceProvider
-                        // The selfie preview is a mirror — the photo
-                        // becomes one as well, so they are the same.
-                        it.setMirrorMode(androidx.camera.core.MirrorMode.MIRROR_MODE_ON_FRONT_ONLY)
                     }
                 imageCapture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
@@ -233,10 +230,10 @@ class CameraActivity : AppCompatActivity() {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                 // The picture is put the right way up before anybody
                 // sees it: what the camera showed is what gets saved.
-                MediaHelper.straightenPhoto(
-                    file,
-                    mirror = lensFacing == CameraSelector.LENS_FACING_FRONT
-                )
+                // The photo is turned the right way up — and it is NOT
+                // mirrored: the picture that comes out is exactly the
+                // one that was on the screen.
+                MediaHelper.straightenPhoto(file, mirror = false)
                 capturedFile = file
                 runOnUiThread { showConfirmMode(file) }
             }

@@ -7,7 +7,7 @@
 - **الإصدار الأخير (`v1.119.0` — الشاشة الرئيسية بتقولك الحقيقة عن النت):**
   👉 [**تحميل Wesal-v1.119.0.apk مباشرة**](https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.119.0/Wesal-v1.119.0.apk)
 - **صفحة الإصدار:** [wesal-v1.119.0](https://github.com/sgusjdhussh-droid/-/releases/tag/wesal-v1.119.0)
-- **الحجم:** 9.5M (9,973,891 بايت) — **SHA-256:** `661a8657b8001c66dccdd65186d06406b8f61ecc5565587e538847d0973a411f` (الملف `.sha256` موجود جوّه صفحة الإصدار كمان).
+- **الحجم:** 9.5M (9,973,879 بايت) — **SHA-256:** `b0aafb5159d674eff0734123b7c7dbfa3ff487126761ed6d9ee9773a0edf1949` (الملف `.sha256` موجود جوّه صفحة الإصدار كمان).
 - **الإصدار قبله:** [wesal-v1.118.0](https://github.com/sgusjdhussh-droid/-/releases/tag/wesal-v1.118.0)
 - يدعم Android 7.0 (API 24) حتى أحدث إصدارات أندرويد.
 

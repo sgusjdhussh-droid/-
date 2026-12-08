@@ -123,10 +123,21 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val dataSaver = try {
+            LocalStore(context).isDataSaver()
+        } catch (_: Throwable) {
+            false
+        }
         return NotificationCompat.Builder(context, CHANNEL_BG_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("وصال جاهز لاستقبال الرسائل 🔒")
-            .setContentText("اضغط لفتح المحادثات")
+            .setContentText(
+                if (dataSaver) {
+                    "توفير البيانات مفعّل — المزامنة مهدأة 📉"
+                } else {
+                    "اضغط لفتح المحادثات"
+                }
+            )
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)

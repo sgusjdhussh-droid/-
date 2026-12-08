@@ -1663,7 +1663,10 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Throwable) {
                 }
                 // Data saver also slows the home poll down.
-                delay(if (store.isDataSaver()) 20_000L else AppConfig.HOME_SYNC_MS)
+                delay(
+                    if (store.isDataSaver()) AppConfig.HOME_SYNC_MS_DATA_SAVER
+                    else AppConfig.HOME_SYNC_MS
+                )
             }
         }
     }

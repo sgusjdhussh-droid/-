@@ -71,10 +71,13 @@ class LiveSyncService : Service() {
                 } catch (_: Throwable) {
                     true
                 }
+                val dataSaver = store.isDataSaver()
                 val interval = if (screenOn) {
-                    AppConfig.BG_SERVICE_SCREEN_ON_MS
+                    if (dataSaver) AppConfig.BG_SERVICE_SCREEN_ON_MS_DATA_SAVER
+                    else AppConfig.BG_SERVICE_SCREEN_ON_MS
                 } else {
-                    AppConfig.BG_SERVICE_SCREEN_OFF_MS
+                    if (dataSaver) AppConfig.BG_SERVICE_SCREEN_OFF_MS_DATA_SAVER
+                    else AppConfig.BG_SERVICE_SCREEN_OFF_MS
                 }
                 delay(interval)
             }

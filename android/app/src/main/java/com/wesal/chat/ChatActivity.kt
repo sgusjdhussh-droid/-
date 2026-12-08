@@ -84,6 +84,8 @@ class ChatActivity : AppCompatActivity() {
     // Sync loop
     private var syncJob: Job? = null
     private var consecutiveFailures: Int = 0
+    /** Last sync error code — the offline strip must say WHY it failed. */
+    private var lastSyncErrorCode: String = ""
 
     // Persistent AI companion (opt-in per chat; this device is the operator)
     private var aiCompanionJob: Job? = null
@@ -702,6 +704,7 @@ class ChatActivity : AppCompatActivity() {
             b.typingStrip.visibility = View.GONE
             b.waitingBanner.visibility = View.GONE
             b.tvOfflineBar.visibility = if (consecutiveFailures >= 2) View.VISIBLE else View.GONE
+            b.tvOfflineBar.text = offlineBarText()
             updateTypingDots(false)
             animateStatusIfChanged()
             return
@@ -779,6 +782,21 @@ class ChatActivity : AppCompatActivity() {
         animateStatusIfChanged()
         b.waitingBanner.visibility = if (!room.isAutoPaired() && memberCount < 2 && ps == null) View.VISIBLE else View.GONE
         b.tvOfflineBar.visibility = if (consecutiveFailures >= 2) View.VISIBLE else View.GONE
+        b.tvOfflineBar.text = offlineBarText()
+    }
+
+    /**
+     * The strip used to always claim «لا يوجد اتصال بالإنترنت» even when the
+     * server itself answered with an error — a wrong diagnosis shown to the
+     * user. Now it names the real cause.
+     */
+    private fun offlineBarText(): String = when {
+        lastSyncErrorCode == "network" ->
+            "مفيش اتصال بالإنترنت — جاري إعادة المحاولة..."
+        lastSyncErrorCode.isBlank() ->
+            "جاري إعادة الاتصال..."
+        else ->
+            "السيرفر عنده مشكلة شوية — جاري إعادة المحاولة..."
     }
 
     private fun setupWaitingBanner() {
@@ -2709,10 +2727,21 @@ class ChatActivity : AppCompatActivity() {
                 performSyncOnce()
                 val idleMs = System.currentTimeMillis() - lastActivityMs
                 val delayMs = when {
-                    consecutiveFailures >= 3 -> 4_000L
+                    // No network for a while: back off exponentially
+                    // (4s -> 8s -> 16s -> 30s cap) instead of hammering
+                    // the server at a fixed short interval.
+                    consecutiveFailures >= 3 -> {
+                        val step = (consecutiveFailures - 3).coerceAtMost(3)
+                        (AppConfig.FAILURE_BACKOFF_BASE_MS * (1L shl step))
+                            .coerceAtMost(AppConfig.FAILURE_BACKOFF_MAX_MS)
+                    }
                     partnerStatus?.isTyping == true -> 1_000L
                     idleMs < 25_000L -> AppConfig.ACTIVE_SYNC_MS
-                    else -> AppConfig.IDLE_SYNC_MS
+                    else -> if (store.isDataSaver()) {
+                        AppConfig.IDLE_SYNC_MS_DATA_SAVER
+                    } else {
+                        AppConfig.IDLE_SYNC_MS
+                    }
                 }
                 delay(delayMs)
             }
@@ -2746,6 +2775,7 @@ class ChatActivity : AppCompatActivity() {
         when (res) {
             is ApiResult.Success -> {
                 consecutiveFailures = 0
+                lastSyncErrorCode = ""
                 nameSyncPending = false
                 val sr = res.data
                 lastServerNowMs = sr.serverNowMs
@@ -2875,6 +2905,7 @@ class ChatActivity : AppCompatActivity() {
                     return
                 }
                 consecutiveFailures++
+                lastSyncErrorCode = res.code
                 updateHeaderText()
             }
         }

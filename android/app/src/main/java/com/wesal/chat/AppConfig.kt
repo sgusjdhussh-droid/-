@@ -13,11 +13,22 @@ object AppConfig {
     const val MAX_VOICE_SECONDS = 45
     const val MAX_IMAGE_BYTES = 260_000
     const val MAX_AUDIO_BYTES = 280_000
+    // Foreground cadences. The ACTIVE cadence stays fast even in data
+    // saver: an open chat must still deliver messages instantly.
     const val ACTIVE_SYNC_MS = 1_800L
     const val IDLE_SYNC_MS = 4_500L
+    /** Idle (open chat, nobody typing) — slower when data saver is on. */
+    const val IDLE_SYNC_MS_DATA_SAVER = 12_000L
     const val HOME_SYNC_MS = 8_000L
+    const val HOME_SYNC_MS_DATA_SAVER = 20_000L
     const val BG_SERVICE_SCREEN_ON_MS = 10_000L
     const val BG_SERVICE_SCREEN_OFF_MS = 30_000L
+    /** Background service (app closed / another screen) — data saver halves+ the traffic. */
+    const val BG_SERVICE_SCREEN_ON_MS_DATA_SAVER = 25_000L
+    const val BG_SERVICE_SCREEN_OFF_MS_DATA_SAVER = 90_000L
+    /** Exponential backoff after consecutive sync failures (no network). */
+    const val FAILURE_BACKOFF_BASE_MS = 4_000L
+    const val FAILURE_BACKOFF_MAX_MS = 30_000L
     /** Always the newest release — invites must never point at an old APK. */
     const val APK_DOWNLOAD_URL =
         "https://github.com/sgusjdhussh-droid/-/releases/latest"

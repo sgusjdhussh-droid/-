@@ -100,6 +100,7 @@ class PhotoEditorActivity : AppCompatActivity() {
                 textSize = 26f
                 setTextColor(color)
                 setPadding(14, 4, 14, 4)
+                Motion.pressable(this)
                 setOnClickListener {
                     b.canvas.brushColor = color
                     b.canvas.textColor = color

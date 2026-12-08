@@ -149,6 +149,8 @@ class AiChatActivity : AppCompatActivity() {
                     copyOnLongPress(vb.tvAiAiText, row.text)
                     vb.btnAiSpeak.setOnClickListener { speakReply(row.text, force = true) }
                     vb.btnAiFile.setOnClickListener { saveAiTextAsFile(row.text) }
+                    Motion.pressable(vb.btnAiSpeak)
+                    Motion.pressable(vb.btnAiFile)
                     if (animatedRows.add(position)) UiKit.animateEntrance(holder.itemView, fromEnd = true)
                 }
                 is AiRow.AiImage -> {
@@ -175,6 +177,7 @@ class AiChatActivity : AppCompatActivity() {
                         }
                     }
                     vb.tvAiImgCaption.text = "🎨 «${row.prompt}» — دوس على الصورة لتكبيرها"
+                    Motion.pressable(vb.imgAiGenerated)
                     vb.imgAiGenerated.setOnClickListener {
                         startActivity(
                             Intent(this@AiChatActivity, ImageViewerActivity::class.java)

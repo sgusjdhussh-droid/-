@@ -196,6 +196,7 @@ object GifPicker {
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
             RemoteImageLoader.load(activity.lifecycleScope, item.thumbUrl, holder.img)
+            Motion.pressable(holder.img)
             holder.img.setOnClickListener { onClick(item) }
         }
     }
@@ -249,6 +250,7 @@ object MusicPicker {
                         text = "🎵 ${track.name}\n${track.artist}"
                         textSize = 14f
                         setPadding(dp(8), dp(10), dp(8), dp(10))
+                        Motion.ripple(this)
                         setOnClickListener {
                             sheet.dismiss()
                             onPicked(track)

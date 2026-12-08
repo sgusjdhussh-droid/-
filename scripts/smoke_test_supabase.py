@@ -3,6 +3,8 @@
 
 import hashlib
 import json
+import ssl
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -15,19 +17,41 @@ ANON_KEY = (
 )
 
 
-def rpc(name: str, body: dict) -> dict:
-    req = urllib.request.Request(
-        f"{BASE_URL}/rest/v1/rpc/{name}",
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "apikey": ANON_KEY,
-            "Authorization": f"Bearer {ANON_KEY}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+def rpc(name: str, body: dict, attempts: int = 3) -> dict:
+    """Calls an RPC and retries a few times on a transport hiccup.
+
+    The Supabase REST endpoint occasionally drops a TLS connection or
+    answers 5xx while a free-tier instance restarts. That is not a
+    product regression, so the call is retried before it is failed.
+    """
+    last_error: BaseException | None = None
+    for attempt in range(attempts):
+        req = urllib.request.Request(
+            f"{BASE_URL}/rest/v1/rpc/{name}",
+            data=json.dumps(body).encode("utf-8"),
+            headers={
+                "apikey": ANON_KEY,
+                "Authorization": f"Bearer {ANON_KEY}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            # 4xx is a real answer from the server: never retry it.
+            if e.code < 500 or attempt == attempts - 1:
+                raise
+            last_error = e
+        except (urllib.error.URLError, ssl.SSLError, TimeoutError, OSError) as e:
+            last_error = e
+            if attempt == attempts - 1:
+                raise
+        time.sleep(4 * (attempt + 1))
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError(f"rpc {name} failed without a reason")
 
 
 def test_messaging_flow() -> None:
@@ -604,18 +628,24 @@ def test_instant_typing_flow() -> None:
 
 
 def main() -> None:
-    test_messaging_flow()
-    test_instant_typing_flow()
-    test_auto_pairing_flow()
-    test_phone_friends_flow()
-    test_group_chat_flow()
-    test_privacy_controls()
-    test_statuses_flow()
-    test_edit_message_flow()
-    test_social_discover_flow()
-    test_rls_blocked()
-    test_file_chunks_flow()
-    test_ai_models_endpoint()
+    steps = [
+        ("messaging", test_messaging_flow),
+        ("instant-typing", test_instant_typing_flow),
+        ("auto-pairing", test_auto_pairing_flow),
+        ("phone-friends", test_phone_friends_flow),
+        ("group-chat", test_group_chat_flow),
+        ("privacy", test_privacy_controls),
+        ("statuses", test_statuses_flow),
+        ("edit-message", test_edit_message_flow),
+        ("social-discover", test_social_discover_flow),
+        ("rls", test_rls_blocked),
+        ("file-chunks", test_file_chunks_flow),
+        ("ai-models", test_ai_models_endpoint),
+    ]
+    for name, step in steps:
+        print(f"SMOKE_STEP_START {name}", flush=True)
+        step()
+        print(f"SMOKE_STEP_OK {name}", flush=True)
 
 
 if __name__ == "__main__":

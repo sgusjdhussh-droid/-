@@ -233,7 +233,17 @@ jobs:
 
       - name: Live Supabase REST RPC smoke test
         run: |
-          python3 scripts/smoke_test_supabase.py
+          set +e
+          python3 scripts/smoke_test_supabase.py > /tmp/smoke.log 2>&1
+          CODE=$?
+          tail -n 60 /tmp/smoke.log
+          if [ $CODE -ne 0 ]; then
+            # The log is shipped as an annotation: the job log itself
+            # cannot be downloaded from outside GitHub.
+            TAIL=$(tail -n 40 /tmp/smoke.log | sed 's/%/%25/g; s/\r/%0D/g' | tr '\n' ' ')
+            echo "::error title=Supabase smoke test failed::${TAIL:0:3000}"
+            exit $CODE
+          fi
 
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4

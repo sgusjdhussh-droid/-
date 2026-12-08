@@ -349,19 +349,29 @@ class ReadReceiptLiveTest {
             val repeated = waitFor(5_000L) { reads.isNotEmpty() }
             assertFalse("the same read was announced twice", repeated)
 
-            // --- 6) THE PRESENCE OF THE HUMAN. Bob's marker and his
-            // "last seen" are recorded now; an automated reply from
-            // Alice (the AI companion) must move neither.
-            val before = rpc(
+            // --- 6) THE PRESENCE OF THE HUMAN.
+            //
+            // The row the send RPC touches is the SENDER'S OWN row: it is
+            // the sender whose "last seen" moves and whose read marker
+            // moves. The automated reply comes from Alice, so ALICE'S
+            // marker is the one that must NOT move.
+            //
+            // The sync returns the OTHER member's row, so Alice's own
+            // row is read from Bob's side. (Reading it from Alice's own
+            // side would show Bob's marker — the wrong row, and the
+            // check would pass for the wrong reason.)
+            fun aliceRow(): JSONObject = rpc(
                 "wesal_sync",
                 JSONObject()
                     .put("p_room_hash", room)
-                    .put("p_device_id", accA)
+                    .put("p_device_id", accB)
                     .put("p_after_rev", 0)
                     .put("p_passive", true)
-            ).optJSONObject("partner")
-            val bobReadBefore = before?.optLong("last_read_msg_id", 0L) ?: 0L
-            val bobSeenBefore = before?.optString("last_seen_at", "") ?: ""
+            ).optJSONObject("partner") ?: JSONObject()
+
+            val before = aliceRow()
+            val aliceReadBefore = before.optLong("last_read_msg_id", 0L)
+            val aliceSeenBefore = before.optString("last_seen_at", "")
 
             res = rpc(
                 "wesal_send_message",
@@ -376,25 +386,40 @@ class ReadReceiptLiveTest {
             assertTrue("the automated reply failed: $res", res.optBoolean("ok", false))
             val aiMessageId = res.getJSONObject("message").getLong("id")
 
-            val after = rpc(
+            // The reply is an ORDINARY message: it is really stored,
+            // and it is really in the conversation.
+            val stored = rpc(
                 "wesal_sync",
                 JSONObject()
                     .put("p_room_hash", room)
-                    .put("p_device_id", accA)
+                    .put("p_device_id", accB)
                     .put("p_after_rev", 0)
                     .put("p_passive", true)
-            ).optJSONObject("partner")
-            val bobReadAfter = after?.optLong("last_read_msg_id", 0L) ?: 0L
-            val bobSeenAfter = after?.optString("last_seen_at", "") ?: ""
+            )
+            val storedMessages = stored.optJSONArray("messages")
+            var aiIsStored = false
+            for (i in 0 until (storedMessages?.length() ?: 0)) {
+                val m = storedMessages!!.optJSONObject(i) ?: continue
+                if (m.optLong("id", 0L) == aiMessageId) aiIsStored = true
+            }
+            assertTrue("the automated reply is not an ordinary message: $stored", aiIsStored)
+
+            val after = aliceRow()
+            val aliceReadAfter = after.optLong("last_read_msg_id", 0L)
+            val aliceSeenAfter = after.optString("last_seen_at", "")
             assertEquals(
                 "the automated reply marked the chat as read for the human",
-                bobReadBefore,
-                bobReadAfter
+                aliceReadBefore,
+                aliceReadAfter
             )
             assertEquals(
                 "the automated reply moved the human's last seen",
-                bobSeenBefore,
-                bobSeenAfter
+                aliceSeenBefore,
+                aliceSeenAfter
+            )
+            assertTrue(
+                "the automated reply was counted as the newest read ($aiMessageId)",
+                aliceReadAfter < aiMessageId
             )
 
             // And a REAL message from the human does move it — otherwise
@@ -410,22 +435,11 @@ class ReadReceiptLiveTest {
             )
             assertTrue("the human message failed: $res", res.optBoolean("ok", false))
             val humanMessageId = res.getJSONObject("message").getLong("id")
-            val afterHuman = rpc(
-                "wesal_sync",
-                JSONObject()
-                    .put("p_room_hash", room)
-                    .put("p_device_id", accA)
-                    .put("p_after_rev", 0)
-                    .put("p_passive", true)
-            ).optJSONObject("partner")
-            val bobReadAfterHuman = afterHuman?.optLong("last_read_msg_id", 0L) ?: 0L
+            val afterHuman = aliceRow()
+            val aliceReadAfterHuman = afterHuman.optLong("last_read_msg_id", 0L)
             assertTrue(
-                "a real message did not move the marker ($bobReadAfterHuman)",
-                bobReadAfterHuman >= humanMessageId
-            )
-            assertTrue(
-                "the automated reply must not be counted as the newest read ($aiMessageId)",
-                bobReadAfterHuman >= aiMessageId
+                "a real message did not move the marker ($aliceReadAfterHuman)",
+                aliceReadAfterHuman >= humanMessageId
             )
         } catch (e: Throwable) {
             println(

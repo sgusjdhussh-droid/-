@@ -180,7 +180,7 @@
     <!-- The settings sheet: one row = a switch and its explanation.
          Every section of the sheet uses the same three styles, so the
          sheet reads the same from the top to the bottom. -->
-    <style name="Widget.Wesal.SettingRow">
+    <style name="Widget.Wesal.SettingRow" parent="">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginTop">12dp</item>
@@ -188,14 +188,14 @@
         <item name="android:orientation">horizontal</item>
     </style>
 
-    <style name="Widget.Wesal.SettingRowText">
+    <style name="Widget.Wesal.SettingRowText" parent="">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_weight">1</item>
         <item name="android:orientation">vertical</item>
     </style>
 
-    <style name="Widget.Wesal.SettingTitle">
+    <style name="Widget.Wesal.SettingTitle" parent="">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:textColor">@color/text_primary</item>
@@ -203,7 +203,7 @@
         <item name="android:textStyle">bold</item>
     </style>
 
-    <style name="Widget.Wesal.SettingHint">
+    <style name="Widget.Wesal.SettingHint" parent="">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginTop">2dp</item>

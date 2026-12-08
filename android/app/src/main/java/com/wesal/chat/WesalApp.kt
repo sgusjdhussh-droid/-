@@ -44,7 +44,7 @@ class WesalApp : Application() {
                     firstForeground = false
                     // Re-subscribe to the room topics (the socket may have
                     // been dropped while the app was in the background).
-                    InstantDelivery.refresh(this)
+                    InstantDelivery.refresh(this@WesalApp)
                 }
                 startedActivities++
             }

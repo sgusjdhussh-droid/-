@@ -1,5 +1,6 @@
 package com.wesal.chat
 
+import okhttp3.ByteString
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -122,8 +123,8 @@ class RealtimeSignal(
                 handleFrame(text)
             }
 
-            override fun onMessage(webSocket: WebSocket, bytes: ByteArray) {
-                handleFrame(String(bytes, Charsets.UTF_8))
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                handleFrame(bytes.utf8())
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {

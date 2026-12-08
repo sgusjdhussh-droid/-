@@ -7,7 +7,7 @@
 - **الإصدار الأخير (`v1.116.0` — تصحيح شامل لشاشة «إضافة حالة»):**
   👉 [**تحميل Wesal-v1.116.0.apk مباشرة**](https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.116.0/Wesal-v1.116.0.apk)
 - **صفحة الإصدار:** [wesal-v1.116.0](https://github.com/sgusjdhussh-droid/-/releases/tag/wesal-v1.116.0)
-- **الحجم/SHA-256:** موجودين في ملف `Wesal-v1.116.0.apk.sha256` جنب الـ APK في صفحة الإصدار.
+- **الحجم:** 9.5M (9,954,062 بايت) — **SHA-256:** `84924ed2f9fb32ea7f3f65b0cc3e9bd627ffc3d6f097f80a3ff933a87daf667c` (الملف `.sha256` موجود جوّه صفحة الإصدار كمان).
 - يدعم Android 7.0 (API 24) حتى أحدث إصدارات أندرويد.
 
 ## 📱 طريقة التشغيل (برقم الهاتف)

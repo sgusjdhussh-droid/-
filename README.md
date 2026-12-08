@@ -7,7 +7,7 @@
 - **الإصدار الأخير (`v1.120.0` — فحص الجهاز من جوه التطبيق + شاشات آمنة مع أزرار النظام):**
   👉 [**تحميل Wesal-v1.120.0.apk مباشرة**](https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.120.0/Wesal-v1.120.0.apk)
 - **صفحة الإصدار:** [wesal-v1.120.0](https://github.com/sgusjdhussh-droid/-/releases/tag/wesal-v1.120.0)
-- **الحجم:** {{SIZE}} — **SHA-256:** `{{SHA}}` (الملف `.sha256` موجود جوّه صفحة الإصدار كمان).
+- **الحجم:** 9.5M (9,975,409 بايت) — **SHA-256:** `b642859534b101473bec8f90b699e1f9e0b32cf4d09e386f9d50411e218d3065` (الملف `.sha256` موجود جوّه صفحة الإصدار كمان).
 - **الإصدار قبله:** [wesal-v1.119.0](https://github.com/sgusjdhussh-droid/-/releases/tag/wesal-v1.119.0)
 - يدعم Android 7.0 (API 24) حتى أحدث إصدارات أندرويد.
 

@@ -68,9 +68,11 @@ object Motion {
                     .setDuration(150L).setInterpolator(spring()).start()
             }
             .start()
-        try {
-            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
-        } catch (_: Throwable) {
+        if (UiKit.pressHapticsEnabled(view.context)) {
+            try {
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -157,9 +159,11 @@ object Motion {
                         v.animate().cancel()
                         v.animate().scaleX(0.9f).scaleY(0.9f).alpha(0.88f)
                             .setDuration(90L).setInterpolator(easeInOut()).start()
-                        try {
-                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        } catch (_: Throwable) {
+                        if (UiKit.pressHapticsEnabled(v.context)) {
+                            try {
+                                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            } catch (_: Throwable) {
+                            }
                         }
                     }
                 }

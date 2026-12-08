@@ -3470,6 +3470,19 @@ class MainActivity : AppCompatActivity() {
             // Opting out erases every stored mood bucket, as promised.
             if (!checked) store.clearMoodData()
         }
+        sb.swReducedMotion.isChecked = store.isReducedMotion()
+        sb.swReducedMotion.setOnCheckedChangeListener { _, checked ->
+            store.setReducedMotion(checked)
+            Toast.makeText(
+                this,
+                if (checked) "اتفعّل تقليل الحركة 🐢" else "الحركة رجعت كاملة ✨",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        sb.swPressHaptics.isChecked = store.isPressHapticsEnabled()
+        sb.swPressHaptics.setOnCheckedChangeListener { _, checked ->
+            store.setPressHapticsEnabled(checked)
+        }
         sb.btnClearMood.setOnClickListener {
             store.clearMoodData()
             Toast.makeText(this, "اتمسح تاريخ المزاج من الجهاز 🗑️", Toast.LENGTH_SHORT).show()

@@ -17,12 +17,28 @@ import android.widget.TextView
 object UiKit {
 
     /** True when the user/system allows animations (animator duration scale > 0). */
-    fun animationsEnabled(context: Context): Boolean = try {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f
-        ) > 0f
+    fun animationsEnabled(context: Context): Boolean {
+        val systemOk = try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) > 0f
+        } catch (_: Throwable) {
+            true
+        }
+        if (!systemOk) return false
+        // In-app «تقليل الحركة» (settings) wins over everything else.
+        return try {
+            !LocalStore(context).isReducedMotion()
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    /** Tactile press feedback toggle (settings; default on). */
+    fun pressHapticsEnabled(context: Context): Boolean = try {
+        LocalStore(context).isPressHapticsEnabled()
     } catch (_: Throwable) {
         true
     }

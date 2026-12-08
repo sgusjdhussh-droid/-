@@ -72,6 +72,20 @@
             </LinearLayout>
             <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swMood" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" />
         </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="تقليل الحركة 🐢" android:textColor="@color/text_primary" android:textSize="14.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="بيوقف انكماش الأزرار وحركات الواجهة — أخف على البطارية والعين (زي وضع توفير الطاقة في تيليجرام)." android:textColor="@color/text_secondary" android:textSize="11.5sp" />
+            </LinearLayout>
+            <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swReducedMotion" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="اهتزاز عند الضغط 📳" android:textColor="@color/text_primary" android:textSize="14.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="نبضة خفيفة تحت صباعك مع كل ضغطة زرار — إحساس لمسي زي المواقع الحديثة." android:textColor="@color/text_secondary" android:textSize="11.5sp" />
+            </LinearLayout>
+            <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swPressHaptics" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" />
+        </LinearLayout>
         <TextView android:id="@+id/btnClearMood" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="🗑️ امسح تاريخ المزاج (٩٠ يوم كحد أقصى، على جهازك بس)" android:textColor="@color/status_danger" android:textSize="12.5sp" />
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="18dp" android:text="الخصوصية والأمان 🔒" android:textColor="@color/brand_primary" android:textSize="14sp" android:textStyle="bold" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">

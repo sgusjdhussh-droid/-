@@ -241,6 +241,20 @@ class LocalStore(context: Context) {
         editor.apply()
     }
 
+    /** In-app reduced motion (Telegram-style power saving for effects). */
+    fun isReducedMotion(): Boolean = prefs.getBoolean(KEY_REDUCED_MOTION, false)
+
+    fun setReducedMotion(value: Boolean) {
+        prefs.edit().putBoolean(KEY_REDUCED_MOTION, value).apply()
+    }
+
+    /** Tactile tick on button presses (default on). */
+    fun isPressHapticsEnabled(): Boolean = prefs.getBoolean(KEY_PRESS_HAPTICS, true)
+
+    fun setPressHapticsEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_PRESS_HAPTICS, value).apply()
+    }
+
     /** «الخيط»: show thread badges under root messages (default on). */
     fun isThreadBadgesEnabled(): Boolean = prefs.getBoolean(KEY_THREAD_BADGES, true)
 
@@ -1297,6 +1311,8 @@ class LocalStore(context: Context) {
         private const val KEY_ACCENT = "accent_key"
         private const val KEY_SEND_SOUND = "send_sound_enabled"
         private const val KEY_THREAD_BADGES = "thread_badges_enabled"
+        private const val KEY_REDUCED_MOTION = "reduced_motion"
+        private const val KEY_PRESS_HAPTICS = "press_haptics"
         private const val KEY_GROUP_PULSE_MODE = "group_pulse_mode"
         private const val KEY_MOOD_ENABLED = "mood_enabled"
         private const val KEY_DATA_SAVER = "data_saver"

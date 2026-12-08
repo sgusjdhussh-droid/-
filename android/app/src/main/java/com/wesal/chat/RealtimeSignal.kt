@@ -169,17 +169,21 @@ class RealtimeSignal(
 
     private fun sendJoin(topic: String) {
         val ref = topics[topic] ?: nextRef().also { topics[topic] = it }
+        // Exactly the join payload the official Supabase client sends
+        // (verified live): no access_token key, and presence disabled.
         val payload = JSONObject().apply {
             put("config", JSONObject().apply {
                 put("broadcast", JSONObject().apply {
                     put("ack", false)
                     put("self", false)
                 })
-                put("presence", JSONObject().apply { put("key", "") })
+                put("presence", JSONObject().apply {
+                    put("key", "")
+                    put("enabled", false)
+                })
                 put("postgres_changes", JSONArray())
                 put("private", false)
             })
-            put("access_token", JSONObject.NULL)
         }
         sendRaw(JSONArray().apply {
             put(ref)

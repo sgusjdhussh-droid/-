@@ -126,6 +126,14 @@ class RealtimeSignalLiveTest {
             assertTrue("send failed: $sent", sent.optBoolean("ok", false))
 
             val arrived = latch.await(25, TimeUnit.SECONDS)
+            if (!arrived) {
+                // GitHub annotations are the only CI output the agent can
+                // read, so the evidence travels with the failure.
+                println(
+                    "::error title=Realtime live test::no ping within 25s; " +
+                        "connected=${signal.isConnected} topics=${signal.topicCount}"
+                )
+            }
             assertTrue("no realtime ping arrived within 25s", arrived)
             assertEquals("ping carried the wrong room", room, pingedRoom.toString())
         } finally {

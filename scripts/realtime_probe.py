@@ -61,14 +61,14 @@ def rpc(name: str, body: dict) -> dict:
 
 
 JOIN_VARIANTS = [
+    # Exactly what the official client sends (verified live).
     {
         "config": {
             "broadcast": {"ack": False, "self": False},
-            "presence": {"key": ""},
+            "presence": {"key": "", "enabled": False},
             "postgres_changes": [],
             "private": False,
-        },
-        "access_token": None,
+        }
     },
     {
         "config": {

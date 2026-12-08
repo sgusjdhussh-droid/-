@@ -7,7 +7,7 @@
 - **الإصدار الأخير (`v1.121.0` — التطبيق بقى بينام، ويصحى بس لما تيجيلك رسالة):**
   👉 [**تحميل Wesal-v1.121.0.apk مباشرة**](https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.121.0/Wesal-v1.121.0.apk)
 - **صفحة الإصدار:** [wesal-v1.121.0](https://github.com/sgusjdhussh-droid/-/releases/tag/wesal-v1.121.0)
-- **الحجم:** {{SIZE}} — **SHA-256:** `{{SHA}}` (الملف `.sha256` موجود جوّه صفحة الإصدار كمان).
+- **الحجم:** 10.1M (10,597,040 بايت) — **SHA-256:** `366bd19d68133272f74cf80f7e46833f45926d83010896232c1d47dfe9e17ea6` (الملف `.sha256` موجود جوّه صفحة الإصدار كمان).
 - **الإصدار قبله:** [wesal-v1.120.0](https://github.com/sgusjdhussh-droid/-/releases/tag/wesal-v1.120.0)
 - يدعم Android 7.0 (API 24) حتى أحدث إصدارات أندرويد.
 

@@ -37,7 +37,9 @@ import java.util.concurrent.atomic.AtomicInteger
 class RealtimeSignal(
     private val baseUrl: String = AppConfig.SUPABASE_URL,
     private val apiKey: String = AppConfig.SUPABASE_ANON_KEY,
-    private val onPing: (roomHash: String) -> Unit
+    private val onPing: (roomHash: String) -> Unit,
+    /** Raw frame hook — used by the live test to report what the server said. */
+    private val onFrame: (String) -> Unit = {}
 ) {
 
     /** channel name -> join ref */
@@ -216,6 +218,10 @@ class RealtimeSignal(
 
     /** Parses one Realtime frame and reports the room of any broadcast. */
     private fun handleFrame(text: String) {
+        try {
+            onFrame(text)
+        } catch (_: Throwable) {
+        }
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         val root = try {

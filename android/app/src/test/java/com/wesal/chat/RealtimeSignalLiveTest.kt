@@ -95,13 +95,15 @@ class RealtimeSignalLiveTest {
 
         val latch = CountDownLatch(1)
         val pingedRoom = StringBuilder()
+        val frames = java.util.concurrent.CopyOnWriteArrayList<String>()
         val signal = RealtimeSignal(
             baseUrl = baseUrl,
             apiKey = anonKey,
             onPing = { roomHash ->
                 pingedRoom.append(roomHash)
                 latch.countDown()
-            }
+            },
+            onFrame = { frame -> frames.add(frame) }
         )
         try {
             signal.setTopics(setOf(topic))
@@ -129,9 +131,11 @@ class RealtimeSignalLiveTest {
             if (!arrived) {
                 // GitHub annotations are the only CI output the agent can
                 // read, so the evidence travels with the failure.
+                val evidence = frames.takeLast(6).joinToString(" ||| ")
                 println(
                     "::error title=Realtime live test::no ping within 25s; " +
-                        "connected=${signal.isConnected} topics=${signal.topicCount}"
+                        "connected=${signal.isConnected} topics=${signal.topicCount} " +
+                        "frames=$evidence"
                 )
             }
             assertTrue("no realtime ping arrived within 25s", arrived)

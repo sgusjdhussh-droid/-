@@ -723,8 +723,7 @@ class ChatActivity : AppCompatActivity() {
             b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
             b.typingStrip.visibility = View.GONE
             b.waitingBanner.visibility = View.GONE
-            b.tvOfflineBar.visibility = if (consecutiveFailures >= 2) View.VISIBLE else View.GONE
-            b.tvOfflineBar.text = offlineBarText()
+            applyDeliveryBar()
             updateTypingDots(false)
             animateStatusIfChanged()
             return
@@ -801,8 +800,7 @@ class ChatActivity : AppCompatActivity() {
         )
         animateStatusIfChanged()
         b.waitingBanner.visibility = if (!room.isAutoPaired() && memberCount < 2 && ps == null) View.VISIBLE else View.GONE
-        b.tvOfflineBar.visibility = if (consecutiveFailures >= 2) View.VISIBLE else View.GONE
-        b.tvOfflineBar.text = offlineBarText()
+        applyDeliveryBar()
     }
 
     /**
@@ -817,6 +815,29 @@ class ChatActivity : AppCompatActivity() {
             "جاري إعادة الاتصال..."
         else ->
             "السيرفر عنده مشكلة شوية — جاري إعادة المحاولة..."
+    }
+
+    /**
+     * The bar that tells the truth about the delivery path. When the
+     * Realtime socket is down but the sync itself works, the app is
+     * silently back on the slow path — the user deserves to know that
+     * instead of discovering it as "the app feels slow".
+     */
+    private fun deliveryBarText(): String? {
+        if (consecutiveFailures >= 2) return offlineBarText()
+        if (!DeliveryHealth.isDegraded()) return null
+        return "التوصيل الفوري مش متاح دلوقتي — الرسائل بتيجي بالمزامنة الاعتيادية (أبطأ)"
+    }
+
+    /** Applies the delivery strip (visible only when something is off). */
+    private fun applyDeliveryBar() {
+        val text = deliveryBarText()
+        if (text == null) {
+            b.tvOfflineBar.visibility = View.GONE
+        } else {
+            b.tvOfflineBar.visibility = View.VISIBLE
+            b.tvOfflineBar.text = text
+        }
     }
 
     private fun setupWaitingBanner() {
@@ -2774,6 +2795,9 @@ class ChatActivity : AppCompatActivity() {
     private suspend fun performSyncOnce() = syncMutex.withLock { performSyncOnceLocked() }
 
     private suspend fun performSyncOnceLocked() {
+        // Counted so the settings sheet can show how much polling is
+        // actually happening on this device (honest numbers, not claims).
+        DeliveryHealth.recordSync()
         flushDueScheduled()
         val highestServerId = messages.maxOfOrNull { it.id }?.takeIf { it > 0L }
         val typingToSend = if (store.isHideTyping()) false

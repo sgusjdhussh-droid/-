@@ -93,6 +93,7 @@ class RealtimeSignal(
     fun shutdown() {
         closed = true
         connected = false
+        DeliveryHealth.onState(DeliveryHealth.State.OFF)
         topics.clear()
         socket?.close()
         socket = null
@@ -120,6 +121,9 @@ class RealtimeSignal(
             onClosed = { error ->
                 connected = false
                 socket = null
+                DeliveryHealth.onState(
+                    if (closed) DeliveryHealth.State.OFF else DeliveryHealth.State.CONNECTING
+                )
                 if (!closed) scheduleReconnect()
             }
         )
@@ -127,6 +131,7 @@ class RealtimeSignal(
         try {
             created.connect()
             connected = true
+            DeliveryHealth.onState(DeliveryHealth.State.CONNECTED)
             reconnectDelayMs = 5_000L
             synchronized(this) {
                 for (topic in topics.keys) sendJoin(topic)
@@ -135,6 +140,7 @@ class RealtimeSignal(
         } catch (_: Throwable) {
             connected = false
             socket = null
+            DeliveryHealth.onState(DeliveryHealth.State.CONNECTING)
             scheduleReconnect()
         }
     }
@@ -230,7 +236,10 @@ class RealtimeSignal(
         // A ping carries the room it refers to and nothing else — the
         // message itself still travels through the normal encrypted sync.
         val room = RealtimeFrame.roomOf(decoded) ?: return
-        if (room.isNotBlank()) onPing(room)
+        if (room.isNotBlank()) {
+            DeliveryHealth.recordPing()
+            onPing(room)
+        }
     }
 
     companion object {

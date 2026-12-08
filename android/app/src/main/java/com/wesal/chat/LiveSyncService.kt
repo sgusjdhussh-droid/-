@@ -66,6 +66,8 @@ class LiveSyncService : Service() {
                     NotificationHelper.pollUnreadAndNotify(this@LiveSyncService, store)
                 } catch (_: Throwable) {
                 }
+                // Counted for the honest delivery readout in settings.
+                DeliveryHealth.recordSync()
                 val screenOn = try {
                     powerManager.isInteractive
                 } catch (_: Throwable) {

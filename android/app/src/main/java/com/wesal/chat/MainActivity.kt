@@ -3652,7 +3652,8 @@ class MainActivity : AppCompatActivity() {
         }
         sb.tvDeviceInfo.text =
             "وصال الإصدار ${BuildConfig.VERSION_NAME}\nربط تلقائي ECDH P-256 + تشفير AES-256-GCM\n" +
-                "زمن فتح التطبيق آخر مرة: $startText\nمعرّف الجهاز: ...$devShort"
+                "زمن فتح التطبيق آخر مرة: $startText\nمعرّف الجهاز: ...$devShort\n" +
+                DeliveryHealth.summary()
 
         sb.btnSaveSettings.setOnClickListener {
             val newName = sb.etDisplayName.text?.toString()?.trim().orEmpty()

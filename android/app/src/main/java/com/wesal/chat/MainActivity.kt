@@ -515,7 +515,7 @@ class MainActivity : AppCompatActivity() {
     /** The red badge on the launcher icon: the unread message count. */
     private fun updateLauncherBadge() {
         try {
-            val unread = store.getRooms().sumOf { it.unreadCount }
+            val unread = HomeRooms.unreadBadgeCount(store.getRooms())
             LauncherBadge.apply(this, unread)
         } catch (_: Throwable) {
         }
@@ -3689,7 +3689,7 @@ class MainActivity : AppCompatActivity() {
             .filter { it.archived == showingArchivedRooms }
             .filter { it.isGroup || it.partnerPhoneHash.isBlank() || !store.isHiddenContact(it.partnerPhoneHash) }
             // Chats are private only; the groups live in their own screen.
-            .filter { !it.isGroup }
+            .let { HomeRooms.privateChats(it) }
             .map { room ->
                 val custom = if (!room.isGroup) store.getCustomName(room.partnerPhoneHash) else ""
                 if (custom.isNotBlank()) room.copy(partnerName = custom) else room

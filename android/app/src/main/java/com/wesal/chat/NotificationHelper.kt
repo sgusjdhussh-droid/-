@@ -313,7 +313,7 @@ object NotificationHelper {
             runCatching { WesalWidgetProvider.refresh(context) }
             // ... and on the launcher icon (the app is closed).
             runCatching {
-                val unread = store.getRooms().sumOf { it.unreadCount }
+                val unread = HomeRooms.unreadBadgeCount(store.getRooms())
                 LauncherBadge.apply(context, unread)
             }
         } finally {

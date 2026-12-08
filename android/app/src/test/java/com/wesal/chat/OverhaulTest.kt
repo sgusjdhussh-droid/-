@@ -1,0 +1,131 @@
+package com.wesal.chat
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The checks of this cycle:
+ *  - the home shows the private chats only (the groups have their own
+ *    screen),
+ *  - the launcher badge counts the messages that are waiting,
+ *  - a legacy sticker message is an ordinary picture now,
+ *  - the upload progress never leaves the phone.
+ */
+class OverhaulTest {
+
+    private fun room(
+        hash: String,
+        group: Boolean = false,
+        unread: Int = 0
+    ) = SavedRoom(
+        roomHash = hash,
+        displayCode = "1234",
+        normalizedSecret = "sec",
+        isGroup = group,
+        unreadCount = unread
+    )
+
+    @Test
+    fun homeListHoldsThePrivateChatsOnly() {
+        val rooms = listOf(
+            room("a"),
+            room("g1", group = true),
+            room("b"),
+            room("g2", group = true)
+        )
+        val private = HomeRooms.privateChats(rooms)
+        assertEquals(listOf("a", "b"), private.map { it.roomHash })
+        assertEquals(listOf("g1", "g2"), HomeRooms.groupChats(rooms).map { it.roomHash })
+    }
+
+    @Test
+    fun badgeCountsEveryWaitingMessage() {
+        val rooms = listOf(
+            room("a", unread = 3),
+            room("b", unread = 0),
+            room("c", unread = 2)
+        )
+        assertEquals(5, HomeRooms.unreadBadgeCount(rooms))
+    }
+
+    @Test
+    fun badgeNeverGoesNegative() {
+        val rooms = listOf(room("a", unread = -4), room("b", unread = 1))
+        assertEquals(1, HomeRooms.unreadBadgeCount(rooms))
+    }
+
+    @Test
+    fun legacyStickerMessageIsAPictureNow() {
+        val json = JSONObject().apply {
+            put("id", 7L)
+            put("rev", 1L)
+            put("clientMsgId", "c1")
+            put("senderDeviceId", "d1")
+            put("msgType", "sticker")
+            put("mediaBase64", "AAA")
+            put("mediaMime", "image/png")
+        }
+        val msg = ChatMessage.fromCacheJson(json)
+        assertEquals("image", msg.msgType)
+        // ... and the preview never says "sticker" any more.
+        assertFalse(msg.summaryPreview().contains("استيكر"))
+    }
+
+    @Test
+    fun uploadProgressStaysOnThePhone() {
+        val msg = ChatMessage(
+            id = 0L,
+            rev = 0L,
+            clientMsgId = "c2",
+            senderDeviceId = "d1",
+            msgType = "image",
+            mediaBase64 = "AAA",
+            sendState = SendState.SENDING,
+            sendProgress = 42
+        )
+        val payload = JSONObject(msg.toPayloadJson())
+        assertFalse(payload.has("sendProgress"))
+        assertFalse(payload.has("sp"))
+        val cache = msg.toCacheJson()
+        assertFalse(cache.has("sendProgress"))
+        // The progress itself is still on the message (the UI reads it).
+        assertEquals(42, msg.sendProgress)
+    }
+
+    @Test
+    fun pictureMessagesSurviveTheRoundTrip() {
+        val msg = ChatMessage(
+            id = 0L,
+            rev = 0L,
+            clientMsgId = "c3",
+            senderDeviceId = "d1",
+            msgType = "image",
+            text = "تعليق",
+            mediaBase64 = "QUJD",
+            mediaMime = "image/jpeg"
+        )
+        val back = ChatMessage.fromCacheJson(msg.toCacheJson())
+        assertEquals("image", back.msgType)
+        assertEquals("تعليق", back.text)
+        assertEquals("QUJD", back.mediaBase64)
+    }
+
+    @Test
+    fun musicTrackSurvivesTheRoundTrip() {
+        val track = MusicTrack(
+            trackId = 5L,
+            title = "-song ",
+            artist = "artist",
+            album = "album",
+            durationMs = 120_000L,
+            artworkUrl = "https://example.com/a.jpg",
+            previewUrl = "https://example.com/p.mp3"
+        )
+        val back = MusicTrack.parse(track.toJson().toString())
+        assertTrue(back != null)
+        assertEquals(track, back)
+    }
+}

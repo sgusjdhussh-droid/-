@@ -1073,7 +1073,6 @@ class ChatActivity : AppCompatActivity() {
         }
 
         b.btnAttachImage.setOnClickListener { showAttachSheet() }
-        b.btnMusic.setOnClickListener { showMusicSheet() }
         b.btnComposerAi.setOnClickListener { onComposerAiTapped() }
         b.btnStopAiCompanion.setOnClickListener { confirmStopAiCompanion() }
         updateAiCompanionUi()
@@ -1083,7 +1082,6 @@ class ChatActivity : AppCompatActivity() {
         setupRecordingGestures()
         Motion.pressable(b.btnSendOrMic)
         Motion.pressable(b.btnAttachImage)
-        Motion.pressable(b.btnMusic)
         Motion.pressable(b.btnComposerAi)
         Motion.pressable(b.btnCall)
         Motion.pressable(b.btnSearch)

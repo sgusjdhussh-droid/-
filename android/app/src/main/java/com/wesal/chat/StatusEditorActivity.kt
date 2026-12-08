@@ -14,6 +14,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wesal.chat.databinding.ActivityStatusEditorBinding
@@ -86,7 +87,9 @@ class StatusEditorActivity : AppCompatActivity() {
         setContentView(b.root)
         // Android 15 draws edge to edge: keep the content clear of the
         // status bar and the gesture bar.
-        SafeInsets.apply(b.root)
+        // The picture stays edge to edge; only the tools move away from
+        // the system bars.
+        applyControlInsets()
         Motion.pressAll(b.root)
         store = LocalStore(this)
         AudioPlayerEngine.init(this)
@@ -170,6 +173,36 @@ class StatusEditorActivity : AppCompatActivity() {
         } catch (_: Throwable) {
             toast("تعذر تشغيل الفيديو")
         }
+    }
+
+    /**
+     * The media fills the screen; the bars around it must not hide
+     * under the status bar or the gesture bar.
+     */
+    private fun applyControlInsets() {
+        val captionMargin =
+            (b.captionBar.layoutParams as? android.widget.FrameLayout.LayoutParams)?.bottomMargin ?: 0
+        val topPad = b.editorTopBar.paddingTop
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(b.editorRoot) { _, insets ->
+            val sys = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            )
+            b.editorTopBar.setPadding(
+                b.editorTopBar.paddingLeft,
+                topPad + sys.top,
+                b.editorTopBar.paddingRight,
+                b.editorTopBar.paddingBottom
+            )
+            b.editorBottomBar.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
+                bottomMargin = sys.bottom
+            }
+            b.captionBar.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
+                bottomMargin = captionMargin + sys.bottom
+            }
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(b.editorRoot)
     }
 
     // ---------------- tools ----------------

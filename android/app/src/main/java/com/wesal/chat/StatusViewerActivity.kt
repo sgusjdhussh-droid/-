@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.view.updateLayoutParams
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -45,7 +46,9 @@ class StatusViewerActivity : AppCompatActivity() {
         setContentView(b.root)
         // Android 15 draws edge to edge: keep the content clear of the
         // status bar and the gesture bar.
-        SafeInsets.apply(b.root)
+        // The status itself stays edge to edge (it is a photo or a
+        // video): only the controls move away from the system bars.
+        applyControlInsets()
         Motion.pressAll(b.root)
         store = LocalStore(this)
 
@@ -104,6 +107,47 @@ class StatusViewerActivity : AppCompatActivity() {
 
         loadSocial(current)
         showAt(0)
+    }
+
+    /**
+     * The media fills the screen; the buttons around it must not hide
+     * under the status bar or the gesture bar.
+     */
+    private fun applyControlInsets() {
+        val captionMargin =
+            (b.tvStatusCaption.layoutParams as? FrameLayout.LayoutParams)?.bottomMargin ?: 0
+        val playMargin =
+            (b.btnVoicePlay.layoutParams as? FrameLayout.LayoutParams)?.bottomMargin ?: 0
+        val musicMargin =
+            (b.statusMusicPanel.layoutParams as? FrameLayout.LayoutParams)?.topMargin ?: 0
+        val topPad = b.statusTopBar.paddingTop
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(b.statusRoot) { _, insets ->
+            val sys = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
+            )
+            b.statusTopBar.setPadding(
+                b.statusTopBar.paddingLeft,
+                topPad + sys.top,
+                b.statusTopBar.paddingRight,
+                b.statusTopBar.paddingBottom
+            )
+            b.statusMusicPanel.updateLayoutParams<FrameLayout.LayoutParams> {
+                topMargin = musicMargin + sys.top
+            }
+            // Everything that floats above the bottom bar moves with it.
+            b.statusActionsBar.updateLayoutParams<FrameLayout.LayoutParams> {
+                bottomMargin = sys.bottom
+            }
+            b.tvStatusCaption.updateLayoutParams<FrameLayout.LayoutParams> {
+                bottomMargin = captionMargin + sys.bottom
+            }
+            b.btnVoicePlay.updateLayoutParams<FrameLayout.LayoutParams> {
+                bottomMargin = playMargin + sys.bottom
+            }
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(b.statusRoot)
     }
 
     private fun buildSegments(count: Int) {

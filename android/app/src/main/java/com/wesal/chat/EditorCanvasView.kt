@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -261,11 +262,67 @@ class EditorCanvasView @JvmOverloads constructor(
 
     fun hasEdits(): Boolean = actions.isNotEmpty()
 
-    /** Full-resolution composite of bitmap + strokes + texts. */
+    /**
+     * The frame the user is looking at, in bitmap coordinates. It is
+     * the part of the picture that the export keeps.
+     */
+    fun visibleRect(): RectF? {
+        val b = bmp ?: return null
+        val s = scaleF * userScale
+        if (s <= 0f || width <= 0 || height <= 0) return null
+        return RectF(
+            (0f - offX - userPanX) / s,
+            (0f - offY - userPanY) / s,
+            (width - offX - userPanX) / s,
+            (height - offY - userPanY) / s
+        )
+    }
+
+    /**
+     * The saved picture: what the user framed, at the resolution of the
+     * original. The zoom and the move are baked into the result, so the
+     * saved file is exactly the frame that was on the screen — not the
+     * whole picture with the frame forgotten.
+     */
     fun exportBitmap(): Bitmap? {
         val src = bmp ?: return null
-        val out = src.copy(Bitmap.Config.ARGB_8888, true)
+        val frame = visibleRect()
+        val crop = frame?.let {
+            RectF(
+                it.left.coerceIn(0f, src.width.toFloat()),
+                it.top.coerceIn(0f, src.height.toFloat()),
+                it.right.coerceIn(0f, src.width.toFloat()),
+                it.bottom.coerceIn(0f, src.height.toFloat())
+            )
+        }
+        if (crop == null || crop.width() < 1f || crop.height() < 1f) {
+            // Nothing to crop: the whole picture.
+            return exportFull(src)
+        }
+        val out = Bitmap.createBitmap(
+            crop.width().toInt().coerceAtLeast(1),
+            crop.height().toInt().coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888
+        )
         val canvas = Canvas(out)
+        canvas.save()
+        // The framed part of the picture lands on the canvas.
+        canvas.translate(-crop.left, -crop.top)
+        canvas.drawBitmap(src, 0f, 0f, null)
+        drawOverlays(canvas)
+        canvas.restore()
+        return out
+    }
+
+    /** The whole picture with the strokes and the texts on it. */
+    private fun exportFull(src: Bitmap): Bitmap {
+        val out = src.copy(Bitmap.Config.ARGB_8888, true)
+        drawOverlays(Canvas(out))
+        return out
+    }
+
+    /** The strokes and the texts, in bitmap coordinates. */
+    private fun drawOverlays(canvas: Canvas) {
         val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
@@ -286,6 +343,5 @@ class EditorCanvasView @JvmOverloads constructor(
             tp.textSize = t.size
             canvas.drawText(t.text, t.x, t.y, tp)
         }
-        return out
     }
 }

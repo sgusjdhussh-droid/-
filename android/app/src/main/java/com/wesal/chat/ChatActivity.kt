@@ -2337,7 +2337,11 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /** Encrypts + uploads a generic file first; only its storage reference goes in the message payload. */
-    private fun prepareFileForUpload(message: ChatMessage): ChatMessage? {
+    private fun prepareFileForUpload(
+        message: ChatMessage,
+        onProgress: ((Float) -> Unit)? = null,
+        isCancelled: (() -> Boolean)? = null
+    ): ChatMessage? {
         if (message.localFileUri.isBlank()) return null
         val path = message.filePath.ifBlank {
             FileStorage.storagePath(room.roomHash, message.clientMsgId)
@@ -2350,8 +2354,13 @@ class ChatActivity : AppCompatActivity() {
                     CryptoManager.encryptStream(input, output, getOrDeriveKey(), FileStorage.MAX_FILE_BYTES)
                 }
             } ?: return null
-            if (plainSize <= 0L || !FileStorage.uploadEncryptedFile(path, encryptedFile)) null
-            else message.copy(filePath = path, fileSize = plainSize)
+            if (plainSize <= 0L) return null
+            val uploaded = FileStorage.uploadEncryptedFile(
+                path, encryptedFile,
+                onProgress = onProgress,
+                isCancelled = isCancelled
+            )
+            if (!uploaded) null else message.copy(filePath = path, fileSize = plainSize)
         } catch (_: Throwable) {
             null
         } finally {
@@ -2367,24 +2376,6 @@ class ChatActivity : AppCompatActivity() {
      * request is on the wire and stops at 95% until the server says
      * yes. A slow network shows a slow bar.
      */
-    private fun startSendProgress(clientMsgId: String) {
-        val started = System.currentTimeMillis()
-        lifecycleScope.launch {
-            var progress = 8
-            while (true) {
-                delay(260)
-                val idx = messages.indexOfFirst { it.clientMsgId == clientMsgId }
-                // The picture is sent (or was cancelled): the bar is done.
-                if (idx < 0 || messages[idx].sendState != SendState.SENDING) break
-                val elapsed = System.currentTimeMillis() - started
-                // The bar creeps forward and never reaches the end
-                // before the server answers.
-                progress = (progress + 3 + (elapsed / 1200L).toInt()).coerceAtMost(95)
-                setSendProgress(clientMsgId, progress)
-            }
-        }
-    }
-
     private fun setSendProgress(clientMsgId: String, progress: Int) {
         val idx = messages.indexOfFirst { it.clientMsgId == clientMsgId }
         if (idx < 0) return
@@ -2411,12 +2402,21 @@ class ChatActivity : AppCompatActivity() {
         val job = lifecycleScope.launch {
             coroutineContext[Job]?.let { uploadJobs[msg.clientMsgId] = it }
             if (msg.msgType == "image" || msg.msgType == "video") {
-                setSendProgress(msg.clientMsgId, 6)
-                startSendProgress(msg.clientMsgId)
+                // The bar starts at the real bytes that went out, not at
+                // a clock: the chunks and the request body report it.
+                setSendProgress(msg.clientMsgId, 4)
             }
             var prepared = msg
             if ((msg.msgType == "file" || msg.msgType == "video") && msg.filePath.isBlank()) {
-                val uploaded = withContext(Dispatchers.IO) { prepareFileForUpload(msg) }
+                val uploaded = withContext(Dispatchers.IO) {
+                    prepareFileForUpload(
+                        msg,
+                        // The bar follows the real chunks on their way up.
+                        onProgress = { part -> setSendProgress(msg.clientMsgId, (part * 88f).toInt().coerceIn(1, 88)) },
+                        // The X stops the upload itself, not only the wait.
+                        isCancelled = { !(coroutineContext[Job]?.isActive ?: true) }
+                    )
+                }
                 if (uploaded == null) {
                     val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
                     if (idx >= 0) messages[idx] = messages[idx].copy(sendState = SendState.FAILED)
@@ -2443,7 +2443,12 @@ class ChatActivity : AppCompatActivity() {
                 deviceId = deviceId,
                 clientMsgId = prepared.clientMsgId,
                 msgType = prepared.msgType,
-                payloadEnc = encrypted
+                payloadEnc = encrypted,
+                // The bytes that really went out, not the clock.
+                onProgress = { part ->
+                    val base = if (prepared.msgType == "image" || prepared.msgType == "video") 10 else 12
+                    setSendProgress(prepared.clientMsgId, (base + part * (96 - base)).toInt().coerceIn(base, 96))
+                }
             )) {
                 is ApiResult.Success -> {
                     val saved = res.data
@@ -3898,10 +3903,14 @@ class ChatActivity : AppCompatActivity() {
                     val enc = withContext(Dispatchers.Default) {
                         CryptoManager.encryptString(updated.toPayloadJson(), getOrDeriveKey())
                     }
-                    when (SupabaseApi.editMessage(room.roomHash, deviceId, msg.id, enc)) {
+                    when (val res = SupabaseApi.editMessage(room.roomHash, deviceId, msg.id, enc)) {
                         is ApiResult.Success -> {
+                            // The server answers with the new revision: the
+                            // local copy has to carry it, or the next sync
+                            // would push the old one back.
+                            val withRev = updated.copy(rev = res.data)
                             val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
-                            if (idx >= 0) messages[idx] = updated
+                            if (idx >= 0) messages[idx] = withRev
                             persistCache()
                             renderMessages(scrollToEnd = false)
                             Toast.makeText(this@ChatActivity, "تم تعديل الرسالة ✏️", Toast.LENGTH_SHORT).show()
@@ -3967,10 +3976,12 @@ class ChatActivity : AppCompatActivity() {
             val enc = withContext(Dispatchers.Default) {
                 CryptoManager.encryptString(updated.toPayloadJson(), getOrDeriveKey())
             }
-            when (SupabaseApi.editMessage(room.roomHash, deviceId, target.id, enc)) {
+            when (val res = SupabaseApi.editMessage(room.roomHash, deviceId, target.id, enc)) {
                 is ApiResult.Success -> {
+                    // The new revision comes back with the answer.
+                    val withRev = updated.copy(rev = res.data)
                     val idx = messages.indexOfFirst { it.clientMsgId == target.clientMsgId }
-                    if (idx >= 0) messages[idx] = updated
+                    if (idx >= 0) messages[idx] = withRev
                     persistCache()
                     renderMessages(scrollToEnd = false)
                     Toast.makeText(this@ChatActivity, "اتعدّلت الصورة ✏️", Toast.LENGTH_SHORT).show()

@@ -22,16 +22,49 @@ object SupabaseApi {
         .retryOnConnectionFailure(true)
         .build()
 
-    private suspend fun callRpc(functionName: String, body: JSONObject): ApiResult<JSONObject> =
+    /**
+     * The body of an RPC, written out in pieces: while the bytes go to
+     * the network the caller can show a real progress bar instead of a
+     * bar that only follows the clock.
+     */
+    private class ProgressRequestBody(
+        private val bytes: ByteArray,
+        private val onProgress: (Float) -> Unit
+    ) : okhttp3.RequestBody() {
+        override fun contentType() = "application/json; charset=utf-8".toMediaType()
+        override fun contentLength(): Long = bytes.size.toLong()
+        override fun writeTo(sink: okio.BufferedSink) {
+            val chunk = 24 * 1024
+            var sent = 0
+            while (sent < bytes.size) {
+                val n = minOf(chunk, bytes.size - sent)
+                sink.write(bytes, sent, n)
+                sink.flush()
+                sent += n
+                onProgress(sent.toFloat() / bytes.size)
+            }
+        }
+    }
+
+    private suspend fun callRpc(
+        functionName: String,
+        body: JSONObject,
+        onProgress: ((Float) -> Unit)? = null
+    ): ApiResult<JSONObject> =
         withContext(Dispatchers.IO) {
             val url = "${AppConfig.SUPABASE_URL}/rest/v1/rpc/$functionName"
+            val payload: okhttp3.RequestBody = if (onProgress == null) {
+                body.toString().toRequestBody(jsonMediaType)
+            } else {
+                ProgressRequestBody(body.toString().toByteArray(Charsets.UTF_8), onProgress)
+            }
             val req = Request.Builder()
                 .url(url)
                 .header("apikey", AppConfig.SUPABASE_ANON_KEY)
                 .header("Authorization", "Bearer ${AppConfig.SUPABASE_ANON_KEY}")
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
-                .post(body.toString().toRequestBody(jsonMediaType))
+                .post(payload)
                 .build()
 
             try {
@@ -150,7 +183,9 @@ object SupabaseApi {
         deviceId: String,
         clientMsgId: String,
         msgType: String,
-        payloadEnc: String
+        payloadEnc: String,
+        /** How much of the payload really went out (0..1). */
+        onProgress: ((Float) -> Unit)? = null
     ): ApiResult<RemoteRawMessage> {
         val body = JSONObject().apply {
             put("p_room_hash", roomHash)
@@ -164,7 +199,7 @@ object SupabaseApi {
         // after a file's chunks uploaded must not strand the message.
         var lastError: ApiResult.Error? = null
         repeat(3) { attempt ->
-            when (val res = callRpc("wesal_send_message", body)) {
+            when (val res = callRpc("wesal_send_message", body, onProgress)) {
                 is ApiResult.Success -> {
                     val msgObj = res.data.getJSONObject("message")
                     return ApiResult.Success(parseRawMessage(msgObj))

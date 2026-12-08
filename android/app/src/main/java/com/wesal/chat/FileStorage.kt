@@ -42,7 +42,19 @@ object FileStorage {
 
     // ---------------------------------------------------------------- upload
 
-    fun uploadEncryptedFile(path: String, encryptedFile: File): Boolean {
+    /**
+     * Sends the file in chunks.
+     *
+     * @param onProgress how much of the file really went out (0..1).
+     * @param isCancelled checked between the chunks: when it says yes
+     *        the upload stops instead of running to the end.
+     */
+    fun uploadEncryptedFile(
+        path: String,
+        encryptedFile: File,
+        onProgress: ((Float) -> Unit)? = null,
+        isCancelled: (() -> Boolean)? = null
+    ): Boolean {
         val (roomHash, msgId) = parsePath(path) ?: return false
         // v1.60: batches are POSTed up to 3-at-a-time (the upsert is
         // idempotent per chunk idx, so parallel batches cannot corrupt
@@ -60,9 +72,11 @@ object FileStorage {
                 batch = JSONArray()
                 futures.add(executor.submit<Boolean> { postChunksJson(payload) })
             }
+            var readBytes = 0L
             FileInputStream(encryptedFile).use { input ->
                 val buf = ByteArray(CHUNK_BYTES)
                 while (true) {
+                    if (isCancelled?.invoke() == true) return false
                     var read = 0
                     while (read < buf.size) {
                         val n = input.read(buf, read, buf.size - read)
@@ -79,6 +93,8 @@ object FileStorage {
                             .put("data", Base64.encodeToString(data, Base64.NO_WRAP))
                     )
                     idx++
+                    readBytes += read
+                    onProgress?.invoke((readBytes.toFloat() / total).coerceIn(0f, 1f))
                     if (batch.length() >= CHUNKS_PER_REQUEST) flush()
                     if (read < buf.size) break
                 }

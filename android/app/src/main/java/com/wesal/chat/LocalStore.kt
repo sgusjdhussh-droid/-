@@ -270,6 +270,32 @@ class LocalStore(context: Context) {
         prefs.edit().putString(KEY_DIGEST_LAST_DAY, dayKey).apply()
     }
 
+    /**
+     * The key of what was summarized last, per period ("day", "week",
+     * "month"). It is what stops the same period from being summarized
+     * twice.
+     */
+    fun getDigestPeriodKey(periodId: String): String =
+        prefs.getString(KEY_DIGEST_PERIOD_PREFIX + periodId, "") ?: ""
+
+    fun setDigestPeriodKey(periodId: String, key: String) {
+        prefs.edit().putString(KEY_DIGEST_PERIOD_PREFIX + periodId, key).apply()
+    }
+
+    /** The weekday the weekly summary is delivered on (1 = Sunday). */
+    fun getDigestWeekday(): Int = prefs.getInt(KEY_DIGEST_WEEKDAY, 2).coerceIn(1, 7)
+
+    fun setDigestWeekday(weekday: Int) {
+        prefs.edit().putInt(KEY_DIGEST_WEEKDAY, weekday.coerceIn(1, 7)).apply()
+    }
+
+    /** Is the scheduled weekly summary on? */
+    fun isWeeklyDigestEnabled(): Boolean = prefs.getBoolean(KEY_DIGEST_WEEKLY_ENABLED, false)
+
+    fun setWeeklyDigestEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_DIGEST_WEEKLY_ENABLED, value).apply()
+    }
+
     /** The stored summary itself (JSON), kept on the device only. */
     fun getLastDigestJson(): String? = prefs.getString(KEY_DIGEST_LAST_JSON, null)
 
@@ -279,7 +305,12 @@ class LocalStore(context: Context) {
 
     /** Wipes every stored summary from the device. */
     fun clearDigestData() {
-        prefs.edit().remove(KEY_DIGEST_LAST_DAY).remove(KEY_DIGEST_LAST_JSON).apply()
+        val editor = prefs.edit()
+        editor.remove(KEY_DIGEST_LAST_DAY).remove(KEY_DIGEST_LAST_JSON)
+        for (key in prefs.all.keys) {
+            if (key.startsWith(KEY_DIGEST_PERIOD_PREFIX)) editor.remove(key)
+        }
+        editor.apply()
     }
 
     // --- instant delivery (Realtime) ---------------------------------
@@ -1505,6 +1536,9 @@ class LocalStore(context: Context) {
         private const val KEY_DIGEST_HOUR = "daily_digest_hour"
         private const val KEY_DIGEST_LAST_DAY = "daily_digest_last_day"
         private const val KEY_DIGEST_LAST_JSON = "daily_digest_last_json"
+        private const val KEY_DIGEST_PERIOD_PREFIX = "daily_digest_period_"
+        private const val KEY_DIGEST_WEEKDAY = "daily_digest_weekday"
+        private const val KEY_DIGEST_WEEKLY_ENABLED = "weekly_digest_enabled"
 
         fun avatarColorFor(seed: String): Int {
             val palette = intArrayOf(

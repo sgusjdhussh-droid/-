@@ -14,10 +14,10 @@ import android.content.Context
 object DigestEngine {
 
     /** The notification id of the daily summary. */
-    const val NOTIFICATION_ID = 9500
+    const val NOTIFICATION_ID = DigestPeriod.DAY.notificationId
 
     /**
-     * Builds the digest of the previous local day out of the local cache.
+     * Builds the digest of a period out of the local cache.
      *
      * The coverage is exactly what the device holds: a conversation that
      * was opened here is summarized from its cached history, while one
@@ -25,9 +25,12 @@ object DigestEngine {
      * already knows — and the summary marks that count as a floor instead
      * of pretending it is the whole story.
      */
-    fun build(context: Context, nowMs: Long = System.currentTimeMillis()): DailyDigest {
+    fun build(
+        context: Context,
+        window: DigestWindow,
+        period: DigestPeriod = DigestPeriod.DAY
+    ): DailyDigest {
         val store = LocalStore(context)
-        val window = DigestWindows.previousDay(nowMs)
         val deviceId = store.getOrCreateDeviceId()
         val sources = ArrayList<DigestRoomSource>()
 
@@ -54,10 +57,10 @@ object DigestEngine {
 
             // The room was never opened on this phone, so its history was
             // never cached — but the room list already holds the decrypted
-            // last message. When that message belongs to the day, the day
-            // had at least that one message: say so honestly instead of
-            // pretending the conversation was silent. The count then
-            // becomes a floor, and the summary marks it as such.
+            // last message. When that message belongs to the period, the
+            // period had at least that one message: say so honestly
+            // instead of pretending the conversation was silent. The
+            // count then becomes a floor, and the summary marks it.
             var approximate = false
             val newestCached = messages.maxOfOrNull { it.atMs } ?: 0L
             if (room.lastMessageAt > newestCached && window.contains(room.lastMessageAt)) {
@@ -86,36 +89,47 @@ object DigestEngine {
             )
         }
 
-        return DailyDigestBuilder.build(sources, window)
+        return DailyDigestBuilder.build(sources, window, period = period)
     }
 
     /**
-     * Builds the digest and remembers it on the device.
+     * Builds the digest of a period and remembers it on the device.
      *
-     * Returns null when a summary for that very day was already produced —
-     * one summary per day, never two. [force] rebuilds it anyway (the user
-     * asked for it) but still updates the stored copy.
+     * Returns null when a summary for that period was already produced —
+     * one summary per day, one per week, never two. [force] rebuilds it
+     * anyway (the user asked for it) but still updates the stored copy.
      */
     fun buildAndStore(
         context: Context,
+        period: DigestPeriod,
         nowMs: Long = System.currentTimeMillis(),
         force: Boolean = false
     ): DailyDigest? {
         val store = LocalStore(context)
-        val window = DigestWindows.previousDay(nowMs)
-        if (!force && !DigestWindows.shouldProduce(store.getLastDigestDayKey(), window)) return null
-        val digest = build(context, nowMs)
-        store.setLastDigestDayKey(digest.dayKey)
+        val zone = java.util.TimeZone.getDefault()
+        val window = DigestWindows.windowFor(period, nowMs, zone)
+        val lastKey = store.getDigestPeriodKey(period.id)
+        if (!force && !DigestWindows.shouldProduce(period, lastKey, window, nowMs, zone)) {
+            return null
+        }
+        val digest = build(context, window, period)
+        store.setDigestPeriodKey(period.id, digest.dayKey)
         store.setLastDigestJson(digest.toJson().toString())
         return digest
     }
 
-    /** The stored summary, when it is still about the day we want. */
-    fun storedDigest(context: Context, nowMs: Long = System.currentTimeMillis()): DailyDigest? {
+    /** The stored summary, when it is still about the period we want. */
+    fun storedDigest(
+        context: Context,
+        period: DigestPeriod,
+        nowMs: Long = System.currentTimeMillis()
+    ): DailyDigest? {
         val store = LocalStore(context)
-        val window = DigestWindows.previousDay(nowMs)
+        val zone = java.util.TimeZone.getDefault()
+        val window = DigestWindows.windowFor(period, nowMs, zone)
         val raw = store.getLastDigestJson() ?: return null
         val digest = DailyDigest.fromJson(org.json.JSONObject(raw)) ?: return null
+        if (digest.period != period) return null
         if (digest.dayKey != window.dayKey) return null
         return digest
     }

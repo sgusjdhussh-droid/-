@@ -141,11 +141,127 @@ class DailyDigestTest {
 
     @Test
     fun oneSummaryPerDayOnly() {
-        val window = DigestWindows.previousDay(at(2026, Calendar.DECEMBER, 5, 9), cairo)
+        val now = at(2026, Calendar.DECEMBER, 5, 9)
+        val window = DigestWindows.previousDay(now, cairo)
 
-        assertTrue("the first summary of the day must run", DigestWindows.shouldProduce("", window))
-        assertFalse("a second summary of the same day must not", DigestWindows.shouldProduce(window.dayKey, window))
-        assertTrue("the next day must produce again", DigestWindows.shouldProduce(window.dayKey, DigestWindows.previousDay(at(2026, Calendar.DECEMBER, 6, 9), cairo)))
+        assertTrue(
+            "the first summary of the day must run",
+            DigestWindows.shouldProduce(DigestPeriod.DAY, "", window, now, cairo)
+        )
+        assertFalse(
+            "a second summary of the same day must not",
+            DigestWindows.shouldProduce(DigestPeriod.DAY, window.dayKey, window, now, cairo)
+        )
+        val tomorrow = at(2026, Calendar.DECEMBER, 6, 9)
+        assertTrue(
+            "the next day must produce again",
+            DigestWindows.shouldProduce(
+                DigestPeriod.DAY, window.dayKey,
+                DigestWindows.previousDay(tomorrow, cairo), tomorrow, cairo
+            )
+        )
+    }
+
+    // ---------------- longer periods ----------------
+
+    @Test
+    fun theLastSevenDaysCoverExactlySevenLocalDays() {
+        val now = at(2026, Calendar.DECEMBER, 5, 9)
+        val window = DigestWindows.previousDays(now, 7, cairo)
+
+        assertEquals("the window starts seven local days back", at(2026, Calendar.NOVEMBER, 28, 0, 0, 0), window.startMs)
+        assertEquals("the window ends at today's midnight", at(2026, Calendar.DECEMBER, 5, 0, 0, 0), window.endMs)
+        assertEquals("seven days are covered", 7, window.days)
+        assertEquals("the key names the first day", "2026-11-28", window.dayKey)
+
+        // Every local midnight inside the window belongs to it, and the
+        // two edges do not.
+        assertTrue(window.contains(at(2026, Calendar.NOVEMBER, 28, 0, 0, 0)))
+        assertTrue(window.contains(at(2026, Calendar.DECEMBER, 4, 23, 59, 59)))
+        assertFalse(window.contains(window.startMs - 1))
+        assertFalse(window.contains(window.endMs))
+    }
+
+    @Test
+    fun theLastThirtyDaysCoverExactlyThirtyLocalDays() {
+        val now = at(2026, Calendar.DECEMBER, 5, 9)
+        val window = DigestWindows.previousDays(now, 30, cairo)
+
+        assertEquals("the window starts thirty local days back", at(2026, Calendar.NOVEMBER, 5, 0, 0, 0), window.startMs)
+        assertEquals("the window ends at today's midnight", at(2026, Calendar.DECEMBER, 5, 0, 0, 0), window.endMs)
+        assertEquals("thirty days are covered", 30, window.days)
+    }
+
+    @Test
+    fun aLongPeriodStillHugsLocalMidnightAcrossADaylightSavingShift() {
+        // The week that contains the end of daylight saving time: the
+        // window is an hour longer, but both edges are still local
+        // midnight.
+        val now = at(2026, Calendar.NOVEMBER, 1, 9)
+        val window = DigestWindows.previousDays(now, 7, cairo)
+
+        assertEquals(at(2026, Calendar.OCTOBER, 25, 0, 0, 0), window.startMs)
+        assertEquals(at(2026, Calendar.NOVEMBER, 1, 0, 0, 0), window.endMs)
+        val hours = (window.endMs - window.startMs) / 3_600_000.0
+        // Clocks going back makes the week an hour longer, going forward
+        // an hour shorter — but never more than that.
+        assertTrue("a week may be 167, 168 or 169 hours long, got $hours", hours >= 167.0 && hours <= 169.0)
+    }
+
+    @Test
+    fun oneSummaryPerWeekOnly() {
+        val now = at(2026, Calendar.DECEMBER, 5, 9)
+        val window = DigestWindows.previousDays(now, 7, cairo)
+
+        assertTrue(
+            "the first weekly summary must run",
+            DigestWindows.shouldProduce(DigestPeriod.WEEK, "", window, now, cairo)
+        )
+        assertFalse(
+            "a second weekly summary in the same week must not",
+            DigestWindows.shouldProduce(DigestPeriod.WEEK, "2026-12-04", window, now, cairo)
+        )
+        // Six days later the week is not over yet.
+        val sixDaysLater = at(2026, Calendar.DECEMBER, 10, 9)
+        assertFalse(
+            "six days later the weekly summary must still wait",
+            DigestWindows.shouldProduce(
+                DigestPeriod.WEEK, "2026-12-04",
+                DigestWindows.previousDays(sixDaysLater, 7, cairo), sixDaysLater, cairo
+            )
+        )
+        // A full week later it may run again.
+        val aWeekLater = at(2026, Calendar.DECEMBER, 11, 9)
+        assertTrue(
+            "a week later the weekly summary must run again",
+            DigestWindows.shouldProduce(
+                DigestPeriod.WEEK, "2026-12-04",
+                DigestWindows.previousDays(aWeekLater, 7, cairo), aWeekLater, cairo
+            )
+        )
+    }
+
+    @Test
+    fun theWeeklyDeliveryLandsOnTheChosenWeekday() {
+        // Wednesday 2026-12-02, 10:00 → the next Monday 09:00.
+        val now = at(2026, Calendar.DECEMBER, 2, 10)
+        val wait = DigestWindows.msUntilNextWeekdayHour(now, 2, 9, cairo)
+        val target = at(2026, Calendar.DECEMBER, 7, 9)
+        assertEquals("the weekly summary must wait for the chosen weekday", target - now, wait)
+
+        // Monday 2026-12-07, 08:00 → the same day at 09:00.
+        val mondayMorning = at(2026, Calendar.DECEMBER, 7, 8)
+        assertEquals(
+            3_600_000L,
+            DigestWindows.msUntilNextWeekdayHour(mondayMorning, 2, 9, cairo)
+        )
+
+        // Monday 09:30 → next Monday, not the same morning.
+        val mondayLater = at(2026, Calendar.DECEMBER, 7, 9, 30)
+        assertEquals(
+            7L * 24 * 3_600_000L - 30 * 60 * 1000L,
+            DigestWindows.msUntilNextWeekdayHour(mondayLater, 2, 9, cairo)
+        )
     }
 
     // ---------------- what the summary covers ----------------
@@ -370,6 +486,43 @@ class DailyDigestTest {
 
         assertFalse("a cached room is exact", digest.rooms.first().approximate)
         assertFalse("no floor marker: ${digest.fullText()}", digest.fullText().contains("+ رسالة"))
+    }
+
+    @Test
+    fun theSummaryIsTitledAfterItsPeriod() {
+        val now = at(2026, Calendar.DECEMBER, 5, 9)
+        val week = DigestWindows.previousDays(now, 7, cairo)
+        val digest = DailyDigestBuilder.build(
+            listOf(room("r1", "سارة", listOf(msg("رسالة من آخر الأسبوع", at(2026, Calendar.DECEMBER, 4, 10))))),
+            week,
+            period = DigestPeriod.WEEK
+        )
+
+        assertEquals("the summary knows its period", DigestPeriod.WEEK, digest.period)
+        assertTrue("the title names the period: ${digest.fullText()}", digest.fullText().contains("ملخص آخر ٧ أيام"))
+        assertFalse("a weekly summary must not call itself yesterday: ${digest.fullText()}", digest.fullText().contains("ملخص الأمس"))
+
+        val day = DailyDigestBuilder.build(
+            listOf(room("r1", "سارة", listOf(msg("رسالة من امبارح", at(2026, Calendar.DECEMBER, 4, 10))))),
+            DigestWindows.previousDay(now, cairo),
+            period = DigestPeriod.DAY
+        )
+        assertTrue("the daily summary keeps its own title: ${day.fullText()}", day.fullText().contains("ملخص الأمس"))
+    }
+
+    @Test
+    fun theStoredSummaryKeepsItsPeriod() {
+        val now = at(2026, Calendar.DECEMBER, 5, 9)
+        val digest = DailyDigestBuilder.build(
+            listOf(room("r1", "سارة", listOf(msg("رسالة", at(2026, Calendar.DECEMBER, 4, 10))))),
+            DigestWindows.previousDays(now, 30, cairo),
+            period = DigestPeriod.MONTH
+        )
+
+        val restored = DailyDigest.fromJson(digest.toJson())
+        assertTrue("the summary must survive being stored", restored != null)
+        assertEquals("the period must survive too", DigestPeriod.MONTH, restored!!.period)
+        assertEquals(30, restored.period.days)
     }
 
     @Test

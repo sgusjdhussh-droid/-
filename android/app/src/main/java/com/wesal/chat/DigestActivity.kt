@@ -1,6 +1,7 @@
 package com.wesal.chat
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -21,11 +22,15 @@ import java.util.Locale
  * Everything shown here was produced on this phone, out of the messages
  * the phone already had. Opening the screen never touches the network,
  * and every room listed can be opened straight from the summary.
+ *
+ * The selector on top switches the stretch of days: yesterday, the last
+ * seven days, or the last thirty.
  */
 class DigestActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityDigestBinding
     private var loading = false
+    private var period: DigestPeriod = DigestPeriod.DAY
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,20 +39,63 @@ class DigestActivity : AppCompatActivity() {
         setContentView(b.root)
         Motion.pressAll(b.root)
 
+        period = DigestPeriod.fromId(intent.getStringExtra(EXTRA_PERIOD))
+
         b.btnDigestBack.setOnClickListener { finish() }
         b.btnDigestRefresh.setOnClickListener { load(force = true) }
+        b.btnPeriodDay.setOnClickListener { selectPeriod(DigestPeriod.DAY) }
+        b.btnPeriodWeek.setOnClickListener { selectPeriod(DigestPeriod.WEEK) }
+        b.btnPeriodMonth.setOnClickListener { selectPeriod(DigestPeriod.MONTH) }
+        paintPeriodButtons()
         load(force = false)
     }
 
     override fun onResume() {
         super.onResume()
-        NotificationHelper.cancelDailyDigest(this)
+        NotificationHelper.cancelDigest(this)
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    /** The day being summarized (the previous local day). */
-    private fun targetWindow(): DigestWindow = DigestWindows.previousDay(System.currentTimeMillis())
+    private fun selectPeriod(next: DigestPeriod) {
+        if (next == period && !loading) {
+            load(force = true)
+            return
+        }
+        period = next
+        paintPeriodButtons()
+        load(force = false)
+    }
+
+    /** The selected period is filled in; the others stay quiet. */
+    private fun paintPeriodButtons() {
+        val buttons = mapOf(
+            DigestPeriod.DAY to b.btnPeriodDay,
+            DigestPeriod.WEEK to b.btnPeriodWeek,
+            DigestPeriod.MONTH to b.btnPeriodMonth
+        )
+        for ((id, button) in buttons) {
+            val selected = id == period
+            button.backgroundTintList = ColorStateList.valueOf(
+                ContextCompat.getColor(
+                    this,
+                    if (selected) R.color.brand_primary else R.color.bg_pill
+                )
+            )
+            button.strokeColor = ColorStateList.valueOf(
+                ContextCompat.getColor(
+                    this,
+                    if (selected) R.color.brand_primary else R.color.divider
+                )
+            )
+            button.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    if (selected) R.color.brand_on_primary else R.color.text_primary
+                )
+            )
+        }
+    }
 
     private fun load(force: Boolean) {
         if (loading) return
@@ -55,27 +103,37 @@ class DigestActivity : AppCompatActivity() {
         b.btnDigestRefresh.isEnabled = false
         lifecycleScope.launch {
             val digest = withContext(Dispatchers.IO) {
-                val stored = if (force) null else DigestEngine.storedDigest(this@DigestActivity)
-                stored ?: DigestEngine.buildAndStore(this@DigestActivity, force = true)
+                val stored = if (force) null else DigestEngine.storedDigest(this@DigestActivity, period)
+                stored ?: DigestEngine.buildAndStore(this@DigestActivity, period, force = true)
             }
             loading = false
             b.btnDigestRefresh.isEnabled = true
             if (digest == null) {
                 // Nothing could be produced (should not happen) — show the
                 // same honest empty state instead of an empty screen.
-                render(DailyDigestBuilder.build(emptyList(), targetWindow()))
+                render(
+                    DailyDigestBuilder.build(
+                        emptyList(),
+                        currentWindow(),
+                        period = period
+                    )
+                )
             } else {
                 render(digest)
             }
         }
     }
 
+    /** The window of the selected period, right now. */
+    private fun currentWindow(): DigestWindow =
+        DigestWindows.windowFor(period, System.currentTimeMillis())
+
     private fun renderEmptyState(window: DigestWindow) {
         b.digestContainer.addView(
             TextView(this).apply {
-                text = "🌙\nمفيش رسايل محفوظة عندك من ${dayLabel(window)}\n\n" +
+                text = "🌙\nمفيش رسايل محفوظة عندك في ${period.title.replace("ملخص ", "")}\n\n" +
                     "الملخص بيتعمل من الرسايل المخزّنة على جهازك بس — " +
-                    "لو فتحت المحادثات امبارح، هتلاقيها هنا."
+                    "لو فتحت المحادثات، هتلاقيها هنا."
                 textSize = 14f
                 gravity = android.view.Gravity.CENTER
                 setPadding(dp(20), dp(30), dp(20), dp(20))
@@ -87,6 +145,7 @@ class DigestActivity : AppCompatActivity() {
     private fun render(digest: DailyDigest) {
         b.digestContainer.removeAllViews()
         val window = digestWindow(digest)
+        b.tvDigestTitle.text = "📋 ${period.title}"
 
         // Headline card: the numbers, in one glance.
         val head = card()
@@ -120,7 +179,7 @@ class DigestActivity : AppCompatActivity() {
         }
         head.addView(
             TextView(this).apply {
-                text = "🔒 ملخص من رسايل ${dayLabel(digestWindow(digest))} — كله على جهازك."
+                text = "🔒 ملخص من رسايل ${dayLabel(window)} — كله على جهازك."
                 textSize = 12f
                 setTextColor(ContextCompat.getColor(this@DigestActivity, R.color.text_secondary))
             }
@@ -200,10 +259,12 @@ class DigestActivity : AppCompatActivity() {
     }
 
     private fun digestWindow(digest: DailyDigest): DigestWindow =
-        DigestWindow(digest.windowStartMs, digest.windowEndMs, digest.dayKey)
+        DigestWindow(digest.windowStartMs, digest.windowEndMs, digest.dayKey, digest.period.days)
 
     private fun dayLabel(window: DigestWindow): String = try {
-        SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(window.startMs)
+        val format = if (window.days > 1) "d MMMM" else "EEEE، d MMMM"
+        SimpleDateFormat(format, Locale("ar")).format(window.startMs) +
+            (if (window.days > 1) " — ${SimpleDateFormat("d MMMM", Locale("ar")).format(window.endMs - 1)}" else "")
     } catch (_: Throwable) {
         window.dayKey
     }
@@ -216,5 +277,10 @@ class DigestActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(10) }
+    }
+
+    companion object {
+        /** Opens the summary for a specific period ("day" | "week" | "month"). */
+        const val EXTRA_PERIOD = "extra_digest_period"
     }
 }

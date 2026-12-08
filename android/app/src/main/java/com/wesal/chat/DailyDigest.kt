@@ -54,13 +54,15 @@ data class DigestRoomEntry(
     val approximate: Boolean = false
 )
 
-/** The whole day, summarized. */
+/** The whole period, summarized. */
 data class DailyDigest(
     val dayKey: String,
     val windowStartMs: Long,
     val windowEndMs: Long,
     val rooms: List<DigestRoomEntry>,
-    val totalMessages: Int
+    val totalMessages: Int,
+    /** Which stretch of days this summary covers. */
+    val period: DigestPeriod = DigestPeriod.DAY
 ) {
     val totalRooms: Int get() = rooms.size
 
@@ -71,7 +73,7 @@ data class DailyDigest(
 
     /** The one-line version that fits in a notification. */
     fun notificationText(): String {
-        if (isEmpty) return "مفيش رسايل تستاهل تتلخّص امبارح 🌙"
+        if (isEmpty) return period.emptyText
         val sb = StringBuilder()
         if (rooms.any { it.approximate }) sb.append("${totalMessages}+")
         else sb.append(totalMessages)
@@ -82,9 +84,9 @@ data class DailyDigest(
 
     /** The full, human-readable version (in-app sheet + notification body). */
     fun fullText(maxRooms: Int = 6): String {
-        if (isEmpty) return "📋 ملخص الأمس\n\nمفيش رسايل تستاهل تتلخّص امبارح 🌙"
+        if (isEmpty) return "📋 ${period.title}\n\n${period.emptyText}"
         val sb = StringBuilder()
-        sb.append("📋 ملخص الأمس — ${totalMessages} رسالة في ${totalRooms} محادثة\n")
+        sb.append("📋 ${period.title} — ${totalMessages} رسالة في ${totalRooms} محادثة\n")
         for (room in rooms.take(maxRooms)) {
             sb.append("\n👤 ${room.title} (${room.messageCount}")
             if (room.approximate) sb.append("+") 
@@ -109,6 +111,7 @@ data class DailyDigest(
         put("windowStartMs", windowStartMs)
         put("windowEndMs", windowEndMs)
         put("totalMessages", totalMessages)
+        put("period", period.id)
         val arr = JSONArray()
         for (room in rooms) {
             arr.put(JSONObject().apply {
@@ -153,7 +156,8 @@ data class DailyDigest(
                 windowStartMs = o.optLong("windowStartMs", 0L),
                 windowEndMs = o.optLong("windowEndMs", 0L),
                 rooms = rooms,
-                totalMessages = o.optInt("totalMessages", rooms.sumOf { it.messageCount })
+                totalMessages = o.optInt("totalMessages", rooms.sumOf { it.messageCount }),
+                period = DigestPeriod.fromId(o.optString("period", DigestPeriod.DAY.id))
             )
         } catch (_: Throwable) {
             null
@@ -182,7 +186,8 @@ object DailyDigestBuilder {
     fun build(
         sources: List<DigestRoomSource>,
         window: DigestWindow,
-        maxPointsPerRoom: Int = MAX_POINTS_PER_ROOM
+        maxPointsPerRoom: Int = MAX_POINTS_PER_ROOM,
+        period: DigestPeriod = DigestPeriod.DAY
     ): DailyDigest {
         val entries = ArrayList<DigestRoomEntry>()
         var totalMessages = 0
@@ -235,7 +240,8 @@ object DailyDigestBuilder {
             windowStartMs = window.startMs,
             windowEndMs = window.endMs,
             rooms = sorted,
-            totalMessages = totalMessages
+            totalMessages = totalMessages,
+            period = period
         )
     }
 }

@@ -3610,9 +3610,50 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("إلغاء", null)
                 .show()
         }
+        // The weekly summary — the same local engine over the last seven days.
+        sb.swWeeklyDigest.isChecked = store.isWeeklyDigestEnabled()
+        sb.swWeeklyDigest.setOnCheckedChangeListener { _, checked ->
+            store.setWeeklyDigestEnabled(checked)
+            WesalApp.scheduleWeeklyDigest(this@MainActivity)
+            Toast.makeText(
+                this,
+                if (checked) "🗓️ هيوصلك ملخص آخر ٧ أيام كل أسبوع"
+                else "تم إيقاف الملخص الأسبوعي",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        fun refreshDigestWeekdayButton() {
+            val labels = listOf(
+                "الأحد" to 1, "الاثنين" to 2, "الثلاثاء" to 3, "الأربعاء" to 4,
+                "الخميس" to 5, "الجمعة" to 6, "السبت" to 7
+            )
+            val current = store.getDigestWeekday()
+            val name = labels.firstOrNull { it.second == current }?.first ?: "الاثنين"
+            sb.btnDigestWeekday.text = "🗓️ يوم الملخص الأسبوعي: $name"
+        }
+        refreshDigestWeekdayButton()
+        sb.btnDigestWeekday.setOnClickListener {
+            val labels = arrayOf(
+                "الأحد", "الاثنين", "الثلاثاء", "الأربعاء",
+                "الخميس", "الجمعة", "السبت"
+            )
+            val days = intArrayOf(1, 2, 3, 4, 5, 6, 7)
+            val picked = days.indexOfFirst { it == store.getDigestWeekday() }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("🗓️ يوم الملخص الأسبوعي")
+                .setMessage("الملخص الأسبوعي بيغطي آخر ٧ أيام كاملة (من نص الليل لحد نص الليل بتوقيت موبايلك).")
+                .setSingleChoiceItems(labels, if (picked >= 0) picked else 1) { dlg, which ->
+                    store.setDigestWeekday(days[which])
+                    refreshDigestWeekdayButton()
+                    WesalApp.scheduleWeeklyDigest(this@MainActivity)
+                    dlg.dismiss()
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
         sb.btnClearDigest.setOnClickListener {
             store.clearDigestData()
-            NotificationHelper.cancelDailyDigest(this)
+            NotificationHelper.cancelDigest(this)
             lastRoomsUiSnapshot = null
             refreshRoomsUi()
             Toast.makeText(this, "اتمسح الملخص المحفوظ من جهازك 🗑️", Toast.LENGTH_SHORT).show()

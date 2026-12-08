@@ -13,6 +13,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
 
 class WesalApp : Application() {
@@ -32,6 +33,7 @@ class WesalApp : Application() {
         NotificationHelper.ensureChannels(this)
         schedulePeriodicFallback(this)
         scheduleDailyDigest(this)
+        scheduleWeeklyDigest(this)
         // Instant delivery: the push socket that tells us "there is
         // something new" long before the next poll would notice.
         InstantDelivery.start(this)
@@ -69,6 +71,9 @@ class WesalApp : Application() {
     companion object {
         /** The unique name of the daily-summary work. */
         const val WORK_DAILY_DIGEST = "wesal_daily_digest"
+
+        /** The unique name of the weekly-summary work. */
+        const val WORK_WEEKLY_DIGEST = "wesal_weekly_digest"
 
         @Volatile
         var activeRoomHash: String? = null
@@ -129,6 +134,7 @@ class WesalApp : Application() {
             val delay = DigestWindows.msUntilNextHour(System.currentTimeMillis(), hour)
             val req = PeriodicWorkRequestBuilder<DigestWorker>(24, TimeUnit.HOURS)
                 .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+                .setInputData(workDataOf(DigestWorker.KEY_PERIOD to DigestPeriod.DAY.id))
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiresBatteryNotLow(true)
@@ -137,6 +143,42 @@ class WesalApp : Application() {
                 .build()
             wm.enqueueUniquePeriodicWork(
                 WORK_DAILY_DIGEST,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                req
+            )
+        }
+
+        /**
+         * The weekly summary — the same local engine over the last seven
+         * completed days.
+         *
+         * It lands on the weekday the user picked, at the same hour as
+         * the daily summary, and it is unique work like the daily one:
+         * turning it off cancels it, turning it on never doubles it.
+         */
+        fun scheduleWeeklyDigest(context: Context) {
+            val store = LocalStore(context)
+            val wm = WorkManager.getInstance(context)
+            if (!store.isWeeklyDigestEnabled()) {
+                wm.cancelUniqueWork(WORK_WEEKLY_DIGEST)
+                return
+            }
+            val weekday = store.getDigestWeekday()
+            val hour = store.getDigestHour()
+            val delay = DigestWindows.msUntilNextWeekdayHour(
+                System.currentTimeMillis(), weekday, hour
+            )
+            val req = PeriodicWorkRequestBuilder<DigestWorker>(7, TimeUnit.DAYS)
+                .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+                .setInputData(workDataOf(DigestWorker.KEY_PERIOD to DigestPeriod.WEEK.id))
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiresBatteryNotLow(true)
+                        .build()
+                )
+                .build()
+            wm.enqueueUniquePeriodicWork(
+                WORK_WEEKLY_DIGEST,
                 ExistingPeriodicWorkPolicy.UPDATE,
                 req
             )

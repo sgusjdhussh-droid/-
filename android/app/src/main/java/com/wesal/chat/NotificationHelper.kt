@@ -256,10 +256,12 @@ object NotificationHelper {
 
         val intent = Intent(context, DigestActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            // Tapping the notification opens the very period it talks about.
+            putExtra(DigestActivity.EXTRA_PERIOD, digest.period.id)
         }
         val pi = PendingIntent.getActivity(
             context,
-            DigestEngine.NOTIFICATION_ID,
+            digest.period.notificationId,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -268,7 +270,7 @@ object NotificationHelper {
         val notif = NotificationCompat.Builder(context, CHANNEL_DIGEST)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ContextCompat.getColor(context, R.color.brand_primary))
-            .setContentTitle("📋 ملخص اللي فاتك امبارح")
+            .setContentTitle(digest.period.notificationTitle)
             .setContentText(digest.notificationText())
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -278,14 +280,16 @@ object NotificationHelper {
             .build()
 
         try {
-            NotificationManagerCompat.from(context).notify(DigestEngine.NOTIFICATION_ID, notif)
+            NotificationManagerCompat.from(context).notify(digest.period.notificationId, notif)
         } catch (_: SecurityException) {
         }
     }
 
-    /** Removes the daily summary notification (after the user reads it). */
-    fun cancelDailyDigest(context: Context) {
-        NotificationManagerCompat.from(context).cancel(DigestEngine.NOTIFICATION_ID)
+    /** Removes every summary notification (after the user reads them). */
+    fun cancelDigest(context: Context) {
+        for (period in DigestPeriod.entries) {
+            NotificationManagerCompat.from(context).cancel(period.notificationId)
+        }
     }
 
     /** Shared DM discovery + unread poll + notification dispatcher used by Home, LiveSyncService, and SyncWorker. */

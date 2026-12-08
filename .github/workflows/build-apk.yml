@@ -35,6 +35,29 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Prepare the test-report helper
+        run: |
+          mkdir -p /tmp
+          cat > /tmp/report_tests.py <<'REPORT_EOF'
+          import glob
+          import html
+          import re
+
+          for path in glob.glob('android/app/build/test-results/testDebugUnitTest/*.xml') + \
+                      glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              try:
+                  data = open(path, errors='ignore').read()
+              except OSError:
+                  continue
+              for name, body in re.findall(
+                  r'<testcase[^>]*?name="([^"]+)"[^>]*?>(.*?)</testcase>', data, re.S
+              ):
+                  message = re.search(r'<failure message="([^"]*)"', body)
+                  text = html.unescape(message.group(1)) if message else '(no message)'
+                  text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print('::error title=Test failed: ' + name + '::' + text[:1500])
+          REPORT_EOF
+
       - name: Run Kotlin unit tests
         working-directory: android
         env:
@@ -45,38 +68,15 @@ jobs:
           set +e
           gradle testDebugUnitTest --no-daemon > /tmp/test.log 2>&1
           CODE=$?
-          tail -n 60 /tmp/test.log
+          tail -n 40 /tmp/test.log
           if [ $CODE -ne 0 ]; then
             echo "### Kotlin/unit test failure log (tail)" >> "$GITHUB_STEP_SUMMARY"
             echo '```text' >> "$GITHUB_STEP_SUMMARY"
             tail -n 160 /tmp/test.log >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
-            python3 -c "
-          import re
-          lines=open('/tmp/test.log',errors='ignore').read().splitlines()
-          keep=[l for l in lines if ('e: ' in l or 'FAILED' in l or 'error:' in l or 'Exception' in l or 'What went wrong' in l or 'Execution failed' in l)]
-          msg='%0A'.join(keep[-40:]) or '%0A'.join(lines[-40:])
-          msg=msg.replace('%','%25').replace('\r','%0D')
-          print('::error title=Unit test failure::'+msg)
-          "
-            # Also surface the real JUnit failure messages (the XML holds
-            # the assertion text, which is what we need to debug).
-            python3 - <<'PY'
-            import glob, re, html
-            for f in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
-                data = open(f, errors='ignore').read()
-                for m in re.finditer(r'<testcase[^>]*name="([^"]+)"[^>]*>(.*?)</testcase>', data, re.S):
-                    name, body = m.group(1), m.group(2)
-                    fm = re.search(r'<failure message="([^"]*)"', body)
-                    txt = fm.group(1) if fm else ''
-                    txt = html.unescape(txt).replace('%', '%25').replace('\n', '%0A').replace('"', "'")
-                    if txt:
-                        print('::error title=Test failed: ' + name + '::' + txt[:1500])
-                    else:
-                        print('::error title=Test failed: ' + name + '::(no message)')
-            PY
-            exit $CODE
+            python3 /tmp/report_tests.py
           fi
+          exit $CODE
 
       - name: Restore signing cache
         uses: actions/cache@v4

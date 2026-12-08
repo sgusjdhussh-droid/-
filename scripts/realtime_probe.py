@@ -7,9 +7,9 @@ Chain under test:
       -> realtime.send(...) on topic "nt:<notify_token>"
       -> Supabase Realtime WebSocket -> subscribed client
 
-Uses the `websockets` library (installed in CI) so the framing is never the
-suspect, and prints every frame it receives — that output is the protocol
-documentation the Android client is written against.
+The script first discovers how the server wants to be talked to (the
+serializer version and the message shape), then runs the real chain with
+the winning combination and asserts the ping arrives.
 
 Evidence is printed AND emitted as a GitHub annotation (job logs are not
 readable from the agent sandbox).
@@ -25,7 +25,7 @@ import urllib.request
 import websockets
 
 BASE_URL = "https://rwxfdtlsllzdgxrujcsb.supabase.co"
-WS_URL = "wss://rwxfdtlsllzdgxrujcsb.supabase.co/realtime/v1/websocket?vsn=1.0.0"
+WS_BASE = "wss://rwxfdtlsllzdgxrujcsb.supabase.co/realtime/v1/websocket"
 ANON_KEY = (
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
     "eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ3eGZkdGxzbGx6ZGd4cnVqY3NiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5MjEyOTgsImV4cCI6MjEwNzQ5NzI5OH0."
@@ -60,32 +60,22 @@ def rpc(name: str, body: dict) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-JOIN_VARIANTS = [
-    # Exactly what the official client sends (verified live).
-    {
-        "config": {
-            "broadcast": {"ack": False, "self": False},
-            "presence": {"key": "", "enabled": False},
-            "postgres_changes": [],
-            "private": False,
-        }
-    },
-    {
-        "config": {
-            "broadcast": {"ack": False, "self": False},
-            "presence": {"key": ""},
-            "postgres_changes": [],
-        },
-        "access_token": None,
-    },
-    {
-        "config": {
-            "broadcast": {"ack": False, "self": False},
-            "presence": {"key": ""},
-            "postgres_changes": [],
-            "private": False,
-        }
-    },
+# Exactly what the official client sends (verified live).
+JOIN_PAYLOAD = {
+    "config": {
+        "broadcast": {"ack": False, "self": False},
+        "presence": {"key": "", "enabled": False},
+        "postgres_changes": [],
+        "private": False,
+    }
+}
+
+# (serializer version, message shape)
+VARIANTS = [
+    ("1.0.0", "array"),
+    ("2.0.0", "array"),
+    ("1.0.0", "object"),
+    ("2.0.0", "object"),
 ]
 
 
@@ -118,7 +108,26 @@ def join_ok(frames: list[str], topic: str) -> bool:
                 return json.loads(json.dumps(msg[4])).get("status") == "ok"
             except Exception:
                 return False
+        if isinstance(msg, dict) and msg.get("topic") == topic and msg.get("event") == "phx_reply":
+            try:
+                return json.loads(json.dumps(msg.get("result", {}))).get("status") == "ok"
+            except Exception:
+                return False
     return False
+
+
+def build_join(vsn: str, shape: str, topic: str) -> str:
+    if shape == "array":
+        return json.dumps(["1", "1", topic, "phx_join", JOIN_PAYLOAD])
+    return json.dumps(
+        {
+            "topic": topic,
+            "event": "phx_join",
+            "payload": JOIN_PAYLOAD,
+            "ref": "1",
+            "join_ref": "1",
+        }
+    )
 
 
 async def run() -> None:
@@ -144,44 +153,55 @@ async def run() -> None:
     assert r.get("ok") is True, f"set_notify_token failed: {r}"
     note("[setup] room + notify token ready ✅")
 
-    url = f"{WS_URL}&apikey={ANON_KEY}"
-    # compression=None: the Realtime server drops compressed frames
-    # silently (its Phoenix channel expects plain JSON), and the official
-    # JavaScript client does not negotiate it either.
+    # --- discover the accepted combination ----------------------------
+    working = None
+    for vsn, shape in VARIANTS:
+        probe_topic = f"realtime:probe:{uuid.uuid4().hex}"
+        try:
+            async with websockets.connect(
+                f"{WS_BASE}?apikey={ANON_KEY}&vsn={vsn}",
+                open_timeout=20,
+                close_timeout=5,
+                max_size=8 * 1024 * 1024,
+                compression=None,
+            ) as probe:
+                raw = build_join(vsn, shape, probe_topic)
+                note(f"[try] vsn={vsn} shape={shape}")
+                note(f"[ws->] {raw}")
+                await probe.send(raw)
+                frames = await drain(probe, 4.0)
+        except Exception as exc:  # noqa: BLE001
+            note(f"[try] vsn={vsn} shape={shape} -> connect error {exc}")
+            continue
+        ok = join_ok(frames, probe_topic)
+        note(f"[try] vsn={vsn} shape={shape} -> {'OK' if ok else 'no ok-reply'}")
+        if ok and working is None:
+            working = (vsn, shape)
+            break
+    if working is None:
+        emit_annotation("Realtime probe FAILED", "no join variant accepted\n" + "\n".join(FRAMES[-10:]))
+        raise AssertionError("no join variant accepted")
+    note(f"[probe] working combination: vsn={working[0]} shape={working[1]}")
+
+    # --- the real topic ------------------------------------------------
     async with websockets.connect(
-        url, open_timeout=20, close_timeout=5, max_size=8 * 1024 * 1024, compression=None
+        f"{WS_BASE}?apikey={ANON_KEY}&vsn={working[0]}",
+        open_timeout=20,
+        close_timeout=5,
+        max_size=8 * 1024 * 1024,
+        compression=None,
     ) as ws:
-        note(f"[ws] connected ✅ (compression={ws.compression})")
-        await drain(ws, 1.5)  # whatever the server greets us with
+        note("[ws] connected ✅")
+        await drain(ws, 1.0)
 
-        # --- discover the join format on throwaway topics --------------
-        working = None
-        for i, payload in enumerate(JOIN_VARIANTS):
-            probe_topic = f"realtime:probe:{uuid.uuid4().hex}"
-            raw = json.dumps(["1", str(i + 1), probe_topic, "phx_join", payload])
-            note(f"[ws->] {raw}")
-            note(f"[ws-> hex] {raw.encode('utf-8').hex()}")
-            await ws.send(raw)
-            frames = await drain(ws, 4.0)
-            ok = join_ok(frames, probe_topic)
-            note(f"[join] variant {i} -> {'OK' if ok else 'no ok-reply'}")
-            if ok and working is None:
-                working = payload
-                break
-        if working is None:
-            emit_annotation("Realtime probe FAILED", "no join variant accepted\n" + "\n".join(FRAMES[-6:]))
-            raise AssertionError("no join variant accepted")
-
-        # --- the real topic --------------------------------------------
-        raw_join = json.dumps(["9", "9", topic, "phx_join", working])
+        raw_join = build_join(working[0], working[1], topic).replace('"1", "1"', '"9", "9"')
         note(f"[ws->] {raw_join}")
-        note(f"[ws-> hex] {raw_join.encode('utf-8').hex()}")
         await ws.send(raw_join)
         frames = await drain(ws, 5.0)
         joined = join_ok(frames, topic)
         note(f"[ws] joined {topic} -> {'OK' if joined else 'NO REPLY'}")
         if not joined:
-            emit_annotation("Realtime probe FAILED", "join reply missing\n" + "\n".join(FRAMES[-6:]))
+            emit_annotation("Realtime probe FAILED", "join reply missing\n" + "\n".join(FRAMES[-8:]))
             raise AssertionError("join reply missing")
 
         # --- send a message, expect a ping ------------------------------
@@ -208,7 +228,7 @@ async def run() -> None:
     evidence = "\n".join(FRAMES[-5:])
     if got:
         emit_annotation("Realtime probe OK", "PING RECEIVED\n" + evidence)
-        note(f"REALTIME_PING_OK topic={topic[:14]}…")
+        note("REALTIME_PING_OK")
         return
     emit_annotation("Realtime probe FAILED", "NO PING\n" + evidence)
     raise AssertionError("no realtime ping received on the topic")
@@ -219,5 +239,5 @@ if __name__ == "__main__":
         asyncio.run(run())
     except Exception as exc:  # noqa: BLE001
         print(f"REALTIME_PROBE_FAILED: {exc}", flush=True)
-        emit_annotation("Realtime probe ERROR", f"{type(exc).__name__}: {exc}\n" + "\n".join(FRAMES[-6:]))
+        emit_annotation("Realtime probe ERROR", f"{type(exc).__name__}: {exc}\n" + "\n".join(FRAMES[-8:]))
         sys.exit(1)

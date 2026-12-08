@@ -114,6 +114,30 @@ class OverhaulTest {
     }
 
     @Test
+    fun videoMessageCarriesItsFrameAndItsFile() {
+        val msg = ChatMessage(
+            id = 0L,
+            rev = 0L,
+            clientMsgId = "v1",
+            senderDeviceId = "d1",
+            msgType = "video",
+            mediaBase64 = "QUJD",
+            mediaMime = "video/mp4",
+            fileName = "clip.mp4",
+            fileSize = 1234L,
+            filePath = "rooms/x/v1.bin",
+            localFileUri = "content://media/1"
+        )
+        val payload = JSONObject(msg.toPayloadJson())
+        // The frame travels with the message, the video itself is a file.
+        assertEquals("QUJD", payload.optString("m"))
+        assertEquals("video/mp4", payload.optString("mm"))
+        assertEquals("rooms/x/v1.bin", payload.optString("fp"))
+        assertEquals(1234L, payload.optLong("fs"))
+        assertTrue(msg.summaryPreview().contains("فيديو"))
+    }
+
+    @Test
     fun musicTrackSurvivesTheRoundTrip() {
         val track = MusicTrack(
             trackId = 5L,

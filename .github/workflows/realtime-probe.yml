@@ -33,7 +33,12 @@ jobs:
           python-version: '3.11'
 
       - name: Install probe dependencies
-        run: pip install --quiet websockets
+        run: |
+          pip install --quiet websockets
+          npm install --silent --no-save @supabase/supabase-js
 
-      - name: Live Realtime probe (send -> trigger -> websocket ping)
+      - name: Live Realtime probe with the official client (send -> trigger -> websocket ping)
+        run: node scripts/realtime_probe.mjs
+
+      - name: Live Realtime probe with the raw protocol (same chain, no library)
         run: python3 scripts/realtime_probe.py

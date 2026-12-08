@@ -10,6 +10,11 @@ class LocalStore(context: Context) {
 
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("wesal_prefs", Context.MODE_PRIVATE)
+
+    // Decoded-avatar memory cache: without it, every room/person row bind
+    // re-decoded Base64 + JPEG on the main thread (visible scroll jank).
+    // Bounded; entries are evicted explicitly when a new avatar lands.
+    private val avatarBmpCache = android.util.LruCache<String, android.graphics.Bitmap>(48)
     private val cacheDir = File(appContext.filesDir, "rooms_cache").apply { mkdirs() }
 
     @Synchronized
@@ -59,19 +64,23 @@ class LocalStore(context: Context) {
                 while (root.length() > 60 && keys.hasNext()) root.remove(keys.next())
             }
             prefs.edit().putString(KEY_AVATARS, root.toString()).apply()
+            avatarBmpCache.remove(phoneHash)
         } catch (_: Throwable) {
         }
     }
 
     /** Decoded avatar bitmap for a user hash, or null (letter avatar then). */
     fun avatarBitmap(phoneHash: String): android.graphics.Bitmap? {
+        avatarBmpCache.get(phoneHash)?.let { return it }
         val b64 = getAvatarEntry(phoneHash)?.second ?: return null
-        return try {
+        val bmp = try {
             val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         } catch (_: Throwable) {
             null
         }
+        if (bmp != null) avatarBmpCache.put(phoneHash, bmp)
+        return bmp
     }
 
     /** Local profile photo (my avatar). JPEG lives in filesDir/profile_photo.jpg; version busts caches. */

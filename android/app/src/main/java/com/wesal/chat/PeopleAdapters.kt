@@ -25,6 +25,13 @@ class PeopleAdapter(
     private val onRowClick: (PersonRow) -> Unit = {}
 ) : RecyclerView.Adapter<PeopleAdapter.VH>() {
 
+    companion object {
+        // Shared decoded-avatar cache (keyed by row id + image fingerprint):
+        // rows rebind on every data change, and decoding Base64 + JPEG per
+        // bind on the main thread was a real scroll-jank source.
+        private val avatarCache = android.util.LruCache<String, android.graphics.Bitmap>(96)
+    }
+
     var rows: List<PersonRow> = emptyList()
         set(value) {
             field = value
@@ -46,9 +53,11 @@ class PeopleAdapter(
         b.tvPersonAvatar.text = row.avatarLetter
         UiKit.avatarGradient(b.tvPersonAvatar, row.seed)
         val bmp = if (row.avatarB64.isNotBlank()) {
-            try {
+            val cacheKey = row.id + ":" + row.avatarB64.hashCode()
+            avatarCache.get(cacheKey) ?: try {
                 val bytes = android.util.Base64.decode(row.avatarB64, android.util.Base64.DEFAULT)
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?.also { avatarCache.put(cacheKey, it) }
             } catch (_: Throwable) {
                 null
             }

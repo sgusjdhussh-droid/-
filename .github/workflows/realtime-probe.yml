@@ -12,6 +12,7 @@ on:
       - 'main'
     paths:
       - 'scripts/realtime_probe.py'
+      - 'scripts/realtime_probe.mjs'
       - 'supabase/migrations/**'
       - '.github/workflows/realtime-probe.yml'
 

@@ -1,0 +1,141 @@
+package com.wesal.chat
+
+import org.json.JSONObject
+
+/**
+ * Decoder for the Supabase Realtime (Phoenix v2) wire frames.
+ *
+ * Two frame kinds reach the client:
+ *
+ *  * TEXT — a JSON array `[join_ref, ref, topic, event, payload]`.
+ *    A broadcast whose payload is a map arrives this way as
+ *    `[null, null, topic, "msg", {...}]`.
+ *
+ *  * BINARY — the "fastlane" framing that the Realtime server uses for
+ *    pushes. The first byte is the frame tag:
+ *
+ *      4 = user broadcast   `[4, topic_size, event_size, metadata_size,
+ *                             encoding, topic, event, metadata, payload]`
+ *      2 = broadcast        `[2, topic_size, event_size, topic, event, data]`
+ *      1 = reply            `[1, join_ref_size, ref_size, topic_size,
+ *                             status_size, join_ref, ref, topic, status, data]`
+ *
+ * The exact binary layout was captured from the live server (see
+ * `scripts/realtime_handshake_matrix.py` and the CI live test) — it is
+ * the serializer registered by Supabase Realtime for `vsn=2.0.0`.
+ */
+object RealtimeFrame {
+
+    /** A decoded frame: the topic it belongs to and its raw payload. */
+    data class Decoded(
+        val topic: String,
+        val event: String,
+        val payload: JSONObject?,
+        val metadata: JSONObject?,
+        val raw: String
+    )
+
+    /**
+     * Decodes one frame. [opcode] is the WebSocket opcode (1 = text,
+     * 2 = binary). Returns null when the frame carries nothing usable.
+     */
+    fun decode(opcode: Int, bytes: ByteArray): Decoded? {
+        if (bytes.isEmpty()) return null
+        return if (opcode == 0x1 || opcode == 0x0) decodeText(bytes) else decodeBinary(bytes)
+    }
+
+    private fun decodeText(bytes: ByteArray): Decoded? {
+        val text = String(bytes, Charsets.UTF_8).trim()
+        if (text.isEmpty()) return null
+        val root = try {
+            org.json.JSONTokener(text).nextValue()
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        if (root !is org.json.JSONArray || root.length() < 5) return null
+        val topic = root.optString(2, "")
+        val event = root.optString(3, "")
+        val payload = root.optJSONObject(4)
+        return Decoded(topic, event, payload, null, text)
+    }
+
+    private fun decodeBinary(bytes: ByteArray): Decoded? {
+        if (bytes.size < 5) return null
+        var offset = 0
+        val tag = bytes[offset++].toInt() and 0xFF
+        return when (tag) {
+            4 -> {
+                if (bytes.size < 5) return null
+                val topicSize = bytes[offset++].toInt() and 0xFF
+                val eventSize = bytes[offset++].toInt() and 0xFF
+                val metadataSize = bytes[offset++].toInt() and 0xFF
+                val encoding = bytes[offset++].toInt() and 0xFF
+                val topic = readString(bytes, offset, topicSize)?.also { offset += topicSize }
+                    ?: return null
+                val event = readString(bytes, offset, eventSize)?.also { offset += eventSize }
+                    ?: return null
+                val metadataText = readString(bytes, offset, metadataSize)
+                    ?.also { offset += metadataSize } ?: ""
+                val payloadText = readString(bytes, offset, bytes.size - offset) ?: ""
+                Decoded(
+                    topic = topic,
+                    event = event,
+                    payload = parseObject(payloadText, encoding),
+                    metadata = parseObject(metadataText, 1),
+                    raw = payloadText
+                )
+            }
+            2 -> {
+                val topicSize = bytes[offset++].toInt() and 0xFF
+                val eventSize = bytes[offset++].toInt() and 0xFF
+                val topic = readString(bytes, offset, topicSize)?.also { offset += topicSize }
+                    ?: return null
+                val event = readString(bytes, offset, eventSize)?.also { offset += eventSize }
+                    ?: return null
+                val payloadText = readString(bytes, offset, bytes.size - offset) ?: ""
+                Decoded(topic, event, parseObject(payloadText, 1), null, payloadText)
+            }
+            1 -> {
+                val joinRefSize = bytes[offset++].toInt() and 0xFF
+                val refSize = bytes[offset++].toInt() and 0xFF
+                val topicSize = bytes[offset++].toInt() and 0xFF
+                val statusSize = bytes[offset++].toInt() and 0xFF
+                val topic = readString(bytes, offset + joinRefSize + refSize, topicSize)
+                    ?: return null
+                val status = readString(bytes, offset + joinRefSize + refSize + topicSize, statusSize)
+                    ?: ""
+                val dataStart = offset + joinRefSize + refSize + topicSize + statusSize
+                val payloadText = readString(bytes, dataStart, bytes.size - dataStart) ?: ""
+                Decoded(topic, "phx_reply", parseObject(payloadText, 1), null, payloadText)
+            }
+            else -> null
+        }
+    }
+
+    private fun readString(bytes: ByteArray, offset: Int, length: Int): String? {
+        if (length < 0 || offset < 0 || offset + length > bytes.size) return null
+        return String(bytes, offset, length, Charsets.UTF_8)
+    }
+
+    private fun parseObject(text: String, encoding: Int): JSONObject? {
+        if (text.isBlank()) return null
+        return try {
+            JSONObject(text)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Extracts the room hash a broadcast refers to, if any. The ping
+     * payload is content free: it only carries the room and the revision.
+     */
+    fun roomOf(frame: Decoded): String? {
+        val payload = frame.payload ?: return null
+        val room = payload.optString("room", "")
+        if (room.isNotBlank()) return room
+        // supabase-js style wrapper: {"type":"broadcast","payload":{...}}
+        val nested = payload.optJSONObject("payload") ?: return null
+        return nested.optString("room", "").ifBlank { null }
+    }
+}

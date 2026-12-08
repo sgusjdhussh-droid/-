@@ -19,11 +19,20 @@ import java.util.concurrent.atomic.AtomicInteger
  * the message itself still travels through the normal encrypted sync, so
  * nothing about the content is exposed to the push layer.
  *
- * Wire protocol: Supabase Realtime speaks Phoenix v2, i.e. JSON arrays
+ * Wire protocol: Supabase Realtime speaks Phoenix **v2** — the handshake
+ * must ask for `vsn=2.0.0` and every message is a JSON array
  * `[join_ref, ref, topic, event, payload]`. The topic on the wire is
- * `realtime:<channel name>`. This was verified live against the real
- * server (see `scripts/realtime_probe.mjs` and the CI live test), it is
- * not guesswork.
+ * `realtime:<channel name>`.
+ *
+ * Why v2 and not v1: with `vsn=1.0.0` the server uses Phoenix's V1 JSON
+ * serializer, which only understands the legacy object format
+ * (`{"topic":…,"event":…}`). A V1 client that sends the array format is
+ * answered with nothing at all — the socket stays open and the channel
+ * never joins. The official JavaScript client uses `vsn=2.0.0`
+ * (`DEFAULT_VSN = VSN_2_0_0` in `@supabase/realtime-js`) and that is what
+ * the server answers. This was proven live against the real server by
+ * `scripts/realtime_handshake_matrix.py`, which tries every combination
+ * of serializer version and message shape.
  *
  * The transport is a hand-written WebSocket client ([RealtimeSocket])
  * because OkHttp always negotiates `permessage-deflate`, which the
@@ -102,12 +111,12 @@ class RealtimeSignal(
             .removePrefix("https://")
             .removePrefix("http://")
             .substringBefore('/')
-        val path = "/realtime/v1/websocket?apikey=$apiKey&vsn=1.0.0"
+        val path = "/realtime/v1/websocket?apikey=$apiKey&vsn=2.0.0"
         val created = RealtimeSocket(
             host = host,
             port = 443,
             path = path,
-            onText = { frame -> handleFrame(frame) },
+            onFrame = { opcode, payload -> handleFrame(opcode, payload) },
             onClosed = { error ->
                 connected = false
                 socket = null
@@ -205,34 +214,23 @@ class RealtimeSignal(
     }
 
     /** Parses one Realtime frame and reports the room of any broadcast. */
-    private fun handleFrame(text: String) {
+    private fun handleFrame(opcode: Int, payload: ByteArray) {
+        val decoded = RealtimeFrame.decode(opcode, payload)
         try {
-            onFrame(text)
+            onFrame(
+                if (decoded == null) {
+                    "op=$opcode raw=" + payload.size + "B"
+                } else {
+                    "op=$opcode topic=${decoded.topic} event=${decoded.event} raw=${decoded.raw}"
+                }
+            )
         } catch (_: Throwable) {
         }
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
-        val root = try {
-            org.json.JSONTokener(trimmed).nextValue()
-        } catch (_: Throwable) {
-            return
-        }
-        if (root is JSONArray) {
-            if (root.length() < 5) return
-            val event = root.optString(3, "")
-            if (event != "broadcast") return
-            val payload = root.optJSONObject(4) ?: return
-            val room = payload.optJSONObject("payload")?.optString("room", "")
-                ?: payload.optString("room", "")
-            if (room.isNotBlank()) onPing(room)
-            return
-        }
-        if (root is JSONObject) {
-            if (root.optString("type", "") != "broadcast") return
-            val room = root.optJSONObject("payload")?.optString("room", "")
-                ?: root.optString("room", "")
-            if (room.isNotBlank()) onPing(room)
-        }
+        if (decoded == null) return
+        // A ping carries the room it refers to and nothing else — the
+        // message itself still travels through the normal encrypted sync.
+        val room = RealtimeFrame.roomOf(decoded) ?: return
+        if (room.isNotBlank()) onPing(room)
     }
 
     companion object {

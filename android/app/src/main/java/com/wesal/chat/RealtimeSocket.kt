@@ -15,23 +15,21 @@ import javax.net.ssl.SSLSocketFactory
  * `Sec-WebSocket-Extensions: permessage-deflate` on a WebSocket handshake
  * and compresses the frames when the server accepts it. The Supabase
  * Realtime server accepts that extension, but its Phoenix channel expects
- * plain JSON text frames — a compressed frame is dropped silently by the
- * server, so the channel never joins and never replies. That is exactly
- * what we saw: the socket connected, the join was sent, and the server
- * never answered.
+ * plain frames — a compressed frame is dropped silently by the server, so
+ * the channel never joins and never replies.
  *
  * The official JavaScript client does not negotiate compression, which is
  * why it worked. This client does the same: no extension is offered, so
- * every frame is plain text.
+ * every frame is plain.
  *
- * It is intentionally minimal: text frames, ping/pong, close. The Realtime
- * protocol needs nothing else.
+ * It is intentionally minimal: text and binary frames, ping/pong, close.
+ * The Realtime protocol needs nothing else.
  */
 class RealtimeSocket(
     private val host: String,
     private val port: Int,
     private val path: String,
-    private val onText: (String) -> Unit,
+    private val onFrame: (opcode: Int, payload: ByteArray) -> Unit,
     private val onClosed: (Throwable?) -> Unit
 ) {
 
@@ -100,9 +98,18 @@ class RealtimeSocket(
     /** Sends a text frame (client frames must be masked). */
     fun send(text: String) {
         val output = out ?: return
-        val payload = text.toByteArray(Charsets.UTF_8)
+        try {
+            writeFrame(0x1, text.toByteArray(Charsets.UTF_8))
+        } catch (_: Throwable) {
+            // The read loop will notice the broken pipe and reconnect.
+        }
+    }
+
+    /** Writes one masked frame. */
+    private fun writeFrame(opcode: Int, payload: ByteArray) {
+        val output = out ?: return
         val header = ArrayList<Byte>(14)
-        header.add(0x81.toByte()) // FIN + text
+        header.add((0x80 or opcode).toByte()) // FIN + opcode
         val maskBit = 0x80.toByte()
         when {
             payload.size < 126 -> {
@@ -126,13 +133,9 @@ class RealtimeSocket(
         val masked = ByteArray(payload.size)
         for (i in payload.indices) masked[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
         synchronized(this) {
-            try {
-                output.write(header.toByteArray())
-                output.write(masked)
-                output.flush()
-            } catch (_: Throwable) {
-                // The read loop will notice the broken pipe and reconnect.
-            }
+            output.write(header.toByteArray())
+            output.write(masked)
+            output.flush()
         }
     }
 
@@ -155,30 +158,35 @@ class RealtimeSocket(
         var failure: Throwable? = null
         try {
             val input = raw.inputStream
-            val buffer = StringBuilder()
+            var fragments = java.io.ByteArrayOutputStream()
+            var fragmentOpcode = 0
             while (running) {
-                val opcode = readFrame(input) ?: break
-                when (opcode) {
-                    0x1 -> {
-                        if (buffer.isNotEmpty()) {
-                            onText(buffer.toString())
-                            buffer.setLength(0)
-                        } else {
-                            onText(lastText)
+                val frame = readFrame(input) ?: break
+                val opcode = frame.first
+                val payload = frame.second
+                val fin = frame.third
+                when {
+                    opcode == 0x0 -> {
+                        // continuation of a fragmented message
+                        fragments.write(payload)
+                        if (fin) {
+                            onFrame(fragmentOpcode, fragments.toByteArray())
+                            fragments = java.io.ByteArrayOutputStream()
+                            fragmentOpcode = 0
                         }
                     }
-                    0x0 -> {
-                        // continuation
-                        buffer.append(lastText)
+                    opcode == 0x1 || opcode == 0x2 -> {
+                        if (fin) {
+                            onFrame(opcode, payload)
+                        } else {
+                            fragments = java.io.ByteArrayOutputStream()
+                            fragments.write(payload)
+                            fragmentOpcode = opcode
+                        }
                     }
-                    0x2 -> {
-                        // binary frame: Realtime uses it for broadcast
-                        // payloads; the JSON inside is what matters.
-                        onText(lastText)
-                    }
-                    0x8 -> break
-                    0x9 -> sendPong()
-                    0xA -> Unit
+                    opcode == 0x8 -> break
+                    opcode == 0x9 -> sendPong(payload)
+                    opcode == 0xA -> Unit
                 }
             }
         } catch (e: Throwable) {
@@ -194,22 +202,24 @@ class RealtimeSocket(
         }
     }
 
-    private var lastText: String = ""
-
-    private fun sendPong() {
-        // A pong carries the same payload as the ping; we never ping with
-        // data, so an empty pong is enough.
+    /** Answers a server ping — a client that ignores pings gets dropped. */
+    private fun sendPong(payload: ByteArray) {
+        try {
+            writeFrame(0xA, payload)
+        } catch (_: Throwable) {
+        }
     }
 
     /**
-     * Reads one frame and returns its opcode; the payload text ends up in
-     * [lastText].
+     * Reads one frame. Returns `opcode to payload to isFinal`, or null when
+     * the stream ends.
      */
-    private fun readFrame(input: InputStream): Int? {
+    private fun readFrame(input: InputStream): Triple<Int, ByteArray, Boolean>? {
         val b0 = input.read()
         if (b0 < 0) return null
         val b1 = input.read()
         if (b1 < 0) return null
+        val fin = (b0 and 0x80) != 0
         val opcode = b0 and 0x0F
         val masked = (b1 and 0x80) != 0
         var length = (b1 and 0x7F).toLong()
@@ -241,8 +251,7 @@ class RealtimeSocket(
                 payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
             }
         }
-        lastText = String(payload, Charsets.UTF_8)
-        return opcode
+        return Triple(opcode, payload, fin)
     }
 
     private fun readLine(input: InputStream): String? {

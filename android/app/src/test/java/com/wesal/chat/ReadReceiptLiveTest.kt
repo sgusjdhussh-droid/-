@@ -15,21 +15,31 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * The read-receipt signal, proven against the real server.
+ * The account signal and the read receipt, proven against the real server.
  *
- * When one side reads a message, the other side must see the tick
- * immediately — without waiting for the next safety sweep. The server
- * broadcasts a CONTENT-FREE "read" event on the account topic of the
- * partner, and the client turns it into the tick.
+ * TWO things are checked here, and the first one is the more important:
+ *
+ *  1. THE ACCOUNT SIGNAL. The phone registers ONE token for its whole
+ *     account and listens to the single topic `nt:<token>`; the server
+ *     announces every conversation of that account there. The per-room
+ *     tokens cannot reach a conversation the phone has not discovered
+ *     yet — the very first message of a brand-new contact — so this
+ *     path is what makes the delivery truly event-driven.
+ *
+ *  2. THE READ RECEIPT. When one side reads a message, the other side
+ *     must see the tick immediately, without waiting for the next
+ *     safety sweep. The server broadcasts a CONTENT-FREE "read" event
+ *     and the client turns it into the tick.
  *
  * The test walks the whole path:
  *   1. two phone accounts are registered (the account topic only exists
  *      for a registered account),
  *   2. the second one registers its account signal token,
- *   3. a direct conversation is opened and a message is sent,
- *   4. the first side marks that message as read,
- *   5. the "read" event must arrive on the second side's topic — with
- *      the room and nothing else.
+ *   3. a direct conversation is opened,
+ *   4. the first side sends a message — the account topic must hear it,
+ *   5. the first side marks that message as read,
+ *   6. the "read" event must arrive on the account topic — with the room
+ *      and nothing else.
  *
  * It is skipped unless WESAL_LIVE=1 (CI sets it), so an offline machine
  * does not produce a false failure.
@@ -66,7 +76,7 @@ class ReadReceiptLiveTest {
     private fun tokenHash(): String = sha256Hex("wesal:v3:auth:" + UUID.randomUUID().toString())
 
     @Test
-    fun readingAMessageTellsTheOtherSideRightAway() {
+    fun theAccountSignalAndTheReadReceiptReachThePhone() {
         assumeTrue("live test disabled", System.getenv("WESAL_LIVE") == "1")
 
         val tokenB = UUID.randomUUID().toString().replace("-", "").substring(0, 32)
@@ -111,8 +121,8 @@ class ReadReceiptLiveTest {
         )
         assertTrue("register B failed: $res", res.optBoolean("ok", false))
 
-        // The account signal token of B — this is the topic the read
-        // receipt has to arrive on.
+        // The account signal token of B — this is the topic everything
+        // has to arrive on.
         res = rpc(
             "wesal_set_account_notify_token",
             JSONObject()
@@ -133,24 +143,13 @@ class ReadReceiptLiveTest {
         assertTrue("open the conversation failed: $res", res.optBoolean("ok", false))
         val room = res.getString("room_hash")
 
-        res = rpc(
-            "wesal_send_message",
-            JSONObject()
-                .put("p_room_hash", room)
-                .put("p_device_id", accA)
-                .put("p_client_msg_id", "ci_read_" + UUID.randomUUID().toString().take(8))
-                .put("p_msg_type", "text")
-                .put("p_payload_enc", "iv_placeholder:ct_placeholder")
-        )
-        assertTrue("send the message failed: $res", res.optBoolean("ok", false))
-        val messageId = res.getJSONObject("message").getLong("id")
-
+        val pings = CopyOnWriteArrayList<String>()
         val reads = CopyOnWriteArrayList<String>()
         val frames = CopyOnWriteArrayList<String>()
         val signal = RealtimeSignal(
             baseUrl = baseUrl,
             apiKey = anonKey,
-            onPing = { },
+            onPing = { roomHash -> pings.add(roomHash) },
             onRead = { roomHash -> reads.add(roomHash) },
             onFrame = { frame -> frames.add("IN: " + frame) }
         )
@@ -166,7 +165,28 @@ class ReadReceiptLiveTest {
             assertTrue("websocket did not connect", connected)
             Thread.sleep(1_200L)
 
-            // A reads the message: the server must tell B right away.
+            // --- 1) the account signal hears about a new message ---------
+            res = rpc(
+                "wesal_send_message",
+                JSONObject()
+                    .put("p_room_hash", room)
+                    .put("p_device_id", accA)
+                    .put("p_client_msg_id", "ci_read_" + UUID.randomUUID().toString().take(8))
+                    .put("p_msg_type", "text")
+                    .put("p_payload_enc", "iv_placeholder:ct_placeholder")
+            )
+            assertTrue("send the message failed: $res", res.optBoolean("ok", false))
+            val messageId = res.getJSONObject("message").getLong("id")
+
+            val pingArrived = waitFor(25_000L) { pings.isNotEmpty() }
+            assertTrue(
+                "the account signal did not hear about the message; frames=" +
+                    frames.takeLast(8).joinToString(" ||| "),
+                pingArrived
+            )
+            assertEquals("the ping carried the wrong room", room, pings[0])
+
+            // --- 2) reading it tells the other side right away -----------
             res = rpc(
                 "wesal_sync",
                 JSONObject()
@@ -179,13 +199,27 @@ class ReadReceiptLiveTest {
             assertTrue("the read sync failed: $res", res.optBoolean("ok", false))
 
             val arrived = waitFor(25_000L) { reads.isNotEmpty() }
-            if (!arrived) {
-                println(
-                    "::error title=Read live test::no read event within 25s; " +
-                        "frames=" + frames.takeLast(6).joinToString(" ||| ")
-                )
-            }
-            assertTrue("no read event arrived within 25s", arrived)
+            // The server side first: the partner must see the marker.
+            val partner = rpc(
+                "wesal_sync",
+                JSONObject()
+                    .put("p_room_hash", room)
+                    .put("p_device_id", accB)
+                    .put("p_after_rev", 0)
+                    .put("p_passive", true)
+            )
+            val seenByPartner = partner.optJSONObject("partner")
+                ?.optLong("last_read_msg_id", 0L) ?: 0L
+            assertTrue(
+                "the server did not record the read marker; frames=" +
+                    frames.takeLast(8).joinToString(" ||| "),
+                seenByPartner >= messageId
+            )
+            assertTrue(
+                "no read event arrived within 25s; partner saw " + seenByPartner +
+                    "; frames=" + frames.takeLast(8).joinToString(" ||| "),
+                arrived
+            )
             assertEquals("the read event carried the wrong room", room, reads[0])
 
             // The event must not carry anything but the room.
@@ -211,7 +245,7 @@ class ReadReceiptLiveTest {
         } catch (e: Throwable) {
             println(
                 "::error title=Read live test::exception " + e.javaClass.simpleName +
-                    ": " + e.message + " frames=" + frames.takeLast(6).joinToString(" ||| ")
+                    ": " + e.message + " frames=" + frames.takeLast(8).joinToString(" ||| ")
             )
             throw e
         } finally {

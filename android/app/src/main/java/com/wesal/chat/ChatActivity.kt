@@ -991,6 +991,9 @@ class ChatActivity : AppCompatActivity() {
             onFileClick = { msg -> handleFileClick(msg) },
             onMusicToggle = { msg -> toggleMusicMessage(msg) },
             onMusicSeek = { frac -> AudioPlayerEngine.seekToFraction(frac) },
+            // The pictures that are not in memory wait in their cached
+            // media file; they are read only when the row is shown.
+            mediaProvider = { msg -> store.cachedMediaBytes(room.roomHash, msg.mediaFile) },
         )
         adapter.myDeviceId = deviceId
         adapter.onThreadOpen = { msg -> openThreadFor(msg) }
@@ -3301,7 +3304,7 @@ class ChatActivity : AppCompatActivity() {
 
         val voiceKey = msg.clientMsgId.ifEmpty { "id_${msg.id}" }
         sb.actTranscribe.visibility =
-            if (msg.msgType == "voice" && msg.mediaBase64.isNotEmpty() && !msg.isDeleted) View.VISIBLE else View.GONE
+            if (msg.msgType == "voice" && hasMedia(msg) && !msg.isDeleted) View.VISIBLE else View.GONE
         sb.actTranscribe.text =
             if (store.getVoiceTranscript(voiceKey).isNotBlank()) "📝   النص المكتوب (اتحوّل ✓)" else "📝   تحويل الصوت إلى نص"
         sb.actTranscribe.setOnClickListener {
@@ -3310,12 +3313,14 @@ class ChatActivity : AppCompatActivity() {
         }
 
         sb.actSaveImage.visibility =
-            if (msg.msgType == "image" && msg.mediaBase64.isNotEmpty()) View.VISIBLE else View.GONE
+            if (msg.msgType == "image" && hasMedia(msg)) View.VISIBLE else View.GONE
         sb.actSaveImage.setOnClickListener {
             dlg.dismiss()
             lifecycleScope.launch {
                 val ok = withContext(Dispatchers.IO) {
-                    MediaHelper.saveImageToGallery(this@ChatActivity, msg.mediaBase64)
+                    val bytes = mediaBytesOf(msg)
+                    if (bytes == null) false
+                    else MediaHelper.saveBytesToGallery(this@ChatActivity, bytes)
                 }
                 Toast.makeText(
                     this@ChatActivity,
@@ -3352,7 +3357,7 @@ class ChatActivity : AppCompatActivity() {
         }
         // The pencil on a picture I sent: the very same editor.
         val canEditPhoto = msg.senderDeviceId == deviceId && msg.msgType == "image" &&
-            msg.mediaBase64.isNotEmpty() && msg.id > 0L
+            hasMedia(msg) && msg.id > 0L
         sb.actEditPhoto.visibility = if (canEditPhoto) View.VISIBLE else View.GONE
         sb.actEditPhoto.setOnClickListener {
             dlg.dismiss()
@@ -3381,7 +3386,7 @@ class ChatActivity : AppCompatActivity() {
     private fun maybeAutoTranscribe() {
         if (autoTranscribing) return
         val next = messages.firstOrNull {
-            it.msgType == "voice" && it.mediaBase64.isNotEmpty() && !it.isDeleted &&
+            it.msgType == "voice" && hasMedia(it) && !it.isDeleted &&
                 store.getVoiceTranscript(it.clientMsgId.ifEmpty { "id_${it.id}" }).isBlank() &&
                 it.clientMsgId.ifEmpty { "id_${it.id}" } !in autoTranscribeTried
         } ?: return
@@ -3404,7 +3409,7 @@ class ChatActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val bytes = withContext(Dispatchers.IO) {
-                    try { CryptoManager.decodeBase64(msg.mediaBase64) } catch (_: Throwable) { ByteArray(0) }
+                    mediaBytesOf(msg) ?: ByteArray(0)
                 }
                 val text = if (bytes.isEmpty()) null else AiHelper.transcribeAudio(bytes, msg.mediaMime.ifBlank { "audio/mp4" })
                 if (!text.isNullOrBlank()) {
@@ -3574,7 +3579,8 @@ class ChatActivity : AppCompatActivity() {
             onPollVote = { m, emoji -> votePoll(m, emoji) },
             onDoubleTapReact = { m -> if (!m.isDeleted && m.id > 0L) sendReaction(m, "❤️") },
             onAiNoteClick = { },
-            onFileClick = { m -> handleFileClick(m) }
+            onFileClick = { m -> handleFileClick(m) },
+            mediaProvider = { msg -> store.cachedMediaBytes(room.roomHash, msg.mediaFile) }
         )
         ta.myDeviceId = deviceId
         ta.groupSenderNames = adapter.groupSenderNames
@@ -4014,10 +4020,14 @@ class ChatActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val file = withContext(Dispatchers.IO) {
                 try {
-                    val bytes = android.util.Base64.decode(msg.mediaBase64, android.util.Base64.DEFAULT)
-                    val f = java.io.File(cacheDir, "wesal_edit_sent_${msg.clientMsgId}.jpg")
-                    java.io.FileOutputStream(f).use { it.write(bytes) }
-                    f
+                    val bytes = mediaBytesOf(msg) ?: ByteArray(0)
+                    if (bytes.isEmpty()) {
+                        null
+                    } else {
+                        val f = java.io.File(cacheDir, "wesal_edit_sent_${msg.clientMsgId}.jpg")
+                        java.io.FileOutputStream(f).use { it.write(bytes) }
+                        f
+                    }
                 } catch (_: Throwable) {
                     null
                 }
@@ -4721,14 +4731,47 @@ class ChatActivity : AppCompatActivity() {
 
     // --- Media Viewer & Voice Playback ---
 
+    /**
+     * Does this message still have its media?
+     *
+     * The bytes are either in memory or in the cached media file of
+     * the room — the cache keeps the pictures on the disk, so a long
+     * history costs no RAM.
+     */
+    private fun hasMedia(msg: ChatMessage): Boolean =
+        msg.mediaBase64.isNotEmpty() || msg.mediaFile.isNotBlank()
+
+    /** The bytes of the media of a message, from wherever they are. */
+    private fun mediaBytesOf(msg: ChatMessage): ByteArray? {
+        if (msg.mediaBase64.isNotEmpty()) {
+            return try {
+                CryptoManager.decodeBase64(msg.mediaBase64)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        return store.cachedMediaBytes(room.roomHash, msg.mediaFile)
+    }
+
     private fun openImageViewer(msg: ChatMessage) {
-        if (msg.mediaBase64.isEmpty()) return
+        if (msg.mediaBase64.isEmpty() && msg.mediaFile.isBlank()) return
         lifecycleScope.launch {
             val file = withContext(Dispatchers.IO) {
                 try {
-                    val out = File(cacheDir, "viewer_image.jpg")
-                    out.writeBytes(CryptoManager.decodeBase64(msg.mediaBase64))
-                    out
+                    // The picture is either in memory or in its cached
+                    // media file.
+                    val bytes = if (msg.mediaBase64.isNotEmpty()) {
+                        CryptoManager.decodeBase64(msg.mediaBase64)
+                    } else {
+                        store.cachedMediaBytes(room.roomHash, msg.mediaFile) ?: ByteArray(0)
+                    }
+                    if (bytes.isEmpty()) {
+                        null
+                    } else {
+                        val out = File(cacheDir, "viewer_image.jpg")
+                        out.writeBytes(bytes)
+                        out
+                    }
                 } catch (_: Throwable) {
                     null
                 }
@@ -4758,7 +4801,7 @@ class ChatActivity : AppCompatActivity() {
         // Queue: every voice note in this chat, in order — when one finishes
         // the next starts on its own, even with the app in the background.
         val voiceMsgs = messages.filter {
-            it.msgType == "voice" && it.mediaBase64.isNotEmpty() && !it.isDeleted
+            it.msgType == "voice" && hasMedia(it) && !it.isDeleted
         }
         val keys = voiceMsgs.map { it.clientMsgId.ifEmpty { "id_${it.id}" } }
         val byKey = voiceMsgs.associateBy { it.clientMsgId.ifEmpty { "id_${it.id}" } }
@@ -4768,7 +4811,16 @@ class ChatActivity : AppCompatActivity() {
         renderMessages(scrollToEnd = false)
         VoicePlayback.play(key, keys) { k ->
             val m = byKey[k] ?: return@play null
-            MediaHelper.writeTempAudio(this, k, m.mediaBase64, m.mediaMime)
+            if (m.mediaBase64.isNotEmpty()) {
+                MediaHelper.writeTempAudio(this, k, m.mediaBase64, m.mediaMime)
+            } else {
+                // The voice note is not in memory: it waits in its
+                // cached media file.
+                val bytes = store.cachedMediaBytes(room.roomHash, m.mediaFile)
+                if (bytes != null) {
+                    MediaHelper.writeTempAudioBytes(this, k, bytes, m.mediaMime)
+                }
+            }
         }
         VoicePlayback.setSpeed(voiceSpeedValues[store.getVoiceSpeedIndex()])
         startPlaybackTick()

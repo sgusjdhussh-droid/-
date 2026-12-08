@@ -55,10 +55,31 @@ class StatusViewerActivity : AppCompatActivity() {
         owner = StatusRepository.ownerByHash(ownerHash)
         val current = owner
         if (current == null || current.items.isEmpty()) {
-            finish()
+            // The list of statuses can be empty when the screen was
+            // opened straight from a chat (or after the cache was
+            // dropped) — then we fetch it once before giving up.
+            if (ownerHash.isNotBlank()) {
+                lifecycleScope.launch {
+                    val refreshed = StatusRepository.refresh(store)
+                    val again = StatusRepository.ownerByHash(ownerHash)
+                        ?: refreshed.owners.firstOrNull { it.ownerHash == ownerHash }
+                    if (again == null || again.items.isEmpty()) {
+                        finish()
+                    } else {
+                        owner = again
+                        startWatching(again)
+                    }
+                }
+            } else {
+                finish()
+            }
             return
         }
+        startWatching(current)
+    }
 
+    /** The common part: the segments, the name and the first status. */
+    private fun startWatching(current: OwnerStatuses) {
         AudioPlayerEngine.init(this)
         AudioPlayerEngine.onPlaybackError = { reason ->
             Toast.makeText(this, reason, Toast.LENGTH_LONG).show()

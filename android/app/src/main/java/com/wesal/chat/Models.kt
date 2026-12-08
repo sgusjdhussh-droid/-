@@ -189,7 +189,19 @@ data class ChatMessage(
     val sendState: SendState = SendState.SENT,
     val decryptFailed: Boolean = false,
     /** Local only: how far the picture got on its way up (0..100). */
-    val sendProgress: Int = 0
+    val sendProgress: Int = 0,
+    /**
+     * The name of the cached media file of this message (inside the
+     * folder of its room).
+     *
+     * The bytes of a picture are NOT kept in the cache JSON: a chat
+     * with a few dozen pictures produced a cache file of hundreds of
+     * megabytes, and reading that file in one piece could kill the
+     * app — the chat looked like it "reloads from scratch" (or worse)
+     * every time it was opened. The bytes live in their own file and
+     * are read only when the picture is really shown.
+     */
+    val mediaFile: String = ""
 ) {
     fun summaryPreview(): String = when {
         callJson.isNotBlank() -> "📞 مكالمة صوتية"
@@ -281,6 +293,7 @@ data class ChatMessage(
         put("createdAtMs", createdAtMs)
         put("sendState", sendState.name)
         put("decryptFailed", decryptFailed)
+        if (mediaFile.isNotBlank()) put("mediaFile", mediaFile)
     }
 
     companion object {
@@ -334,7 +347,8 @@ data class ChatMessage(
                 locLng = o.optDouble("locLng", 0.0),
                 createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
                 sendState = state,
-                decryptFailed = o.optBoolean("decryptFailed", false)
+                decryptFailed = o.optBoolean("decryptFailed", false),
+                mediaFile = o.optString("mediaFile", "")
             )
         }
     }
@@ -460,6 +474,24 @@ data class FriendRequestUser(
     )
 }
 
+/**
+ * One ACCEPTED friend — the audience of a status.
+ *
+ * The list comes from the server, because only the server knows who
+ * really accepted the request; a DM or a contact on the phone is not
+ * a friendship.
+ */
+data class StatusFriend(
+    val phoneHash: String,
+    val displayName: String,
+    val phoneDisplay: String = "",
+    val about: String = "",
+    val identityPubSpki: String,
+    val isOnline: Boolean = false,
+    val lastSeenAtMs: Long = 0L,
+    val activeStatuses: Int = 0
+)
+
 /** View/like stats for one status (social layer, ids only — content stays E2EE). */
 data class StatusSocial(
     val statusId: Long,
@@ -581,9 +613,14 @@ object MediaRules {
     fun isVideo(msg: ChatMessage): Boolean =
         msg.msgType == "file" && msg.mediaMime.startsWith("video/", ignoreCase = true)
 
-    /** The picture of a message: an image, or the frame of a video. */
+    /**
+     * A message shows a picture when it has one — either in memory or
+     * in its cached media file (the cache keeps the bytes on disk, so
+     * a picture that is not on the screen right now costs nothing).
+     */
     fun hasPicture(msg: ChatMessage): Boolean =
-        (msg.msgType == "image" || isVideo(msg)) && msg.mediaBase64.isNotEmpty()
+        (msg.msgType == "image" || isVideo(msg)) &&
+            (msg.mediaBase64.isNotEmpty() || msg.mediaFile.isNotBlank())
 }
 
 sealed class ApiResult<out T> {

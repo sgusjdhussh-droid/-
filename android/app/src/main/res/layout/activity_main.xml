@@ -621,55 +621,6 @@
                 android:clipToPadding="false"
                 android:paddingTop="6dp"
                 android:paddingBottom="24dp" />
-            <!-- 2) Statuses get their own place (their own tab). -->
-            <LinearLayout
-                android:id="@+id/statusSection"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="16dp"
-                    android:paddingTop="4dp"
-                    android:paddingBottom="2dp">
-
-                    <TextView
-                        style="@style/Widget.Wesal.SectionTitle"
-                        android:text="الحالات" />
-
-                    <View
-                        android:layout_width="0dp"
-                        android:layout_height="1dp"
-                        android:layout_weight="1" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnAddMyStatus"
-                        style="@style/Widget.Wesal.Button.Quiet"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:text="＋ حالتك" />
-                </LinearLayout>
-
-                <HorizontalScrollView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingHorizontal="12dp"
-                    android:paddingTop="4dp"
-                    android:scrollbars="none">
-
-                    <LinearLayout
-                        android:id="@+id/statusList"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal" />
-                </HorizontalScrollView>
-            </LinearLayout>
-
             <!-- Bottom navigation: one solid bar. The new-chat button lives
                  fully inside it (icon + label), never as a clipped overlay. -->
             <LinearLayout
@@ -685,7 +636,8 @@
                 android:paddingHorizontal="6dp"
                 android:paddingVertical="5dp">
 
-                <!-- RTL order: current section, friends, new chat, groups, discover. -->
+                <!-- RTL order: current section, friends, new chat, groups,
+                     discover, statuses. -->
                 <LinearLayout
                     android:id="@+id/navChats"
                     style="@style/Widget.Wesal.BottomNavItem"
@@ -782,6 +734,41 @@
                     <TextView
                         style="@style/Widget.Wesal.BottomNavLabel"
                         android:text="اكتشف" />
+                </LinearLayout>
+
+                <!-- The statuses: their own tab, so they are not buried
+                     under the chat list any more. -->
+                <LinearLayout
+                    android:id="@+id/navStatus"
+                    style="@style/Widget.Wesal.BottomNavItem"
+                    android:layout_weight="1">
+
+                    <FrameLayout
+                        android:layout_width="30dp"
+                        android:layout_height="26dp">
+
+                        <ImageView
+                            android:layout_width="25dp"
+                            android:layout_height="25dp"
+                            android:contentDescription="الحالات"
+                            android:src="@drawable/ic_status_nav" />
+
+                        <TextView
+                            android:id="@+id/tvStatusBadge"
+                            android:layout_width="15dp"
+                            android:layout_height="15dp"
+                            android:layout_gravity="top|end"
+                            android:background="@drawable/bg_bell_badge"
+                            android:gravity="center"
+                            android:textColor="#FFFFFF"
+                            android:textSize="9sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </FrameLayout>
+
+                    <TextView
+                        style="@style/Widget.Wesal.BottomNavLabel"
+                        android:text="الحالة" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>

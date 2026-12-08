@@ -1420,6 +1420,43 @@ class LocalStore(context: Context) {
         prefs.edit().putLong("rev_$roomHash", rev).apply()
     }
 
+    /**
+     * The cached media of a room lives in its own folder: one file per
+     * message.
+     *
+     * The cache JSON itself stays small this way. It used to carry the
+     * whole picture inside it, so a chat with a few dozen pictures
+     * wrote a file of hundreds of megabytes — and every open of that
+     * chat had to read the whole thing into memory in one piece,
+     * which is exactly what made the chat look like it "reloads from
+     * scratch" (and sometimes crash the app).
+     */
+    private fun mediaDir(roomHash: String): File = File(cacheDir, "media_$roomHash")
+
+    /**
+     * The name of the media file of one message.
+     *
+     * The content is part of the name: an edited picture gets its own
+     * file, and the old one is removed with the rest.
+     */
+    private fun mediaKey(m: ChatMessage): String {
+        val raw = m.clientMsgId.ifBlank { "id_${m.id}_${m.createdAtMs}" }
+        val base = raw.replace(Regex("[^A-Za-z0-9_.-]"), "_").take(60)
+        val tag = "${m.mediaBase64.length}_${Integer.toHexString(m.mediaBase64.hashCode())}"
+        return "${base}_$tag"
+    }
+
+    /** The cached media of one message, read from its own file. */
+    fun cachedMediaBytes(roomHash: String, mediaFile: String): ByteArray? {
+        if (mediaFile.isBlank()) return null
+        return try {
+            val f = File(mediaDir(roomHash), mediaFile)
+            if (f.exists() && f.length() > 0L) f.readBytes() else null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     @Synchronized
     fun loadCachedMessages(roomHash: String): List<ChatMessage> {
         val f = File(cacheDir, "$roomHash.json")
@@ -1427,11 +1464,41 @@ class LocalStore(context: Context) {
         return try {
             val arr = JSONArray(f.readText())
             val out = ArrayList<ChatMessage>(arr.length())
+            val dir = mediaDir(roomHash)
+            // The media of the newest messages is put back into memory;
+            // the rest stays on the disk and is read when it is shown.
+            var budget = CACHE_MEDIA_MEMORY_BYTES
             for (i in 0 until arr.length()) {
                 // v1.69: skip a single corrupt cached message instead of
                 // dropping the room's whole cached history.
                 try {
-                    out.add(ChatMessage.fromCacheJson(arr.getJSONObject(i)))
+                    val o = arr.getJSONObject(i)
+                    val msg = ChatMessage.fromCacheJson(o)
+                    val name = o.optString("mediaFile", "")
+                    if (name.isBlank()) {
+                        out.add(msg)
+                        continue
+                    }
+                    val mf = File(dir, name)
+                    if (!mf.exists() || mf.length() <= 0L) {
+                        out.add(msg.copy(mediaFile = ""))
+                        continue
+                    }
+                    val size = mf.length().toInt()
+                    if (size <= budget) {
+                        budget -= size
+                        out.add(
+                            msg.copy(
+                                mediaBase64 = android.util.Base64.encodeToString(
+                                    mf.readBytes(),
+                                    android.util.Base64.NO_WRAP
+                                ),
+                                mediaFile = name
+                            )
+                        )
+                    } else {
+                        out.add(msg.copy(mediaFile = name))
+                    }
                 } catch (_: Throwable) {
                 }
             }
@@ -1446,8 +1513,56 @@ class LocalStore(context: Context) {
         try {
             // Keep latest 300 messages cached to keep app storage crisp and fast
             val slice = if (messages.size > 300) messages.takeLast(300) else messages
+            val dir = mediaDir(roomHash)
+            val used = HashSet<String>()
             val arr = JSONArray()
-            slice.forEach { arr.put(it.toCacheJson()) }
+            for (m in slice) {
+                val obj = m.toCacheJson()
+                if (m.mediaBase64.isNotEmpty()) {
+                    val key = mediaKey(m)
+                    val saved = try {
+                        dir.mkdirs()
+                        val mf = File(dir, key)
+                        if (!mf.exists() || mf.length() == 0L) {
+                            // Write-then-rename: a process kill in the
+                            // middle can never leave a truncated
+                            // picture behind.
+                            val tmp = File(dir, key + ".part")
+                            tmp.writeBytes(CryptoManager.decodeBase64(m.mediaBase64))
+                            if (!tmp.renameTo(mf)) {
+                                tmp.copyTo(mf, overwrite = true)
+                                tmp.delete()
+                            }
+                        }
+                        mf.length() > 0L
+                    } catch (_: Throwable) {
+                        false
+                    }
+                    if (saved) {
+                        used.add(key)
+                        obj.put("mediaFile", key)
+                        // The bytes are in their own file now.
+                        obj.put("mediaBase64", "")
+                    } else if (m.mediaFile.isNotBlank()) {
+                        // The file could not be written: the old one
+                        // stays, and the bytes stay in the JSON too.
+                        used.add(m.mediaFile)
+                    }
+                } else if (m.mediaFile.isNotBlank()) {
+                    // The picture is on the disk only (it was too big to
+                    // keep in memory): its file must survive.
+                    used.add(m.mediaFile)
+                }
+                arr.put(obj)
+            }
+            // The media of messages that are not in the list any more is
+            // removed: the folder must not grow without an end.
+            try {
+                dir.listFiles()?.forEach { f ->
+                    if (!used.contains(f.name)) f.delete()
+                }
+            } catch (_: Throwable) {
+            }
             val tmp = File(cacheDir, "$roomHash.tmp")
             val dst = File(cacheDir, "$roomHash.json")
             tmp.writeText(arr.toString())
@@ -1461,10 +1576,22 @@ class LocalStore(context: Context) {
 
     fun clearCachedMessages(roomHash: String) {
         File(cacheDir, "$roomHash.json").delete()
+        try {
+            mediaDir(roomHash).deleteRecursively()
+        } catch (_: Throwable) {
+        }
         setLastRev(roomHash, 0L)
     }
 
     companion object {
+        /**
+         * How many bytes of cached media are put back into memory when
+         * a chat is opened. The rest stays on the disk and is read when
+         * the picture is really shown — a chat with a long history of
+         * pictures must not cost hundreds of megabytes of RAM.
+         */
+        private const val CACHE_MEDIA_MEMORY_BYTES = 16 * 1024 * 1024
+
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_DISPLAY_NAME = "display_name"
         private const val KEY_ABOUT = "about_bio"

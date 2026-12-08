@@ -1212,6 +1212,43 @@ object SupabaseApi {
 
     // --- Discover people + friend requests + status views/likes ---
 
+    /**
+     * The accepted friends — the only people a status may be shared
+     * with, and the only people whose statuses are shown.
+     *
+     * The server knows the truth here (a request that was really
+     * accepted); a DM or a contact on the phone is not a friendship.
+     */
+    suspend fun listFriends(myPhoneHash: String, authTokenHash: String): ApiResult<List<StatusFriend>> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+        }
+        return when (val res = callRpc("wesal_list_friends", body)) {
+            is ApiResult.Success -> {
+                val arr = res.data.optJSONArray("friends") ?: JSONArray()
+                val out = ArrayList<StatusFriend>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val u = arr.optJSONObject(i) ?: continue
+                    out.add(
+                        StatusFriend(
+                            phoneHash = u.optString("phone_hash", ""),
+                            displayName = u.optString("display_name", ""),
+                            phoneDisplay = u.optString("phone_display", ""),
+                            about = u.optString("about", ""),
+                            identityPubSpki = u.optString("identity_pub_spki", ""),
+                            isOnline = u.optBoolean("is_online", false),
+                            lastSeenAtMs = TimeFormatter.parseIsoMs(u.optString("last_seen_at", "")),
+                            activeStatuses = u.optInt("active_statuses", 0)
+                        )
+                    )
+                }
+                ApiResult.Success(out)
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
     suspend fun listDirectory(myPhoneHash: String, authTokenHash: String, limit: Int = 100): ApiResult<List<DirectoryUser>> {
         val body = JSONObject().apply {
             put("p_phone_hash", myPhoneHash)

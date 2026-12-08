@@ -159,6 +159,12 @@ class RoomsAdapter(
                 b.tvUnread.visibility = View.GONE
             }
 
+            // The coloured frame: a conversation with something unread
+            // in it keeps a coloured border until it is opened and read.
+            b.root.setBackgroundResource(
+                if (room.unreadCount > 0) R.drawable.bg_room_unread else R.drawable.bg_card
+            )
+
             b.root.setOnClickListener { onClick(room) }
             b.root.setOnLongClickListener {
                 onLongClick(room)

@@ -1,0 +1,234 @@
+package com.wesal.chat
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.wesal.chat.databinding.ActivityStatusesBinding
+import com.wesal.chat.databinding.ItemStatusOwnerBinding
+import kotlinx.coroutines.launch
+
+/**
+ * The statuses of my people — a screen of its own.
+ *
+ * It used to be a thin strip at the very bottom of the home screen,
+ * UNDER the chat list, which is exactly why nobody found it: you had
+ * to scroll past every conversation to reach it, and your own status
+ * was the first thing in that strip, so it was the easiest thing to
+ * miss. The bottom bar has a tab for it now.
+ *
+ * The first row is ALWAYS «حالتك»:
+ *   * with a status  → tap opens it (and you can delete it),
+ *   * without one   → tap posts a new one.
+ * After it come the friends who posted something, the ones you have
+ * not watched first.
+ *
+ * Only ACCEPTED friends are in the list: the server hands over the
+ * statuses of the people who really are friends and nobody else.
+ */
+class StatusesActivity : AppCompatActivity() {
+
+    private lateinit var b: ActivityStatusesBinding
+    private lateinit var store: LocalStore
+
+    /** My own status first, then the friends. */
+    private var rows: List<StatusFeed.Row> = emptyList()
+    private val adapter = StatusOwnerAdapter()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // The night mode comes from Settings and must be applied before
+        // the views inflate.
+        setTheme(WesalTheme.themeRes(this))
+        b = ActivityStatusesBinding.inflate(layoutInflater)
+        setContentView(b.root)
+        SafeInsets.apply(b.root)
+        store = LocalStore(this)
+
+        b.rvStatuses.layoutManager = LinearLayoutManager(this)
+        b.rvStatuses.adapter = adapter
+
+        b.btnStatusesBack.setOnClickListener { finish() }
+        b.btnAddStatusTop.setOnClickListener { openComposer() }
+
+        Motion.pressable(b.btnStatusesBack)
+        Motion.pressable(b.btnAddStatusTop)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        renderRows()
+        fetchFresh()
+    }
+
+    /** Builds the rows from what the home screen already knows. */
+    private fun renderRows() {
+        rows = StatusFeed.rows(
+            myHash = store.getMyPhoneHash(),
+            owners = StatusRepository.owners,
+            isSeen = { store.isStatusOwnerSeen(it) }
+        )
+        adapter.notifyDataSetChanged()
+
+        val friendsWithStatus = rows.count { !it.mine && it.hasStatus }
+        val mineHasStatus = rows.firstOrNull()?.hasStatus == true
+        UiKit.bindEmptyState(
+            b.emptyStatuses,
+            R.drawable.ic_chat_nav,
+            "مفيش حالات دلوقتي",
+            "لما حد من أصحابك ينشر حالة هتلاقيها هنا — ولو عايز تنشر حالتك دوس «＋ حالتك».",
+            "＋ انشر حالتك"
+        ) { openComposer() }
+        b.emptyStatuses.root.visibility =
+            if (friendsWithStatus == 0 && !mineHasStatus) View.VISIBLE else View.GONE
+    }
+
+    /**
+     * Fetches the fresh list in the background.
+     *
+     * The rows are built first from what the home screen already knows,
+     * so the screen is never blank while the network is slow.
+     */
+    private fun fetchFresh() {
+        if (!store.isPhoneRegistered()) return
+        lifecycleScope.launch {
+            val refreshed = StatusRepository.refresh(store)
+            StatusRepository.owners = refreshed.owners
+            renderRows()
+        }
+    }
+
+    /** My past statuses (kept locally after they expire from the server). */
+    private fun showStatusArchive() {
+        val entries = store.getStatusArchive()
+        if (entries.isEmpty()) {
+            Toast.makeText(this, "أرشيف حالاتك فاضي — أي حالة تنشرها هتتحفظ هنا بعد ما تخلص 🗂", Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = entries.map { (kind, text, at) ->
+            val icon = when (kind) {
+                "photo" -> "📷"
+                "video" -> "🎬"
+                "music" -> "🎵"
+                "voice" -> "🎤"
+                else -> "✍️"
+            }
+            val body = text.replace("\n", " ").take(50).ifBlank { "حالة" }
+            val whenText = if (at > 0) TimeFormatter.formatRoomListTime(at) else ""
+            "$icon $body  ·  $whenText"
+        }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🗂 أرشيف حالاتي (${entries.size})")
+            .setItems(labels) { _, which ->
+                val (kind, text, _) = entries[which]
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("حالة سابقة")
+                    .setMessage(
+                        when (kind) {
+                            "photo" -> "📷 صورة" + if (text.isNotBlank()) "\n\n$text" else ""
+                            "video" -> "🎬 فيديو" + if (text.isNotBlank()) "\n\n$text" else ""
+                            "music" -> "🎵 أغنية\n$text"
+                            "voice" -> "🎤 حالة صوتية" + if (text.isNotBlank()) "\n\n$text" else ""
+                            else -> text.ifBlank { "✍️ حالة نصية" }
+                        }
+                    )
+                    .setPositiveButton("تمام", null)
+                    .show()
+            }
+            .setNeutralButton("🗑 مسح الأرشيف") { _, _ ->
+                store.clearStatusArchive()
+                Toast.makeText(this, "اتمسح الأرشيف", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun openComposer() {
+        startActivity(Intent(this, AddStatusActivity::class.java))
+    }
+
+    private fun openViewer(ownerHash: String) {
+        startActivity(
+            Intent(this, StatusViewerActivity::class.java)
+                .putExtra(StatusViewerActivity.EXTRA_OWNER_HASH, ownerHash)
+        )
+    }
+
+    private inner class StatusOwnerAdapter : RecyclerView.Adapter<StatusOwnerAdapter.VH>() {
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val binding = ItemStatusOwnerBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+            return VH(binding)
+        }
+
+        override fun onBindViewHolder(holder: VH, position: Int) = holder.bind(rows[position])
+
+        override fun getItemCount(): Int = rows.size
+
+        inner class VH(private val b: ItemStatusOwnerBinding) : RecyclerView.ViewHolder(b.root) {
+            fun bind(row: StatusFeed.Row) {
+                val letter = row.ownerName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
+                b.tvStatusName.text = row.ownerName
+                b.tvStatusAvatar.text = letter
+                UiKit.avatarGradient(b.tvStatusAvatar, row.ownerHash)
+
+                val photo = if (row.mine && store.hasProfilePhoto()) {
+                    runCatching {
+                        android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath)
+                    }.getOrNull()
+                } else {
+                    store.avatarBitmap(row.ownerHash)
+                }
+                if (photo != null) {
+                    b.imgStatusAvatar.setImageBitmap(photo)
+                    b.imgStatusAvatar.visibility = View.VISIBLE
+                } else {
+                    b.imgStatusAvatar.visibility = View.GONE
+                }
+
+                // The ring only means something when there IS a status.
+                b.viewStatusRing.visibility = if (row.hasStatus) View.VISIBLE else View.GONE
+                b.viewStatusRing.setBackgroundResource(
+                    if (row.seen) R.drawable.bg_status_ring_seen else R.drawable.bg_status_ring
+                )
+
+                b.tvStatusHint.text = when {
+                    row.mine && !row.hasStatus -> "اضغط لنشر حالة جديدة"
+                    row.mine -> "${row.itemCount} حالة منشورة"
+                    row.seen -> "شوهدت حالته"
+                    else -> "حالة جديدة — اضغط تشوفها"
+                }
+
+                // The «+» only shows on your own row, and only when you
+                // have nothing posted right now.
+                b.tvStatusAdd.visibility = if (row.mine && !row.hasStatus) View.VISIBLE else View.GONE
+
+                b.root.setOnClickListener {
+                    if (row.mine && !row.hasStatus) openComposer() else openViewer(row.ownerHash)
+                }
+                // A long press on your own row opens the archive of the
+                // statuses you already posted.
+                b.root.setOnLongClickListener {
+                    if (row.mine) {
+                        showStatusArchive()
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        fun intent(ctx: Context): Intent = Intent(ctx, StatusesActivity::class.java)
+    }
+}

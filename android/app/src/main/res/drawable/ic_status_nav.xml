@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The statuses tab: a ring with a dot in the middle — a story. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,2.5A9.5,9.5 0 1,0 12,21.5A9.5,9.5 0 1,0 12,2.5"
+        android:strokeColor="@color/brand_primary"
+        android:strokeWidth="2" />
+    <path
+        android:fillColor="@color/brand_primary"
+        android:pathData="M12,8.2A3.8,3.8 0 1,0 12,15.8A3.8,3.8 0 1,0 12,8.2" />
+</vector>

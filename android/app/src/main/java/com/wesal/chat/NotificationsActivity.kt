@@ -107,7 +107,39 @@ class NotificationsActivity : AppCompatActivity() {
                 b.emptyNotif.root.visibility = if (anyContent) View.GONE else View.VISIBLE
                 return@launch
             }
-            // 1) incoming friend requests
+            // 1) the conversations nobody read yet — the same number
+            //    the red badge on the bell shows, so the badge is never
+            //    a mystery: whatever it counts is listed right here.
+            val unreadRooms = store.getRooms()
+                .filter { !it.archived && it.unreadCount > 0 }
+                .sortedByDescending { it.lastMessageAt }
+            if (unreadRooms.isNotEmpty()) {
+                sectionTitle("💬 رسائل غير مقروءة (${unreadRooms.size})")
+                for (room in unreadRooms) {
+                    rowCard {
+                        addView(line(room.effectiveTitle(), bold = true))
+                        val preview = room.lastPreview.ifBlank { "محادثة جديدة" }
+                        addView(subLine("$preview • ${room.unreadCount} رسالة"))
+                        val btn = MaterialButton(this@NotificationsActivity).apply {
+                            text = "فتح المحادثة"
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = dp(8) }
+                            Motion.pressable(this)
+                            setOnClickListener {
+                                startActivity(
+                                    Intent(this@NotificationsActivity, ChatActivity::class.java)
+                                        .putExtra(ChatActivity.EXTRA_ROOM_HASH, room.roomHash)
+                                )
+                            }
+                        }
+                        addView(btn)
+                    }
+                }
+            }
+
+            // 2) incoming friend requests
             val requests = when (val r = SupabaseApi.listFriendRequests(myHash, auth)) {
                 is ApiResult.Success -> r.data
                 is ApiResult.Error -> emptyList()
@@ -144,7 +176,7 @@ class NotificationsActivity : AppCompatActivity() {
                 }
             }
 
-            // 2) my status interactions (views & likes)
+            // 3) my status interactions (views & likes)
             val myItems = StatusRepository.owners.firstOrNull { it.mine }?.items.orEmpty()
             if (myItems.isNotEmpty()) {
                 val socials = when (val s = SupabaseApi.statusSocial(myHash, auth, myItems.map { it.post.id }.filter { it > 0L })) {

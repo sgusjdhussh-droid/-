@@ -119,7 +119,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     refreshSettingsAvatar()
-                    renderStatusRow()
                     uploadPublicAvatar()
                     Toast.makeText(this@MainActivity, "تم تعيين صورتك الشخصية ✓", Toast.LENGTH_SHORT).show()
                 } else {
@@ -520,6 +519,9 @@ class MainActivity : AppCompatActivity() {
         applyGhostModeIfNeeded()
         flushDueScheduledGlobal()
         refreshStatuses()
+        // The badge on the «الحالة» tab is drawn from what we already
+        // know — it must not wait for the network.
+        updateStatusBadge()
         updateBellBadge()
         updateOfflineBar()
         // The app is open: the launcher badge goes away.
@@ -580,6 +582,7 @@ class MainActivity : AppCompatActivity() {
         Motion.pressable(b.navFriends)
         Motion.pressable(b.navGroups)
         Motion.pressable(b.navDiscover)
+        Motion.pressable(b.navStatus)
         Motion.pressable(b.btnNavNewChat)
         b.btnAddFriend.setOnClickListener { showAddFriendSheet() }
         b.btnContacts.setOnClickListener {
@@ -977,11 +980,9 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, AiChatActivity::class.java))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
-        // The statuses have their own place under the chat list.
-        b.btnAddMyStatus.setOnClickListener { showPostStatusSheet() }
-        b.statusSection.visibility = View.VISIBLE
         showChatsHome()
-        // Bottom navigation order: chats (current) | friends | new chat | groups | discover.
+        // Bottom navigation order: chats (current) | friends | new chat | groups |
+        // discover | statuses.
         b.navChats.setOnClickListener {
             b.rvRooms.scrollToPosition(0)
         }
@@ -995,6 +996,12 @@ class MainActivity : AppCompatActivity() {
         }
         b.navDiscover.setOnClickListener {
             startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_DISCOVER))
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
+        // The statuses have their own tab: they used to be a thin strip
+        // under the chat list, which is why nobody found them.
+        b.navStatus.setOnClickListener {
+            startActivity(StatusesActivity.intent(this))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
         b.navNewChat.setOnClickListener { showAddFriendSheet() }
@@ -1110,6 +1117,8 @@ class MainActivity : AppCompatActivity() {
         // follows it on every poll.
         updateOfflineBar()
         val rooms = store.getRooms()
+        // The red badge counts what is waiting — so it follows the list.
+        refreshBellBadgeLocal()
         val archivedCount = rooms.count { it.archived }
         if (archivedCount > 0 || showingArchivedRooms) {
             b.btnArchivedEntry.visibility = View.VISIBLE
@@ -2004,7 +2013,7 @@ class MainActivity : AppCompatActivity() {
         if (!force && nowMs - lastStatusRefreshMs < if (store.isDataSaver()) 300_000L else 30_000L) return
         lastStatusRefreshMs = nowMs
         if (!store.isPhoneRegistered()) {
-            renderStatusRow()
+            updateStatusBadge()
             return
         }
         lifecycleScope.launch {
@@ -2022,222 +2031,30 @@ class MainActivity : AppCompatActivity() {
             }
             statusOwners = refreshed.owners
             StatusRepository.owners = refreshed.owners
-            renderStatusRow()
+            updateStatusBadge()
         }
     }
 
-    private fun renderStatusRow() {
+    /**
+     * The little red number on the «الحالة» tab: how many friends have
+     * a status you have not watched yet.
+     */
+    private fun updateStatusBadge() {
         if (!::b.isInitialized) return
-        b.statusList.removeAllViews()
-        val density = resources.displayMetrics.density
-        fun dp(v: Int) = (v * density).toInt()
-
-        // My status circle (always first)
-        val myItems = statusOwners.firstOrNull { it.mine }
-        val myCircle = buildStatusCircle(
-            label = "حالتك",
-            seed = store.getMyPhoneHash().ifBlank { "me" },
-            letter = store.getDisplayName().trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و",
-            hasStatus = myItems != null,
-            isMine = true
-        ) {
-            if (myItems != null) openStatusViewer(myItems.ownerHash) else showPostStatusSheet()
-        }
-        myCircle.setOnLongClickListener {
-            showStatusArchive()
-            true
-        }
-        b.statusList.addView(myCircle)
-
-        // Unseen stories first (bright ring), watched ones after (grey ring)
-        val others = statusOwners.filter { !it.mine }
-            .sortedBy { if (store.isStatusOwnerSeen(it.ownerHash)) 1 else 0 }
-        for (owner in others) {
-            val circle = buildStatusCircle(
-                label = owner.ownerName,
-                seed = owner.ownerHash,
-                letter = owner.ownerName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و",
-                hasStatus = true,
-                isMine = false,
-                seen = store.isStatusOwnerSeen(owner.ownerHash)
-            ) { openStatusViewer(owner.ownerHash) }
-            b.statusList.addView(circle)
-        }
-    }
-
-    private fun buildStatusCircle(
-        label: String,
-        seed: String,
-        letter: String,
-        hasStatus: Boolean,
-        isMine: Boolean,
-        seen: Boolean = false,
-        onClick: () -> Unit
-    ): View {
-        val density = resources.displayMetrics.density
-        fun dp(v: Int) = (v * density).toInt()
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = android.view.Gravity.CENTER_HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(dp(72), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = dp(10)
-            }
-            Motion.pressable(this)
-            setOnClickListener { onClick() }
-        }
-        val frame = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(62), dp(62))
-        }
-        if (hasStatus) {
-            frame.addView(View(this).apply {
-                layoutParams = FrameLayout.LayoutParams(dp(62), dp(62))
-                // WhatsApp-style: bright ring = unseen, grey ring = already watched
-                setBackgroundResource(if (seen) R.drawable.bg_status_ring_seen else R.drawable.bg_status_ring)
-            })
-        }
-        val avatar = TextView(this).apply {
-            text = letter
-            textSize = 22f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            gravity = android.view.Gravity.CENTER
-            setTextColor(android.graphics.Color.WHITE)
-            setBackgroundResource(R.drawable.bg_avatar_circle)
-            layoutParams = FrameLayout.LayoutParams(dp(54), dp(54), android.view.Gravity.CENTER)
-        }
-        UiKit.avatarGradient(avatar, seed)
-        frame.addView(avatar)
-        val circlePhoto = when {
-            isMine && store.hasProfilePhoto() ->
-                runCatching { android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath) }.getOrNull()
-            else -> store.avatarBitmap(seed)
-        }
-        if (circlePhoto != null) {
-            val bmp = circlePhoto
-            run {
-                val photo = com.google.android.material.imageview.ShapeableImageView(this).apply {
-                    setImageBitmap(bmp)
-                    scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-                    shapeAppearanceModel = shapeAppearanceModel.toBuilder()
-                        .setAllCorners(
-                            com.google.android.material.shape.CornerFamily.ROUNDED,
-                            dp(27).toFloat()
-                        )
-                        .build()
-                    layoutParams = FrameLayout.LayoutParams(dp(54), dp(54), android.view.Gravity.CENTER)
-                }
-                frame.addView(photo)
-            }
-        }
-        if (isMine) {
-            frame.addView(TextView(this).apply {
-                text = "+"
-                textSize = 14f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                gravity = android.view.Gravity.CENTER
-                setTextColor(android.graphics.Color.WHITE)
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(ContextCompat.getColor(this@MainActivity, R.color.accent_pink))
-                    setStroke(dp(2), android.graphics.Color.WHITE)
-                }
-                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), android.view.Gravity.BOTTOM or android.view.Gravity.END)
-                setOnClickListener { showPostStatusSheet() }
-            })
-        }
-        container.addView(frame)
-        container.addView(TextView(this).apply {
-            text = label
-            textSize = 11f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            gravity = android.view.Gravity.CENTER
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
-            layoutParams = LinearLayout.LayoutParams(dp(68), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(4)
-            }
-        })
-        return container
-    }
-
-    private fun openStatusViewer(ownerHash: String) {
-        startActivity(
-            Intent(this, StatusViewerActivity::class.java)
-                .putExtra(StatusViewerActivity.EXTRA_OWNER_HASH, ownerHash)
+        val unseen = StatusFeed.unseenCount(
+            myHash = store.getMyPhoneHash(),
+            owners = statusOwners,
+            isSeen = { store.isStatusOwnerSeen(it) }
         )
-        overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-    }
-
-    private fun showPostStatusSheet() {
-        if (!store.isPhoneRegistered()) {
-            Toast.makeText(this, "سجّل برقم الهاتف أولاً", Toast.LENGTH_SHORT).show()
-            return
-        }
-        // The full "add status" screen: text, song, collage, voice, AI
-        // picture and the phone's gallery.
-        startActivity(Intent(this, AddStatusActivity::class.java))
-        overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-    }
-
-    /** Who can see this status? Keys are only wrapped for the chosen audience. */
-    private fun askStatusAudience(content: StatusContent) {
-        StatusPublisher.askAudience(this, store, content) { askStatusDuration(it) }
-    }
-
-    private fun askStatusDuration(content: StatusContent) {
-        StatusPublisher.askDuration(this, content) { c, hours -> uploadStatus(c, hours) }
-    }
-
-    private fun uploadStatus(content: StatusContent, hours: Int) {
-        StatusPublisher.publish(this, store, content, hours) { ok ->
-            if (ok) refreshStatuses(force = true)
+        if (unseen > 0) {
+            b.tvStatusBadge.text = if (unseen > 99) "99+" else unseen.toString()
+            b.tvStatusBadge.visibility = View.VISIBLE
+        } else {
+            b.tvStatusBadge.visibility = View.GONE
         }
     }
 
     /** My past statuses (kept locally after they expire from the server). */
-    private fun showStatusArchive() {
-        val entries = store.getStatusArchive()
-        if (entries.isEmpty()) {
-            Toast.makeText(this, "أرشيف حالاتك فاضي — أي حالة تنشرها هتتحفظ هنا بعد ما تخلص 🗂", Toast.LENGTH_LONG).show()
-            return
-        }
-        val labels = entries.map { (kind, text, at) ->
-            val icon = when (kind) {
-                "photo" -> "📷"
-                "video" -> "🎬"
-                "music" -> "🎵"
-                "voice" -> "🎤"
-                else -> "✍️"
-            }
-            val body = text.replace("\n", " ").take(50).ifBlank { "حالة" }
-            val whenText = if (at > 0) TimeFormatter.formatRoomListTime(at) else ""
-            "$icon $body  ·  $whenText"
-        }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle("🗂 أرشيف حالاتي (${entries.size})")
-            .setItems(labels) { _, which ->
-                val (kind, text, _) = entries[which]
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("حالة سابقة")
-                    .setMessage(
-                        when (kind) {
-                            "photo" -> "📷 صورة" + if (text.isNotBlank()) "\n\n$text" else ""
-                            "video" -> "🎬 فيديو" + if (text.isNotBlank()) "\n\n$text" else ""
-                            "music" -> "🎵 أغنية\n$text"
-                            "voice" -> "🎤 حالة صوتية" + if (text.isNotBlank()) "\n\n$text" else ""
-                            else -> text.ifBlank { "✍️ حالة نصية" }
-                        }
-                    )
-                    .setPositiveButton("تمام", null)
-                    .show()
-            }
-            .setNeutralButton("🗑 مسح الأرشيف") { _, _ ->
-                store.clearStatusArchive()
-                Toast.makeText(this, "اتمسح الأرشيف", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("إغلاق", null)
-            .show()
-    }
-
     private fun showCreateGroupSheet() {
         if (!store.isPhoneRegistered()) {
             Toast.makeText(this, "سجّل برقم الهاتف أولاً", Toast.LENGTH_SHORT).show()
@@ -2958,27 +2775,47 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Bell badge = pending incoming friend requests. */
+    /** The friend requests that are still waiting (they are part of the badge). */
+    private var pendingFriendRequests = 0
+
     private fun updateBellBadge() {
         if (!::b.isInitialized) return
         val myHash = store.getMyPhoneHash()
         val auth = store.getAuthTokenHash()
         if (myHash.isBlank() || auth.isBlank()) {
-            b.tvBellBadge.visibility = View.GONE
+            refreshBellBadgeLocal()
             return
         }
         lifecycleScope.launch {
-            val count = when (val r = SupabaseApi.listFriendRequests(myHash, auth)) {
+            pendingFriendRequests = when (val r = SupabaseApi.listFriendRequests(myHash, auth)) {
                 is ApiResult.Success -> r.data.size
-                is ApiResult.Error -> 0
+                is ApiResult.Error -> pendingFriendRequests
             }
-            if (!::b.isInitialized) return@launch
-            if (count > 0) {
-                b.tvBellBadge.text = count.toString()
-                b.tvBellBadge.visibility = View.VISIBLE
+            refreshBellBadgeLocal()
+        }
+    }
+
+    /**
+     * The badge without touching the network: the unread messages are
+     * already known locally.
+     */
+    private fun refreshBellBadgeLocal() {
+        if (!::b.isInitialized) return
+        setBellBadge(HomeRooms.inAppBadgeCount(store.getRooms(), pendingFriendRequests))
+    }
+
+    /** The small red number on the bell (or nothing at all). */
+    private fun setBellBadge(count: Int) {
+        if (!::b.isInitialized) return
+        if (count > 0) {
+            val label = if (count > 99) "99+" else count.toString()
+            if (b.tvBellBadge.text.toString() != label) {
+                b.tvBellBadge.text = label
                 Motion.pop(b.tvBellBadge)
-            } else {
-                b.tvBellBadge.visibility = View.GONE
             }
+            b.tvBellBadge.visibility = View.VISIBLE
+        } else {
+            b.tvBellBadge.visibility = View.GONE
         }
     }
 
@@ -3714,15 +3551,13 @@ class MainActivity : AppCompatActivity() {
             "أي شخص معاه رقمك يقدر يبعتلك رسالة وهتوصلك فوراً وتبقوا أصدقاء — أو اضغط فوق على «+ محادثة برقم هاتف» أو «جهات الاتصال»."
     }
 
-    /** The home shows the private chats; the statuses sit right under them. */
+    /** The home shows the private chats; the statuses have their own tab. */
     private fun showChatsHome() {
         b.tvSectionTitle.visibility = View.VISIBLE
         b.tvSectionTitle.text = "محادثاتك"
-        b.statusSection.visibility = View.VISIBLE
         renderFriendSuggestions(store.getFriendSuggestions())
         lastRoomsUiSnapshot = null
         refreshRoomsUi()
-        renderStatusRow()
     }
 
     private fun openChat(roomHash: String) {

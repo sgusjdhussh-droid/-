@@ -71,16 +71,13 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name=".FriendsActivity"
-            android:exported="false" />
-
-        <activity
-            android:name=".DiscoverActivity"
-            android:exported="false" />
-
-        <activity
             android:name=".GroupsActivity"
             android:exported="false" />
+
+        <activity
+            android:name=".StatusesActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".DiagnosticsActivity"

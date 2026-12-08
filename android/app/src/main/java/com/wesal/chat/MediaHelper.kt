@@ -508,6 +508,16 @@ object MediaHelper {
         if (base64.isEmpty()) return null
         return try {
             val bytes = CryptoManager.decodeBase64(base64)
+            decodeBytesBitmap(bytes, maxSizePx)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** The same, but from bytes that are already on the disk. */
+    fun decodeBytesBitmap(bytes: ByteArray, maxSizePx: Int = 1024): Bitmap? {
+        if (bytes.isEmpty()) return null
+        return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             var sample = 1
@@ -523,7 +533,15 @@ object MediaHelper {
 
     fun saveImageToGallery(context: Context, base64: String, fileName: String = "Wesal_${System.currentTimeMillis()}.jpg"): Boolean {
         return try {
-            val bytes = CryptoManager.decodeBase64(base64)
+            saveBytesToGallery(context, CryptoManager.decodeBase64(base64), fileName)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** The same, but from bytes that are already on the disk. */
+    fun saveBytesToGallery(context: Context, bytes: ByteArray, fileName: String = "Wesal_${System.currentTimeMillis()}.jpg"): Boolean {
+        return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
@@ -554,6 +572,15 @@ object MediaHelper {
 
     fun writeTempAudio(context: Context, cacheKey: String, base64: String, mime: String): File? {
         return try {
+            writeTempAudioBytes(context, cacheKey, CryptoManager.decodeBase64(base64), mime)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** The same, but from bytes that are already on the disk. */
+    fun writeTempAudioBytes(context: Context, cacheKey: String, bytes: ByteArray, mime: String): File? {
+        return try {
             val ext = if (mime.contains("webm", true)) "webm" else if (mime.contains("ogg", true)) "ogg" else "m4a"
             val dir = File(context.cacheDir, "voice_cache").apply { mkdirs() }
             val f = File(dir, "v_${cacheKey.replace(Regex("[^a-zA-Z0-9_]"), "")}.$ext")
@@ -561,7 +588,7 @@ object MediaHelper {
                 // Write-then-rename so a process kill mid-write can never
                 // leave a truncated file that would fail playback forever.
                 val tmp = File(dir, f.name + ".part")
-                tmp.writeBytes(CryptoManager.decodeBase64(base64))
+                tmp.writeBytes(bytes)
                 if (!tmp.renameTo(f)) {
                     tmp.copyTo(f, overwrite = true)
                     tmp.delete()

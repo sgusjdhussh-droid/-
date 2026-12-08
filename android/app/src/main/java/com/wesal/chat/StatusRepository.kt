@@ -27,7 +27,18 @@ object StatusRepository {
         val identity = store.getOrCreateIdentityEcdhPair()
         val myHash = store.getMyPhoneHash()
         val dmRoom = CryptoManager.deriveDmRoomHash(myHash, post.ownerHash)
-        val ownerPub = post.ownerPubSpki.ifBlank { identity.publicSpkiB64 }
+        // YOUR OWN status is wrapped for YOU: the publisher wraps the
+        // self-key with the device's own public key (see
+        // StatusPublisher.publish), so reading it back must use that very
+        // key. Taking the public key from the server instead worked only
+        // while the device key and the server copy were the same — after
+        // an identity rotation the two differ, the self-key did not
+        // decrypt, and your own status simply vanished from the list.
+        val ownerPub = if (post.ownerHash == myHash) {
+            identity.publicSpkiB64
+        } else {
+            post.ownerPubSpki.ifBlank { identity.publicSpkiB64 }
+        }
         val pairSecret = CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, ownerPub, dmRoom)
         val secret = CryptoManager.decryptString(post.wrappedKeyEnc, CryptoManager.deriveAesKey(pairSecret, dmRoom))
         if (secret == null) {

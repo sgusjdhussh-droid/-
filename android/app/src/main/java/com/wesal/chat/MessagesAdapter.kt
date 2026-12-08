@@ -68,6 +68,11 @@ class MessagesAdapter(
     private val onFileClick: (ChatMessage) -> Unit = {},
     private val onMusicToggle: (ChatMessage) -> Unit = {},
     private val onMusicSeek: (Float) -> Unit = {},
+    /**
+     * The bytes of a picture that is not in memory (the cache keeps
+     * them in their own file). Returns null when there is nothing.
+     */
+    private val mediaProvider: (ChatMessage) -> ByteArray? = { null },
 ) : ListAdapter<ChatRow, RecyclerView.ViewHolder>(RowDiff) {
 
     /** AiNote ids whose entrance/typewriter animation already played. */
@@ -113,6 +118,24 @@ class MessagesAdapter(
         // A recycled row must take no running animator with it.
         holder.itemView.animate().cancel()
         super.onViewRecycled(holder)
+    }
+
+    /**
+     * The bytes of the picture of a message: from memory when they are
+     * there, from the cached media file when they are not.
+     */
+    private suspend fun mediaBytesOf(m: ChatMessage): ByteArray? {
+        if (m.mediaBase64.isNotEmpty()) {
+            return withContext(Dispatchers.Default) {
+                try {
+                    android.util.Base64.decode(m.mediaBase64, android.util.Base64.DEFAULT)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        }
+        // The picture waits on the disk: reading it is I/O.
+        return withContext(Dispatchers.IO) { mediaProvider(m) }
     }
 
     /** Message at an adapter position (for swipe gestures), or null for headers. */
@@ -585,10 +608,13 @@ class MessagesAdapter(
             if (m.mediaMime.equals("image/gif", ignoreCase = true)) {
                 ivPhoto.setImageDrawable(null)
                 scope.launch {
+                    val mediaBytes = mediaBytesOf(m)
                     val drawable = withContext(Dispatchers.Default) {
                         try {
-                            val bytes = android.util.Base64.decode(m.mediaBase64, android.util.Base64.DEFAULT)
-                            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                            val bytes = mediaBytes
+                            if (bytes == null) {
+                                null
+                            } else if (android.os.Build.VERSION.SDK_INT >= 28) {
                                 val src = android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
                                 android.graphics.ImageDecoder.decodeDrawable(src)
                             } else {
@@ -618,8 +644,12 @@ class MessagesAdapter(
             } else {
                 ivPhoto.setImageDrawable(null)
                 scope.launch {
+                    // The picture is not in memory: it waits in its
+                    // cached file and is read only now.
+                    val mediaBytes = mediaBytesOf(m)
                     val bmp = withContext(Dispatchers.Default) {
-                        MediaHelper.decodeBase64Bitmap(m.mediaBase64, 720)
+                        if (mediaBytes == null) null
+                        else MediaHelper.decodeBytesBitmap(mediaBytes, 720)
                     }
                     if (bmp != null) {
                         bitmapCache.put(key, bmp)
@@ -659,7 +689,7 @@ class MessagesAdapter(
         }
 
         // Voice note
-        if (m.msgType == "voice" && m.mediaBase64.isNotEmpty()) {
+        if (m.msgType == "voice" && (m.mediaBase64.isNotEmpty() || m.mediaFile.isNotBlank())) {
             voiceBox.visibility = View.VISIBLE
             val isLive = livePlayingKey != null && m.clientMsgId == livePlayingKey
             val effPlaying = row.isVoicePlaying || isLive

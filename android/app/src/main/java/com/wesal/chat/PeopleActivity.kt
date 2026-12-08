@@ -25,9 +25,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * The ONE place for people: my friends (+ requests + hidden), discovering
- * everyone on Wesal, and my device contacts matched on Wesal. Replaces
+ * everyone on Wesal, and my device contacts matched on Wesal. It replaced
  * the old separate Friends / Discover screens and the contacts sheet —
- * FriendsActivity and DiscoverActivity now just redirect here.
+ * those two screens are gone, this is the only way in.
  */
 class PeopleActivity : AppCompatActivity() {
 

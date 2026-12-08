@@ -40,8 +40,8 @@ object DeliveryHealth {
     private var sinceMs: Long = System.currentTimeMillis()
     private var lastPingAtMs: Long = 0L
     private var lastHeartbeatAtMs: Long = 0L
-    private val pings = ArrayDeque<Long>()
-    private val syncs = ArrayDeque<Long>
+    private val pings = ArrayList<Long>()
+    private val syncs = ArrayList<Long>()
 
     /** Records a change of the Realtime socket state. */
     fun onState(next: State) {
@@ -57,7 +57,7 @@ object DeliveryHealth {
         val now = System.currentTimeMillis()
         synchronized(lock) {
             lastPingAtMs = now
-            pings.addLast(now)
+            pings.add(now)
             trim(now)
         }
     }
@@ -76,7 +76,7 @@ object DeliveryHealth {
     fun recordSync() {
         val now = System.currentTimeMillis()
         synchronized(lock) {
-            syncs.addLast(now)
+            syncs.add(now)
             trim(now)
         }
     }
@@ -142,7 +142,7 @@ object DeliveryHealth {
 
     private fun trim(now: Long) {
         val cutoff = now - WINDOW_MS
-        while (pings.isNotEmpty() && pings.first() < cutoff) pings.removeFirst()
-        while (syncs.isNotEmpty() && syncs.first() < cutoff) syncs.removeFirst()
+        while (pings.isNotEmpty() && pings[0] < cutoff) pings.removeAt(0)
+        while (syncs.isNotEmpty() && syncs[0] < cutoff) syncs.removeAt(0)
     }
 }

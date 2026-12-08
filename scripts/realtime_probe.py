@@ -26,7 +26,7 @@ import urllib.request
 from urllib.parse import urlparse
 
 BASE_URL = "https://rwxfdtlsllzdgxrujcsb.supabase.co"
-WS_URL = "wss://rwxfdtlsllzdgxrujcsb.supabase.co/realtime/v1/websocket"
+WS_URL = "wss://rwxfdtlsllzdgxrujcsb.supabase.co/realtime/v1/websocket?vsn=1.0.0"
 ANON_KEY = (
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
     "eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ3eGZkdGxzbGx6ZGd4cnVqY3NiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5MjEyOTgsImV4cCI6MjEwNzQ5NzI5OH0."
@@ -58,9 +58,10 @@ class WsClient:
         port = u.port or 443
         query = f"{u.query}&apikey={apikey}" if u.query else f"apikey={apikey}"
         path = f"{u.path}?{query}"
-        raw = socket.create_connection((host, port), timeout=30)
+        raw = socket.create_connection((host, port), timeout=15)
         ctx = ssl.create_default_context()
         self.sock = ctx.wrap_socket(raw, server_hostname=host)
+        self.sock.settimeout(15)
         key = base64.b64encode(os.urandom(16)).decode()
         handshake = (
             f"GET {path} HTTP/1.1\r\n"
@@ -81,7 +82,7 @@ class WsClient:
         status = head.split(b"\r\n")[0].decode()
         print(f"[ws] handshake: {status}")
         if "101" not in status:
-            raise RuntimeError(f"handshake failed: {status} {head[:300]!r}")
+            raise RuntimeError(f"handshake failed: {status} | {head[:300]!r}")
         self.buf = rest
 
     # --- framing -------------------------------------------------------

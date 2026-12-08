@@ -47,6 +47,12 @@ class DiagnosticsActivity : AppCompatActivity() {
         SafeInsets.apply(b.root)
         b.btnBack.setOnClickListener { finish() }
         b.btnRefresh.setOnClickListener { runChecks() }
+        b.btnCopyReport.setOnClickListener {
+            val text = reportText()
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Wesal report", text))
+            android.widget.Toast.makeText(this, "انتسخ التقرير — الصقه في البلاغ 📋", android.widget.Toast.LENGTH_SHORT).show()
+        }
         runChecks()
     }
 
@@ -58,15 +64,33 @@ class DiagnosticsActivity : AppCompatActivity() {
         val warn: Boolean = false
     )
 
+    /** The last report, so the user can copy it in one tap. */
+    private var lastReport: List<Line> = emptyList()
+
     private fun runChecks() {
         b.llChecks.removeAllViews()
         add(Line("⏳ بنفحص…", "", true))
         lifecycleScope.launch {
             val lines = withContext(Dispatchers.IO) { collect() } + serverLine()
+            lastReport = lines
             b.llChecks.removeAllViews()
             lines.forEach { add(it) }
             b.tvSummary.text = summaryOf(lines)
         }
+    }
+
+    /** The report as plain text — the user pastes it in the bug report. */
+    private fun reportText(): String {
+        val head = "══ فحص وصال ══\n"
+        val body = lastReport.joinToString("\n") { line ->
+            val mark = when {
+                !line.ok -> "❌"
+                line.warn -> "⚠️"
+                else -> "✅"
+            }
+            "$mark ${line.title}: ${line.value}"
+        }
+        return head + body + "\n\n" + "التاريخ: " + TimeFormatter.formatDateHeader(System.currentTimeMillis())
     }
 
     private fun summaryOf(lines: List<Line>): String {

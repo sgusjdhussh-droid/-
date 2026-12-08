@@ -1,8 +1,5 @@
 package com.wesal.chat
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -11,7 +8,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
@@ -148,111 +144,15 @@ object StatusTools {
     }
 
     /**
-     * Voice status: record a short clip and post it. The clip travels
-     * inside the encrypted status payload like everything else.
+     * Voice status: the dedicated recording screen asks for the
+     * microphone permission itself, records the clip and publishes it.
      */
     fun voiceStatus(activity: AppCompatActivity, store: LocalStore) {
-        if (ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            Toast.makeText(activity, "محتاج إذن الميكروفون عشان أسجّل 🎤", Toast.LENGTH_SHORT).show()
-            activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 4401)
-            return
+        try {
+            activity.startActivity(android.content.Intent(activity, VoiceStatusActivity::class.java))
+        } catch (_: Throwable) {
+            Toast.makeText(activity, "تعذر فتح شاشة التسجيل", Toast.LENGTH_SHORT).show()
         }
-        val sheet = BottomSheetDialog(activity)
-        val root = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(activity, 24), dp(activity, 24), dp(activity, 24), dp(activity, 24))
-        }
-        val title = TextView(activity).apply {
-            text = "🎙️ سجّل حالة صوتية"
-            textSize = 17f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }
-        val timer = TextView(activity).apply {
-            text = "0:00"
-            textSize = 34f
-            setTextColor(ContextCompat.getColor(activity, R.color.brand_primary))
-            setPadding(0, dp(activity, 12), 0, dp(activity, 12))
-        }
-        val hint = TextView(activity).apply {
-            text = "الحد الأقصى ${AppConfig.MAX_VOICE_SECONDS} ثانية"
-            textSize = 12f
-            setTextColor(ContextCompat.getColor(activity, R.color.text_secondary))
-        }
-
-        var recorder: MediaHelper.VoiceRecorder? = null
-        var ticker: android.os.Handler? = null
-
-        fun stopTicker() {
-            ticker?.removeCallbacksAndMessages(null)
-            ticker = null
-        }
-
-        fun finishRecording() {
-            val r = recorder ?: return
-            recorder = null
-            stopTicker()
-            val clip = r.stopAndRead()
-            sheet.dismiss()
-            if (clip == null || clip.first.isEmpty()) {
-                Toast.makeText(activity, "مفيش تسجيل اتسجل", Toast.LENGTH_SHORT).show()
-                return
-            }
-            val bytes = clip.first
-            publish(
-                activity, store,
-                StatusContent(
-                    kind = "voice",
-                    mediaBase64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
-                    mediaMime = "audio/mp4"
-                )
-            )
-        }
-
-        fun tick(r: MediaHelper.VoiceRecorder) {
-            val h = android.os.Handler(android.os.Looper.getMainLooper())
-            ticker = h
-            val runnable = object : Runnable {
-                override fun run() {
-                    timer.text = "0:%02d".format(r.elapsedSeconds())
-                    if (r.elapsedSeconds() >= AppConfig.MAX_VOICE_SECONDS) {
-                        finishRecording()
-                    } else {
-                        h.postDelayed(this, 250L)
-                    }
-                }
-            }
-            h.post(runnable)
-        }
-
-        val recBtn = MaterialButton(activity).apply {
-            text = "🎙️ ابدأ التسجيل"
-            setOnClickListener {
-                val current = recorder
-                if (current == null) {
-                    val r = MediaHelper.VoiceRecorder(activity)
-                    if (!r.start()) {
-                        Toast.makeText(activity, "تعذر تشغيل الميكروفون", Toast.LENGTH_SHORT).show()
-                        return@setOnClickListener
-                    }
-                    recorder = r
-                    this@apply.text = "⏹️ أوقف وابعت"
-                    tick(r)
-                } else {
-                    finishRecording()
-                }
-            }
-        }
-        root.addView(title)
-        root.addView(timer)
-        root.addView(recBtn)
-        root.addView(hint)
-        sheet.setContentView(root)
-        Motion.pressAll(root)
-        sheet.show()
     }
 
     /**

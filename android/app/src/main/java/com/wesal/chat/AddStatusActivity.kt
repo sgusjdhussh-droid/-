@@ -47,6 +47,7 @@ class AddStatusActivity : AppCompatActivity() {
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) openEditor(uri) }
 
+    /** The system picker for videos (works without any permission). */
     private val videoPicker = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) openVideo(uri) }
@@ -60,6 +61,16 @@ class AddStatusActivity : AppCompatActivity() {
     ) { granted ->
         if (granted) loadGallery() else showPermissionBox()
     }
+
+    /** Videos have their own permission from Android 13 on. */
+    private val videoPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) loadGallery() else showPermissionBox(video = true)
+    }
+
+    /** The "pick from the system" fallback follows the section. */
+    private var pickInsteadIsVideo: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,14 +96,27 @@ class AddStatusActivity : AppCompatActivity() {
         b.btnAddClose.setOnClickListener { finish() }
         b.tvAddSection.setOnClickListener { showSectionMenu(it) }
         b.btnGrantPhotos.setOnClickListener {
-            permissionLauncher.launch(MediaGallery.requiredPermission())
+            // The button asks for whatever the current section needs.
+            if (pickInsteadIsVideo) {
+                videoPermissionLauncher.launch(MediaGallery.requiredVideoPermission())
+            } else {
+                permissionLauncher.launch(MediaGallery.requiredPermission())
+            }
         }
         b.btnPickInstead.setOnClickListener {
-            photoPicker.launch(
-                androidx.activity.result.PickVisualMediaRequest(
-                    ActivityResultContracts.PickVisualMedia.ImageOnly
+            if (pickInsteadIsVideo) {
+                videoPicker.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.VideoOnly
+                    )
                 )
-            )
+            } else {
+                photoPicker.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.ImageOnly
+                    )
+                )
+            }
         }
 
         if (MediaGallery.hasPermission(this)) loadGallery() else showPermissionBox()
@@ -113,7 +137,7 @@ class AddStatusActivity : AppCompatActivity() {
             Tool("صورة AI", R.drawable.ic_ai_white) {
                 StatusTools.aiImage(this, store) { file -> openEditor(Uri.fromFile(file)) }
             },
-            Tool("GIF", R.drawable.ic_sticker_white) {
+            Tool("GIF", R.drawable.ic_gif_white) {
                 GifPicker.show(this) { bytes -> StatusTools.gifStatus(this, store, bytes) }
             }
         )
@@ -158,7 +182,12 @@ class AddStatusActivity : AppCompatActivity() {
         popup.setOnMenuItemClickListener { item ->
             videos = item.itemId == 2
             b.tvAddSection.text = if (videos) "الفيديوهات" else "الأحدث"
-            if (MediaGallery.hasPermission(this)) loadGallery() else showPermissionBox()
+            if (videos) {
+                if (MediaGallery.hasVideoPermission(this)) loadGallery()
+                else videoPermissionLauncher.launch(MediaGallery.requiredVideoPermission())
+            } else {
+                if (MediaGallery.hasPermission(this)) loadGallery() else showPermissionBox()
+            }
             true
         }
         popup.show()
@@ -176,8 +205,13 @@ class AddStatusActivity : AppCompatActivity() {
             }
             b.addProgress.visibility = View.GONE
             if (list.isEmpty()) {
+                pickInsteadIsVideo = videos
                 b.permBox.visibility = View.VISIBLE
-                b.tvPermText.text = "مفيش صور محفوظة على الجهاز — استخدم منتقي الصور."
+                b.tvPermText.text = if (videos) {
+                    "مفيش فيديوهات محفوظة على الجهاز — استخدم منتقي النظام."
+                } else {
+                    "مفيش صور محفوظة على الجهاز — استخدم منتقي الصور."
+                }
                 b.btnGrantPhotos.visibility = View.GONE
                 b.btnPickInstead.visibility = View.VISIBLE
             } else {
@@ -187,11 +221,15 @@ class AddStatusActivity : AppCompatActivity() {
         }
     }
 
-    private fun showPermissionBox() {
+    private fun showPermissionBox(video: Boolean = false) {
+        pickInsteadIsVideo = video
         b.permBox.visibility = View.VISIBLE
         b.addProgress.visibility = View.GONE
-        b.tvPermText.text =
+        b.tvPermText.text = if (video) {
+            "اسمح بالوصول للفيديوهات عشان تشوف فيديوهاتك الأخيرة — أو استخدم منتقي النظام."
+        } else {
             "من فضلك اسمح بالوصول للمعرض عشان تشوف صورك الأخيرة — أو استخدم منتقي الصور."
+        }
         b.btnGrantPhotos.visibility = View.VISIBLE
         b.btnPickInstead.visibility = View.VISIBLE
         adapter.submit(emptyList(), cameraTile = true)

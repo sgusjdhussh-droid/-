@@ -32,8 +32,22 @@ object MediaGallery {
         if (Build.VERSION.SDK_INT >= 33) "android.permission.READ_MEDIA_IMAGES"
         else "android.permission.READ_EXTERNAL_STORAGE"
 
+    /**
+     * Videos live behind their own permission from Android 13 on:
+     * reading them needs READ_MEDIA_VIDEO, not READ_MEDIA_IMAGES.
+     */
+    fun requiredVideoPermission(): String =
+        if (Build.VERSION.SDK_INT >= 33) "android.permission.READ_MEDIA_VIDEO"
+        else "android.permission.READ_EXTERNAL_STORAGE"
+
     fun hasPermission(context: Context): Boolean {
         val perm = requiredPermission()
+        return androidx.core.content.ContextCompat.checkSelfPermission(context, perm) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
+    fun hasVideoPermission(context: Context): Boolean {
+        val perm = requiredVideoPermission()
         return androidx.core.content.ContextCompat.checkSelfPermission(context, perm) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
     }

@@ -207,7 +207,9 @@ class StatusViewerActivity : AppCompatActivity() {
                 b.tvStatusText.text = content.text.ifBlank { "🎤" }
                 b.btnVoicePlay.visibility = View.VISIBLE
                 b.btnVoicePlay.setOnClickListener { playVoice(bundle) }
-                startProgress(15_000L)
+                // The clip decides how long the status stays.
+                val seconds = content.durationSec.coerceIn(3, AppConfig.MAX_VOICE_SECONDS)
+                startProgress(seconds * 1000L)
             }
             "music" -> {
                 b.bgStatusGradient.visibility = View.VISIBLE

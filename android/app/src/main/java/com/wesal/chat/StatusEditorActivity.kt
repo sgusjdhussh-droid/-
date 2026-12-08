@@ -468,8 +468,19 @@ class StatusEditorActivity : AppCompatActivity() {
     private fun send() {
         b.btnEditorSend.isEnabled = false
         val caption = b.etEditorCaption.text?.toString()?.trim().orEmpty()
+        // The text and the stickers live as views on top of the photo:
+        // they are burned into the picture here so the people who see
+        // the status see exactly what the user arranged.
+        val hasOverlays = mediaKind == "photo" && b.overlayLayer.childCount > 0
         lifecycleScope.launch {
-            val prepared = withContext(Dispatchers.IO) { prepareMedia() }
+            // Decoding happens off the UI thread, drawing the overlays
+            // back on it (views can only be drawn there).
+            val decoded = if (hasOverlays) withContext(Dispatchers.IO) {
+                MediaHelper.decodeUriBitmap(this@StatusEditorActivity, Uri.parse(photoUri), 1600)
+            } else null
+            val rendered = drawOverlays(decoded)
+            val prepared = withContext(Dispatchers.IO) { prepareMedia(rendered) }
+            rendered?.recycle()
             if (prepared == null) {
                 b.btnEditorSend.isEnabled = true
                 toast("تعذر تجهيز الحالة — جرّب تاني")
@@ -493,10 +504,51 @@ class StatusEditorActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Draws the photo with every text/sticker overlay on top of it.
+     * The overlays are placed exactly where the user dragged them: the
+     * view uses centre-crop, so the position is mapped back from the
+     * screen to the real picture.
+     */
+    private fun drawOverlays(src: android.graphics.Bitmap?): android.graphics.Bitmap? {
+        if (src == null) return null
+        val layer = b.overlayLayer
+        if (layer.childCount == 0) {
+            src.recycle()
+            return null
+        }
+        val vw = b.ivEditorMedia.width.toFloat()
+        val vh = b.ivEditorMedia.height.toFloat()
+        if (vw <= 0f || vh <= 0f || src.width <= 0 || src.height <= 0) {
+            src.recycle()
+            return null
+        }
+        val scale = maxOf(vw / src.width, vh / src.height)
+        val offX = (vw - src.width * scale) / 2f
+        val offY = (vh - src.height * scale) / 2f
+        val canvas = android.graphics.Canvas(src)
+        for (i in 0 until layer.childCount) {
+            val child = layer.getChildAt(i)
+            if (child.visibility != View.VISIBLE) continue
+            val save = canvas.save()
+            canvas.translate((child.x - offX) / scale, (child.y - offY) / scale)
+            canvas.scale(1f / scale, 1f / scale)
+            try {
+                child.draw(canvas)
+            } catch (_: Throwable) {
+            }
+            canvas.restoreToCount(save)
+        }
+        return src
+    }
+
     /** (base64, mime) of the media that will travel inside the status. */
-    private fun prepareMedia(): Pair<String, String>? = try {
+    private fun prepareMedia(rendered: android.graphics.Bitmap?): Pair<String, String>? = try {
         if (mediaKind == "video") {
             videoBase64 to videoMime
+        } else if (rendered != null) {
+            val img = MediaHelper.compressBitmap(this, rendered)
+            if (img == null) null else img.base64 to img.mime
         } else {
             val img = MediaHelper.compressImageUri(this, Uri.parse(photoUri))
             if (img == null) null else img.base64 to img.mime

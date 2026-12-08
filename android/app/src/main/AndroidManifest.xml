@@ -12,6 +12,7 @@
     <!-- The gallery of the "add status" screen (asked for only when
          that screen is opened; the system picker works without it). -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
@@ -142,6 +143,12 @@
         <activity
             android:name=".AddStatusActivity"
             android:exported="false"
+            android:theme="@style/Theme.Wesal.Fullscreen" />
+
+        <activity
+            android:name=".VoiceStatusActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
             android:theme="@style/Theme.Wesal.Fullscreen" />
 
         <activity

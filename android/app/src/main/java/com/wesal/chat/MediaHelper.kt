@@ -267,6 +267,72 @@ object MediaHelper {
         }
     }
 
+    /**
+     * Decodes an image URI into a bitmap with the EXIF rotation applied.
+     * The status editor uses it to burn the text and the stickers into
+     * the photo before it is published.
+     */
+    fun decodeUriBitmap(context: Context, uri: Uri, maxPx: Int = 1400): Bitmap? {
+        return try {
+            val cr = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / sample > maxPx || bounds.outHeight / sample > maxPx) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            var bmp = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                ?: return null
+            val orientation = try {
+                cr.openInputStream(uri)?.use {
+                    ExifInterface(it).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )
+                } ?: ExifInterface.ORIENTATION_NORMAL
+            } catch (_: Throwable) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+            rotateIfNeeded(bmp, orientation)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Compresses a bitmap the app rendered itself (the photo with the
+     * text and the stickers already burned in) under the byte limit.
+     */
+    fun compressBitmap(context: Context, bmp: Bitmap, maxDim: Int = 1280): CompressedImage? {
+        return try {
+            val dataSaver = try { LocalStore(context).isDataSaver() } catch (_: Throwable) { false }
+            val byteLimit = if (dataSaver) 150_000 else AppConfig.MAX_IMAGE_BYTES
+            var dim = if (dataSaver) 1024 else maxDim
+            val baos = ByteArrayOutputStream()
+            var result: ByteArray? = null
+            for (step in 0..3) {
+                val scaled = scaleDown(bmp, dim)
+                var quality = 85
+                while (quality >= 40) {
+                    baos.reset()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                    if (baos.size() <= byteLimit) {
+                        result = baos.toByteArray()
+                        break
+                    }
+                    quality -= 12
+                }
+                if (scaled !== bmp) scaled.recycle()
+                if (result != null) break
+                dim = (dim * 0.72f).toInt().coerceAtLeast(480)
+            }
+            val bytes = result ?: return null
+            CompressedImage(CryptoManager.encodeBase64(bytes), "image/jpeg", bytes.size)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     /** Turns any personal photo into a square sticker (white frame, 512px JPEG). */
     fun makePhotoSticker(context: Context, uri: Uri): CompressedImage? {
         return try {
@@ -547,8 +613,11 @@ object MediaHelper {
             outFile = null
             startMs = 0L
             return try {
-                r.stop()
-                r.release()
+                // MediaRecorder stops itself when it reaches the maximum
+                // duration, so stop() may throw here even though the clip
+                // is already complete — the bytes are still on the disk.
+                try { r.stop() } catch (_: Throwable) { }
+                try { r.release() } catch (_: Throwable) { }
                 val bytes = f.readBytes()
                 f.delete()
                 if (bytes.isEmpty() || bytes.size > AppConfig.MAX_AUDIO_BYTES) null else Pair(bytes, dur)

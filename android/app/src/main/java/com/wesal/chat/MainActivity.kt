@@ -2135,6 +2135,7 @@ class MainActivity : AppCompatActivity() {
                 "photo" -> "📷"
                 "video" -> "🎬"
                 "music" -> "🎵"
+                "voice" -> "🎤"
                 else -> "✍️"
             }
             val body = text.replace("\n", " ").take(50).ifBlank { "حالة" }
@@ -2152,6 +2153,7 @@ class MainActivity : AppCompatActivity() {
                             "photo" -> "📷 صورة" + if (text.isNotBlank()) "\n\n$text" else ""
                             "video" -> "🎬 فيديو" + if (text.isNotBlank()) "\n\n$text" else ""
                             "music" -> "🎵 أغنية\n$text"
+                            "voice" -> "🎤 حالة صوتية" + if (text.isNotBlank()) "\n\n$text" else ""
                             else -> text.ifBlank { "✍️ حالة نصية" }
                         }
                     )

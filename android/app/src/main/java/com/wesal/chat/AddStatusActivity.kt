@@ -89,7 +89,7 @@ class AddStatusActivity : AppCompatActivity() {
         }
         b.btnPickInstead.setOnClickListener {
             photoPicker.launch(
-                ActivityResultContracts.PickVisualMediaRequest(
+                androidx.activity.result.PickVisualMediaRequest(
                     ActivityResultContracts.PickVisualMedia.ImageOnly
                 )
             )
@@ -261,7 +261,7 @@ class AddStatusActivity : AppCompatActivity() {
                 MediaHelper.buildCollageFile(this@AddStatusActivity, uris, "wesal_status_collage")
             }
             if (file == null) {
-                Toast.makeText(this, "اختار صورتين على الأقل", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@AddStatusActivity, "اختار صورتين على الأقل", Toast.LENGTH_SHORT).show()
             } else {
                 startActivity(
                     Intent(this@AddStatusActivity, StatusEditorActivity::class.java)

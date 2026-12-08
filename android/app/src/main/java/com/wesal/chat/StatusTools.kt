@@ -239,7 +239,7 @@ object StatusTools {
                         return@setOnClickListener
                     }
                     recorder = r
-                    recBtn.text = "⏹️ أوقف وابعت"
+                    this@apply.text = "⏹️ أوقف وابعت"
                     tick(r)
                 } else {
                     finishRecording()

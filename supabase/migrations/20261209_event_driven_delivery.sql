@@ -444,7 +444,7 @@ DECLARE
   v_safe_limit INT;
   v_read_before BIGINT := 0;
   v_read_after BIGINT := 0;
-  m RECORD;
+  notify_row RECORD;
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM public.wesal_members
@@ -489,8 +489,14 @@ BEGIN
     FROM public.wesal_members
     WHERE room_hash = p_room_hash AND device_id = p_device_id;
 
+    -- The other side reads something: tell it, so the tick under the
+    -- message appears right away instead of on the next safety net.
+    -- CONTENT-FREE: only the room goes out.
+    -- The record variable is deliberately NOT called "m": this function
+    -- also uses "m" as a table alias, and plpgsql would then read the
+    -- alias as a field of the (not yet assigned) record.
     IF v_read_after > v_read_before THEN
-      FOR m IN
+      FOR notify_row IN
         SELECT u.notify_token
         FROM public.wesal_members mem
         JOIN public.wesal_users u ON u.account_id = mem.device_id
@@ -501,7 +507,7 @@ BEGIN
         PERFORM realtime.send(
           payload => jsonb_build_object('room', p_room_hash, 'read', v_read_after),
           event => 'read',
-          topic => 'nt:' || m.notify_token,
+          topic => 'nt:' || notify_row.notify_token,
           private => false
         );
       END LOOP;

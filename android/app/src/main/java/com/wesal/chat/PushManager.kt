@@ -49,10 +49,17 @@ object PushManager {
     /**
      * True when the app was built with a Firebase project — the only
      * case where the push channel exists at all.
+     *
+     * It never initialises anything: the question is only "is a project
+     * attached?", and the answer is yes when the project's own file is
+     * in the assets or when the SDK already has an app.
      */
     fun isAvailable(context: Context): Boolean {
+        val app = context.applicationContext
+        if (defaultApp(app) != null) return true
         return try {
-            firebaseApp(context.applicationContext) != null
+            app.assets.open(CONFIG_ASSET).close()
+            true
         } catch (_: Throwable) {
             false
         }
@@ -65,12 +72,16 @@ object PushManager {
         val app = context.applicationContext
         // No Firebase project attached: there is no push channel, and
         // the app keeps working exactly as before.
-        val hasProject = try {
+        if (!isAvailable(app)) return
+        // Build the app (from the project's own file) before the SDK is
+        // asked for a token: the messaging SDK only talks to the default
+        // app, and this is the call that makes it the default one.
+        val ready = try {
             firebaseApp(app) != null
         } catch (_: Throwable) {
             false
         }
-        if (!hasProject) return
+        if (!ready) return
         try {
             // The messaging SDK always talks to the default app, and the
             // app we just made IS the default one.
@@ -120,18 +131,22 @@ object PushManager {
      * asset when it was not.
      */
     private fun firebaseApp(context: Context): FirebaseApp? {
-        // The app that the SDK already has (the default one).
-        val existing = try {
-            FirebaseApp.getApp(context)
-        } catch (_: Throwable) {
-            null
-        }
-        if (existing != null) return existing
+        defaultApp(context)?.let { return it }
         // No app yet: build one from the project's own file. This call
         // creates the DEFAULT app, which is the one the messaging SDK
         // uses.
         val options = readOptions(context) ?: return null
         return FirebaseApp.initializeApp(context, options)
+    }
+
+    /** The default app of the SDK, when there is one. */
+    private fun defaultApp(context: Context): FirebaseApp? {
+        val apps = try {
+            FirebaseApp.getApps(context)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        return apps.firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
     }
 
     /**

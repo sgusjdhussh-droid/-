@@ -809,26 +809,6 @@ object AiHelper {
         }
     }
 
-    private fun httpGetJson(url: String, headers: Map<String, String> = emptyMap()): String {
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 12_000
-                readTimeout = 25_000
-                setRequestProperty("User-Agent", "WesalApp/1.10 Android")
-                for ((k, v) in headers) setRequestProperty(k, v)
-            }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) throw RuntimeException("HTTP $code")
-            return text
-        } finally {
-            conn?.disconnect()
-        }
-    }
-
     private fun messagesJson(messages: List<Pair<String, String>>): JSONArray {
         val arr = JSONArray()
         for ((role, content) in messages) {

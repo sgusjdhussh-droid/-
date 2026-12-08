@@ -493,6 +493,7 @@ class MainActivity : AppCompatActivity() {
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
         Motion.pressAll(b.root)
+        measureColdStart()
 
         didAutoOpenChat = savedInstanceState?.getBoolean(STATE_DID_AUTO_OPEN, false) ?: false
         isInPairMode = savedInstanceState?.getBoolean(STATE_IN_PAIR_MODE, false) ?: false
@@ -532,6 +533,32 @@ class MainActivity : AppCompatActivity() {
         if (intent.getBooleanExtra(EXTRA_OPEN_CREATE_GROUP, false)) {
             intent.removeExtra(EXTRA_OPEN_CREATE_GROUP)
             b.root.post { if (store.isPhoneRegistered()) showCreateGroupSheet() }
+        }
+    }
+
+    /**
+     * Real cold-start number: from the process starting to the first frame
+     * being drawn, measured on this device only. Shown in the settings sheet
+     * so the user can see (and verify) the real number — no invented claims.
+     */
+    private fun measureColdStart() {
+        try {
+            val vto = b.root.viewTreeObserver
+            vto.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    try {
+                        b.root.viewTreeObserver.removeOnPreDrawListener(this)
+                    } catch (_: Throwable) {
+                    }
+                    val elapsed = android.os.SystemClock.elapsedRealtime() -
+                        android.os.Process.getStartElapsedRealtime()
+                    // Only a genuine cold start (not a warm resume of an old
+                    // process) is worth recording.
+                    if (elapsed in 1..8_000L) store.setLastStartMs(elapsed)
+                    return true
+                }
+            })
+        } catch (_: Throwable) {
         }
     }
 
@@ -1142,7 +1169,10 @@ class MainActivity : AppCompatActivity() {
         }
         lastRoomsUiSnapshot = rooms
         // keep the home-screen widget in sync with what the user sees here
-        WesalWidgetProvider.refresh(this)
+        // (off the main thread: the widget binder call is not free)
+        lifecycleScope.launch(Dispatchers.IO) {
+            WesalWidgetProvider.refresh(this@MainActivity)
+        }
         // pull any group photos I don't have yet (tiny, cached by room)
         val groupHashes = rooms.filter { it.isGroup }.map { it.roomHash }
             .filter { store.getAvatarEntry("g:" + it) == null }
@@ -1932,6 +1962,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var lastSuggestionsSnapshot: List<ContactMatch>? = null
+
     private fun renderFriendSuggestions(matches: List<ContactMatch>) {
         if (!::b.isInitialized) return
         val existing = store.getRooms().map { it.partnerPhoneHash }.toSet()
@@ -1940,9 +1972,14 @@ class MainActivity : AppCompatActivity() {
         }
         if (fresh.isEmpty()) {
             b.friendsSuggestionsBox.visibility = View.GONE
+            lastSuggestionsSnapshot = emptyList()
             return
         }
         b.friendsSuggestionsBox.visibility = View.VISIBLE
+        // The home poll runs every 8s — re-inflating the same rows each time
+        // is wasted work on the main thread.
+        if (fresh == lastSuggestionsSnapshot) return
+        lastSuggestionsSnapshot = fresh
         b.suggestionsList.removeAllViews()
         for (match in fresh) {
             val view = layoutInflater.inflate(R.layout.item_contact_match, b.suggestionsList, false)
@@ -3587,8 +3624,17 @@ class MainActivity : AppCompatActivity() {
             backupImportLauncher.launch(arrayOf("*/*"))
         }
         val devShort = store.getOrCreateDeviceId().takeLast(8)
+        // The cold-start number is measured on THIS device (process start ->
+        // first frame) — never a made-up number.
+        val startMs = store.getLastStartMs()
+        val startText = if (startMs > 0L) {
+            String.format(java.util.Locale.US, "%.2f", startMs / 1000f) + " ثانية"
+        } else {
+            "لسه مااتحسبش (افتح التطبيق مرة تانية)"
+        }
         sb.tvDeviceInfo.text =
-            "وصال الإصدار ${BuildConfig.VERSION_NAME}\nربط تلقائي ECDH P-256 + تشفير AES-256-GCM\nمعرّف الجهاز: ...$devShort"
+            "وصال الإصدار ${BuildConfig.VERSION_NAME}\nربط تلقائي ECDH P-256 + تشفير AES-256-GCM\n" +
+                "زمن فتح التطبيق آخر مرة: $startText\nمعرّف الجهاز: ...$devShort"
 
         sb.btnSaveSettings.setOnClickListener {
             val newName = sb.etDisplayName.text?.toString()?.trim().orEmpty()

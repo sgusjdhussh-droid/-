@@ -241,6 +241,17 @@ class LocalStore(context: Context) {
         editor.apply()
     }
 
+    /**
+     * Last measured cold start: process start -> first frame, in ms.
+     * Measured on the user's own device, so the claim is real.
+     */
+    fun getLastStartMs(): Long = prefs.getLong(KEY_LAST_START_MS, 0L)
+
+    fun setLastStartMs(ms: Long) {
+        if (ms <= 0L) return
+        prefs.edit().putLong(KEY_LAST_START_MS, ms).apply()
+    }
+
     /** In-app reduced motion (Telegram-style power saving for effects). */
     fun isReducedMotion(): Boolean = prefs.getBoolean(KEY_REDUCED_MOTION, false)
 
@@ -462,9 +473,25 @@ class LocalStore(context: Context) {
         prefs.edit().putString(KEY_FRIEND_SUGGESTIONS, arr.toString()).apply()
     }
 
+    // Same idea as the rooms cache: this list is re-read on every home poll,
+    // so it is parsed only when the stored JSON actually changed.
+    private var suggestionsCacheRaw: String? = null
+    private var suggestionsCache: List<ContactMatch> = emptyList()
+
     fun getFriendSuggestions(): List<ContactMatch> {
         val raw = prefs.getString(KEY_FRIEND_SUGGESTIONS, null) ?: return emptyList()
-        return try {
+        val cachedRaw = suggestionsCacheRaw
+        if (cachedRaw != null && (raw === cachedRaw || raw == cachedRaw)) {
+            suggestionsCacheRaw = raw
+            return suggestionsCache
+        }
+        val parsed = parseFriendSuggestions(raw)
+        suggestionsCacheRaw = raw
+        suggestionsCache = parsed
+        return parsed
+    }
+
+    private fun parseFriendSuggestions(raw: String): List<ContactMatch> = try {
             val arr = JSONArray(raw)
             val out = ArrayList<ContactMatch>(arr.length())
             for (i in 0 until arr.length()) {
@@ -1126,10 +1153,28 @@ class LocalStore(context: Context) {
         }
     }
 
+    // Parsed-rooms cache: getRooms() used to re-parse the whole JSON array
+    // (and re-sort it) on EVERY call — several times per app start and once
+    // per home poll, all on the main thread. Now it parses only when the
+    // stored JSON actually changed.
+    private var roomsCacheRaw: String? = null
+    private var roomsCache: List<SavedRoom> = emptyList()
+
     @Synchronized
     fun getRooms(): List<SavedRoom> {
         val raw = prefs.getString(KEY_ROOMS, null) ?: return emptyList()
-        return try {
+        val cachedRaw = roomsCacheRaw
+        if (cachedRaw != null && (raw === cachedRaw || raw == cachedRaw)) {
+            roomsCacheRaw = raw
+            return roomsCache
+        }
+        val parsed = parseRooms(raw)
+        roomsCacheRaw = raw
+        roomsCache = parsed
+        return parsed
+    }
+
+    private fun parseRooms(raw: String): List<SavedRoom> = try {
             val arr = JSONArray(raw)
             val list = mutableListOf<SavedRoom>()
             for (i in 0 until arr.length()) {
@@ -1337,6 +1382,7 @@ class LocalStore(context: Context) {
         private const val KEY_SEND_SOUND = "send_sound_enabled"
         private const val KEY_THREAD_BADGES = "thread_badges_enabled"
         private const val KEY_REDUCED_MOTION = "reduced_motion"
+        private const val KEY_LAST_START_MS = "last_start_ms"
         private const val KEY_PRESS_HAPTICS = "press_haptics"
         private const val KEY_GROUP_PULSE_MODE = "group_pulse_mode"
         private const val KEY_MOOD_ENABLED = "mood_enabled"

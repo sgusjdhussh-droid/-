@@ -214,7 +214,6 @@ object StatusShare {
             override fun afterTextChanged(s: android.text.Editable?) = render()
         })
 
-        sheet.setOnDismissListener { }
         sheet.show()
         sheet.behavior?.apply {
             peekHeight = (activity.resources.displayMetrics.heightPixels * 0.62).toInt()

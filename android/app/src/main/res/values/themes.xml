@@ -161,11 +161,11 @@
         <item name="android:gravity">center</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
-        <item name="app:autoSizeTextType">uniform</item>
-        <item name="app:autoSizeMinTextSize">8sp</item>
-        <item name="app:autoSizeMaxTextSize">11sp</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">8sp</item>
+        <item name="android:autoSizeMaxTextSize">11sp</item>
         <item name="android:textColor">@color/text_secondary</item>
-        <item name="android:textSize">11sp</item>
+        <item name="android:textSize">10sp</item>
     </style>
 
     <style name="Widget.Wesal.SheetAction" parent="">

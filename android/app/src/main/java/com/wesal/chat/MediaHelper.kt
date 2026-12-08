@@ -238,7 +238,9 @@ object MediaHelper {
             }
             muxer.start()
 
-            val size = (source.length() + 1024L * 1024L).coerceIn(1024L * 1024L, 48L * 1024L * 1024L)
+            // The buffer has to hold the biggest sample of the video:
+            // a little more than the file itself is always enough.
+            val size = (source.length() + 1024L * 1024L).coerceIn(1024L * 1024L, 24L * 1024L * 1024L)
             val buffer = java.nio.ByteBuffer.allocateDirect(size.toInt())
             val info = android.media.MediaCodec.BufferInfo()
             var written = 0

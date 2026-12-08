@@ -145,8 +145,13 @@ async def run() -> None:
     note("[setup] room + notify token ready ✅")
 
     url = f"{WS_URL}&apikey={ANON_KEY}"
-    async with websockets.connect(url, open_timeout=20, close_timeout=5, max_size=8 * 1024 * 1024) as ws:
-        note("[ws] connected ✅")
+    # compression=None: the Realtime server drops compressed frames
+    # silently (its Phoenix channel expects plain JSON), and the official
+    # JavaScript client does not negotiate it either.
+    async with websockets.connect(
+        url, open_timeout=20, close_timeout=5, max_size=8 * 1024 * 1024, compression=None
+    ) as ws:
+        note(f"[ws] connected ✅ (compression={ws.compression})")
         await drain(ws, 1.5)  # whatever the server greets us with
 
         # --- discover the join format on throwaway topics --------------

@@ -388,13 +388,34 @@ jobs:
 
           **ملاحظة التحديث:** من v1.48.0 وطالع كل الإصدارات بنفس مفتاح التوقيع الدائم، فالتحديث بيتثبت فوق النسخة الحالية من إشعار التحديث مباشرة. التثبيت فوق أي نسخة أقدم من v1.48.0 ما زال مرفوضًا من أندرويد نفسه لاختلاف التوقيع القديم المؤقت.
           EOF
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Wesal-v1.105.0.apk Wesal-v1.105.0.apk.sha256 APK_SIGNER_SHA256.txt --clobber
-            gh release edit "$TAG" --title "وصال (Wesal) v1.71.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
-          else
-            gh release create "$TAG" Wesal-v1.105.0.apk Wesal-v1.105.0.apk.sha256 APK_SIGNER_SHA256.txt \
-              --target "${{ github.sha }}" \
-              --title "وصال (Wesal) v1.71.0 — حساب برقم الهاتف APK" \
-              --notes-file release-notes.md \
-              --latest
+          # Publishing is retried: the GitHub API occasionally rejects a
+          # release the first time (a tag that is still propagating, a
+          # transient 5xx). Every attempt prints its own output, and the
+          # last failure is shipped as an annotation so the reason is
+          # visible without downloading the job log.
+          LAST_OUT=""
+          OK=0
+          for attempt in 1 2 3; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              OUT=$(gh release upload "$TAG" Wesal-v1.105.0.apk Wesal-v1.105.0.apk.sha256 APK_SIGNER_SHA256.txt --clobber 2>&1) &&
+              OUT="$OUT$(gh release edit "$TAG" --title "وصال (Wesal) v1.71.0 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest 2>&1)" && OK=1
+            else
+              OUT=$(gh release create "$TAG" Wesal-v1.105.0.apk Wesal-v1.105.0.apk.sha256 APK_SIGNER_SHA256.txt \
+                --target "${{ github.sha }}" \
+                --title "وصال (Wesal) v1.71.0 — حساب برقم الهاتف APK" \
+                --notes-file release-notes.md \
+                --latest 2>&1) && OK=1
+            fi
+            if [ "$OK" = "1" ]; then
+              echo "published $TAG (attempt $attempt)"
+              break
+            fi
+            LAST_OUT="$OUT"
+            echo "publish attempt $attempt failed: $OUT"
+            sleep 15
+          done
+          if [ "$OK" != "1" ]; then
+            ESCAPED=$(printf '%s' "$LAST_OUT" | tail -n 25 | sed 's/%/%25/g; s/\r/%0D/g' | tr '\n' ' ')
+            echo "::error title=Release publish failed::${ESCAPED:0:3500}"
+            exit 1
           fi

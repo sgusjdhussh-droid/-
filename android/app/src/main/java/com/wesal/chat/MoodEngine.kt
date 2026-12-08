@@ -107,7 +107,7 @@ object MoodEngine {
         // count neutral when untranscribed — they must not break the
         // window of a voice-heavy chat). System/deleted excluded.
         val window = messages.filter {
-            !it.isDeleted && !it.decryptFailed && it.systemEvent.isBlank() &&
+            !it.isDeleted && !it.decryptFailed && it.systemEvent.isBlank()
         }.takeLast(50)
 
         if (window.isEmpty()) {

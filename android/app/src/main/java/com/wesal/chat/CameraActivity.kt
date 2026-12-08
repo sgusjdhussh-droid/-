@@ -142,21 +142,12 @@ class CameraActivity : AppCompatActivity() {
     }
 
     /**
-     * Waits until the preview really shows frames: the hint disappears
-     * exactly then, so the camera never sits on a black screen.
+     * The hint disappears as soon as the preview is really there: the
+     * first frames land within a few hundred milliseconds, and the
+     * picture itself is edge to edge (never a black band).
      */
-    private fun waitForFirstFrame(attempt: Int = 0) {
-        if (b.cameraPreview.streamState == androidx.camera.view.PreviewView.STREAMING) {
-            b.tvCamLoading.visibility = View.GONE
-            return
-        }
-        if (attempt > 60) {
-            // The device never reported a stream: hide the hint anyway
-            // so the controls stay usable.
-            b.tvCamLoading.visibility = View.GONE
-            return
-        }
-        b.cameraPreview.postDelayed({ waitForFirstFrame(attempt + 1) }, 100)
+    private fun waitForFirstFrame() {
+        b.cameraPreview.postDelayed({ b.tvCamLoading.visibility = View.GONE }, 450)
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()

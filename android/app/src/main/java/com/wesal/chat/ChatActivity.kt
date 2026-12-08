@@ -2354,7 +2354,7 @@ class ChatActivity : AppCompatActivity() {
                 val elapsed = System.currentTimeMillis() - started
                 // The bar creeps forward and never reaches the end
                 // before the server answers.
-                progress = (progress + 3 + (elapsed / 1200)).coerceAtMost(95)
+                progress = (progress + 3 + (elapsed / 1200L).toInt()).coerceAtMost(95)
                 setSendProgress(clientMsgId, progress)
             }
         }
@@ -2384,7 +2384,7 @@ class ChatActivity : AppCompatActivity() {
 
     private fun uploadMessage(msg: ChatMessage) {
         val job = lifecycleScope.launch {
-            uploadJobs[msg.clientMsgId] = coroutineContext[Job]
+            coroutineContext[Job]?.let { uploadJobs[msg.clientMsgId] = it }
             if (msg.msgType == "image") {
                 setSendProgress(msg.clientMsgId, 6)
                 startSendProgress(msg.clientMsgId)

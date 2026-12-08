@@ -188,6 +188,24 @@ class OverhaulTest {
     }
 
     @Test
+    fun theFullScreenMediaKeepsItsEdgesAndOnlyTheControlsMove() {
+        // The picture stays edge to edge: the media itself is never
+        // padded, so no black frame appears around it.
+        assertEquals(0, MediaInsets.controlMargin(0, 0))
+        // A control above the gesture bar keeps its own margin and
+        // adds the distance from the bar.
+        assertEquals(86 + 24, MediaInsets.controlMargin(86, 24))
+        // The cutout counts as well: a notched screen pushes the top
+        // controls further down, never less.
+        assertEquals(64, MediaInsets.topOffset(statusBar = 64, cutout = 0))
+        assertEquals(64, MediaInsets.topOffset(statusBar = 24, cutout = 64))
+        assertEquals(48, MediaInsets.topOffset(statusBar = 24, cutout = 48))
+        // The same for the gesture bar at the bottom.
+        assertEquals(24, MediaInsets.bottomOffset(navigationBar = 24, cutout = 0))
+        assertEquals(40, MediaInsets.bottomOffset(navigationBar = 24, cutout = 40))
+    }
+
+    @Test
     fun musicTrackSurvivesTheRoundTrip() {
         val track = MusicTrack(
             trackId = 5L,

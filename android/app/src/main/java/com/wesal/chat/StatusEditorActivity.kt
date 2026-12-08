@@ -85,10 +85,9 @@ class StatusEditorActivity : AppCompatActivity() {
         // it is a dark canvas, whatever the app accent is.
         b = ActivityStatusEditorBinding.inflate(layoutInflater)
         setContentView(b.root)
-        // Android 15 draws edge to edge: keep the content clear of the
-        // status bar and the gesture bar.
         // The picture stays edge to edge; only the tools move away from
         // the system bars.
+        MediaInsets.edgeToEdge(this, b.root)
         applyControlInsets()
         Motion.pressAll(b.root)
         store = LocalStore(this)
@@ -182,23 +181,41 @@ class StatusEditorActivity : AppCompatActivity() {
     private fun applyControlInsets() {
         val captionMargin =
             (b.captionBar.layoutParams as? android.widget.FrameLayout.LayoutParams)?.bottomMargin ?: 0
+        val aiMargin =
+            (b.aiRow.layoutParams as? android.widget.FrameLayout.LayoutParams)?.bottomMargin ?: 0
+        val chipMargin =
+            (b.musicChip.layoutParams as? android.widget.FrameLayout.LayoutParams)?.bottomMargin ?: 0
         val topPad = b.editorTopBar.paddingTop
+        val bottomPad = b.editorBottomBar.paddingBottom
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(b.editorRoot) { _, insets ->
-            val sys = insets.getInsets(
-                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
-                    androidx.core.view.WindowInsetsCompat.Type.displayCutout()
-            )
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            val cutout =
+                insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            val top = MediaInsets.topOffset(bars.top, cutout.top)
+            val bottom = MediaInsets.bottomOffset(bars.bottom, cutout.bottom)
             b.editorTopBar.setPadding(
                 b.editorTopBar.paddingLeft,
-                topPad + sys.top,
+                topPad + top,
                 b.editorTopBar.paddingRight,
                 b.editorTopBar.paddingBottom
             )
-            b.editorBottomBar.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
-                bottomMargin = sys.bottom
-            }
+            // The bottom row stays on the edge of the screen; only its
+            // buttons move up above the gesture bar.
+            b.editorBottomBar.setPadding(
+                b.editorBottomBar.paddingLeft,
+                b.editorBottomBar.paddingTop,
+                b.editorBottomBar.paddingRight,
+                bottomPad + bottom
+            )
             b.captionBar.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
-                bottomMargin = captionMargin + sys.bottom
+                bottomMargin = MediaInsets.controlMargin(captionMargin, bottom)
+            }
+            // The rows above the caption keep the same spacing.
+            b.aiRow.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
+                bottomMargin = MediaInsets.controlMargin(aiMargin, bottom)
+            }
+            b.musicChip.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
+                bottomMargin = MediaInsets.controlMargin(chipMargin, bottom)
             }
             insets
         }

@@ -32,6 +32,14 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- the shade that keeps the clock and the tools readable -->
+    <View
+        android:id="@+id/editorTopScrim"
+        android:layout_width="match_parent"
+        android:layout_height="150dp"
+        android:layout_gravity="top"
+        android:background="@drawable/bg_status_top_scrim" />
+
     <LinearLayout
         android:id="@+id/editorTopBar"
         android:layout_width="match_parent"

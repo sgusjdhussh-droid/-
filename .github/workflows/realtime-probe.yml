@@ -41,5 +41,8 @@ jobs:
       - name: Live Realtime probe with the official client (send -> trigger -> websocket ping)
         run: node scripts/realtime_probe.mjs
 
+      - name: Handshake matrix (which upgrade does the server answer?)
+        run: python3 scripts/realtime_handshake_matrix.py
+
       - name: Live Realtime probe with the raw protocol (same chain, no library)
         run: python3 scripts/realtime_raw_probe.py

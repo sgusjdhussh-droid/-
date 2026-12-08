@@ -523,7 +523,7 @@
                             android:contentDescription="@null"
                             android:padding="15dp"
                             android:src="@drawable/ic_phone_device"
-                            app:tint="@color/white" />
+                            app:tint="@color/brand_on_primary" />
 
                         <TextView
                             android:layout_width="wrap_content"

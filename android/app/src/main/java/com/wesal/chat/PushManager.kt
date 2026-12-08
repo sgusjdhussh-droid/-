@@ -63,13 +63,18 @@ object PushManager {
         if (started) return
         started = true
         val app = context.applicationContext
-        val firebase = try {
-            firebaseApp(app)
+        // No Firebase project attached: there is no push channel, and
+        // the app keeps working exactly as before.
+        val hasProject = try {
+            firebaseApp(app) != null
         } catch (_: Throwable) {
-            null
-        } ?: return
+            false
+        }
+        if (!hasProject) return
         try {
-            FirebaseMessaging.getInstance(firebase).token.addOnCompleteListener { task ->
+            // The messaging SDK always talks to the default app, and the
+            // app we just made IS the default one.
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
                 if (!task.isSuccessful) return@addOnCompleteListener
                 val token = task.result ?: return@addOnCompleteListener
                 register(app, token)
@@ -115,8 +120,16 @@ object PushManager {
      * asset when it was not.
      */
     private fun firebaseApp(context: Context): FirebaseApp? {
-        val existing = FirebaseApp.getApps(context)
-        if (existing.isNotEmpty()) return existing.first()
+        // The app that the SDK already has (the default one).
+        val existing = try {
+            FirebaseApp.getApp(context)
+        } catch (_: Throwable) {
+            null
+        }
+        if (existing != null) return existing
+        // No app yet: build one from the project's own file. This call
+        // creates the DEFAULT app, which is the one the messaging SDK
+        // uses.
         val options = readOptions(context) ?: return null
         return FirebaseApp.initializeApp(context, options)
     }

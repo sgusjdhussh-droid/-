@@ -56,6 +56,16 @@ jobs:
                   text = html.unescape(message.group(1)) if message else '(no message)'
                   text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
                   print('::error title=Test failed: ' + name + '::' + text[:1500])
+
+          # The raw gradle log is the last resort: it carries the compiler
+          # and test output that the agent sandbox cannot download.
+          try:
+              log = open('/tmp/test.log', errors='ignore').read()
+          except OSError:
+              log = ''
+          tail = '\n'.join(log.splitlines()[-70:])
+          tail = tail.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error title=Gradle test log tail::' + tail[:3500])
           REPORT_EOF
 
       - name: Run Kotlin unit tests

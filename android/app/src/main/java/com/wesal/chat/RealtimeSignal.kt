@@ -1,11 +1,5 @@
 package com.wesal.chat
 
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
-import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
@@ -31,8 +25,12 @@ import java.util.concurrent.atomic.AtomicInteger
  * server (see `scripts/realtime_probe.mjs` and the CI live test), it is
  * not guesswork.
  *
- * The class is deliberately free of Android APIs (OkHttp + org.json only)
- * so the exact same code can be exercised by a JVM test in CI.
+ * The transport is a hand-written WebSocket client ([RealtimeSocket])
+ * because OkHttp always negotiates `permessage-deflate`, which the
+ * Realtime server silently drops (see that class for the details).
+ *
+ * The class is deliberately free of Android APIs (only org.json and the
+ * JDK) so the exact same code can be exercised by a JVM test in CI.
  */
 class RealtimeSignal(
     private val baseUrl: String = AppConfig.SUPABASE_URL,
@@ -47,7 +45,7 @@ class RealtimeSignal(
     /** channel name -> join ref */
     private val topics = LinkedHashMap<String, String>()
     private val refCounter = AtomicInteger(1)
-    private var socket: WebSocket? = null
+    private var socket: RealtimeSocket? = null
     private var heartbeat: ScheduledExecutorService? = null
     private var reconnectDelayMs = 5_000L
     @Volatile private var closed = false
@@ -58,14 +56,6 @@ class RealtimeSignal(
 
     /** Number of topics we are listening on. */
     val topicCount: Int get() = topics.size
-
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        // No read timeout: the socket is long-lived and idle between pings.
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(25, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
 
     /**
      * Replace the set of topics we listen on. New topics are joined, gone
@@ -95,7 +85,7 @@ class RealtimeSignal(
         closed = true
         connected = false
         topics.clear()
-        socket?.close(1000, "bye")
+        socket?.close()
         socket = null
         heartbeat?.shutdownNow()
         heartbeat = null
@@ -108,41 +98,36 @@ class RealtimeSignal(
     private fun connect() {
         if (closed) return
         if (socket != null) return
-        val wsUrl = baseUrl
-            .replaceFirst("https://", "wss://")
-            .replaceFirst("http://", "wss://") +
-            "/realtime/v1/websocket?apikey=$apiKey&vsn=1.0.0"
-        val request = Request.Builder().url(wsUrl).build()
-        socket = client.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                connected = true
-                reconnectDelayMs = 5_000L
-                synchronized(this@RealtimeSignal) {
-                    for (topic in topics.keys) sendJoin(topic)
-                }
-                startHeartbeat()
-            }
-
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                handleFrame(text)
-            }
-
-            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                handleFrame(bytes.utf8())
-            }
-
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                connected = false
-                socket = null
-                scheduleReconnect()
-            }
-
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+        val host = baseUrl
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .substringBefore('/')
+        val path = "/realtime/v1/websocket?apikey=$apiKey&vsn=1.0.0"
+        val created = RealtimeSocket(
+            host = host,
+            port = 443,
+            path = path,
+            onText = { frame -> handleFrame(frame) },
+            onClosed = { error ->
                 connected = false
                 socket = null
                 if (!closed) scheduleReconnect()
             }
-        })
+        )
+        socket = created
+        try {
+            created.connect()
+            connected = true
+            reconnectDelayMs = 5_000L
+            synchronized(this) {
+                for (topic in topics.keys) sendJoin(topic)
+            }
+            startHeartbeat()
+        } catch (_: Throwable) {
+            connected = false
+            socket = null
+            scheduleReconnect()
+        }
     }
 
     private fun scheduleReconnect() {
@@ -161,13 +146,15 @@ class RealtimeSignal(
         val exec = Executors.newSingleThreadScheduledExecutor()
         heartbeat = exec
         exec.scheduleAtFixedRate({
-            if (connected) sendRaw(JSONArray().apply {
-                put(JSONObject.NULL)
-                put(nextRef())
-                put("phoenix")
-                put("heartbeat")
-                put(JSONObject())
-            }.toString())
+            if (connected) {
+                sendRaw(JSONArray().apply {
+                    put(JSONObject.NULL)
+                    put(nextRef())
+                    put("phoenix")
+                    put("heartbeat")
+                    put(JSONObject())
+                }.toString())
+            }
         }, 25, 25, TimeUnit.SECONDS)
     }
 
@@ -214,12 +201,7 @@ class RealtimeSignal(
             onSend(text)
         } catch (_: Throwable) {
         }
-        val ws = socket ?: return
-        try {
-            ws.send(text)
-        } catch (_: Throwable) {
-            // The listener's onFailure will schedule the reconnect.
-        }
+        socket?.send(text)
     }
 
     /** Parses one Realtime frame and reports the room of any broadcast. */
@@ -231,7 +213,7 @@ class RealtimeSignal(
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         val root = try {
-            JSONTokenerCompat.parse(trimmed)
+            org.json.JSONTokener(trimmed).nextValue()
         } catch (_: Throwable) {
             return
         }
@@ -251,11 +233,6 @@ class RealtimeSignal(
                 ?: root.optString("room", "")
             if (room.isNotBlank()) onPing(room)
         }
-    }
-
-    /** Tiny helper so the file does not depend on org.json internals. */
-    private object JSONTokenerCompat {
-        fun parse(text: String): Any? = org.json.JSONTokener(text).nextValue()
     }
 
     companion object {

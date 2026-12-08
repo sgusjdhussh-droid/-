@@ -396,7 +396,18 @@ class MainActivity : AppCompatActivity() {
             val bottom = maxOf(sys.bottom, ime.bottom)
             b.onboardingView.setPadding(0, 0, 0, bottom)
             b.autoPairView.setPadding(0, 0, 0, bottom)
-            b.rvRooms.setPadding(dp(12), dp(6), dp(12), sys.bottom + dp(24))
+            b.rvRooms.setPadding(dp(12), dp(6), dp(12), dp(24))
+            // The bottom navigation sits ON TOP of the system bar on
+            // Android 15 — it moves up with the real inset, so nothing
+            // is ever hidden behind the gesture bar.
+            val navLp = b.bottomNav.layoutParams as? android.widget.LinearLayout.LayoutParams
+            if (navLp != null) {
+                val wanted = sys.bottom + dp(8)
+                if (navLp.bottomMargin != wanted) {
+                    navLp.bottomMargin = wanted
+                    b.bottomNav.layoutParams = navLp
+                }
+            }
             insets
         }
 

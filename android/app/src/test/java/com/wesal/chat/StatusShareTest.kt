@@ -32,7 +32,7 @@ class StatusShareTest {
     fun aSharedPhotoBecomesTheSongAndThePicture() {
         val content = StatusContent(
             kind = "photo",
-            text = " \capotext  ",
+            text = "  capotext  ",
             mediaBase64 = "AAA",
             mediaMime = "image/jpeg",
             musicUrl = "https://example.com/p.mp3",

@@ -2502,70 +2502,64 @@ class ChatActivity : AppCompatActivity() {
                 )
             }
             for (part in StatusShare.partsOf(content)) {
-                when (part.kind) {
-                    StatusShare.Kind.MUSIC -> Unit // already sent above
-                    StatusShare.Kind.TEXT -> {
+                // The song was already sent above; the rest is the
+                // media of the status and its caption.
+                if (part.kind == StatusShare.Kind.MUSIC) {
+                    continue
+                }
+                val mediaMissing = content.mediaBase64.isBlank()
+                if (part.kind == StatusShare.Kind.TEXT) {
+                    if (part.caption.isNotBlank()) sendTextMessage(part.caption)
+                    continue
+                }
+                if (mediaMissing) {
+                    if (part.caption.isNotBlank()) sendTextMessage(part.caption)
+                    continue
+                }
+                if (part.kind == StatusShare.Kind.PHOTO) {
+                    dispatchOptimisticMessage(
+                        ChatMessage(
+                            id = 0L, rev = 0L,
+                            clientMsgId = UUID.randomUUID().toString(),
+                            senderDeviceId = deviceId,
+                            msgType = "image",
+                            text = part.caption,
+                            mediaBase64 = content.mediaBase64,
+                            mediaMime = content.mediaMime.ifBlank { "image/jpeg" },
+                            createdAtMs = System.currentTimeMillis(),
+                            sendState = SendState.SENDING
+                        )
+                    )
+                } else if (part.kind == StatusShare.Kind.VOICE) {
+                    dispatchOptimisticMessage(
+                        ChatMessage(
+                            id = 0L, rev = 0L,
+                            clientMsgId = UUID.randomUUID().toString(),
+                            senderDeviceId = deviceId,
+                            msgType = "voice",
+                            mediaBase64 = content.mediaBase64,
+                            mediaMime = content.mediaMime.ifBlank { "audio/mp4" },
+                            durationSec = content.durationSec,
+                            createdAtMs = System.currentTimeMillis(),
+                            sendState = SendState.SENDING
+                        )
+                    )
+                } else if (part.kind == StatusShare.Kind.VIDEO) {
+                    val bytes = withContext(Dispatchers.Default) {
+                        CryptoManager.decodeBase64(content.mediaBase64)
+                    }
+                    val tmp = withContext(Dispatchers.IO) {
+                        try {
+                            val f = File.createTempFile("wesal_shared_video", ".mp4", cacheDir)
+                            f.writeBytes(bytes)
+                            f
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                    if (tmp == null) {
                         if (part.caption.isNotBlank()) sendTextMessage(part.caption)
-                    }
-                    StatusShare.Kind.PHOTO -> {
-                        if (content.mediaBase64.isBlank()) {
-                            if (part.caption.isNotBlank()) sendTextMessage(part.caption)
-                            continue
-                        }
-                        dispatchOptimisticMessage(
-                            ChatMessage(
-                                id = 0L, rev = 0L,
-                                clientMsgId = UUID.randomUUID().toString(),
-                                senderDeviceId = deviceId,
-                                msgType = "image",
-                                text = part.caption,
-                                mediaBase64 = content.mediaBase64,
-                                mediaMime = content.mediaMime.ifBlank { "image/jpeg" },
-                                createdAtMs = System.currentTimeMillis(),
-                                sendState = SendState.SENDING
-                            )
-                        )
-                    }
-                    StatusShare.Kind.VOICE -> {
-                        if (content.mediaBase64.isBlank()) {
-                            if (part.caption.isNotBlank()) sendTextMessage(part.caption)
-                            continue
-                        }
-                        dispatchOptimisticMessage(
-                            ChatMessage(
-                                id = 0L, rev = 0L,
-                                clientMsgId = UUID.randomUUID().toString(),
-                                senderDeviceId = deviceId,
-                                msgType = "voice",
-                                mediaBase64 = content.mediaBase64,
-                                mediaMime = content.mediaMime.ifBlank { "audio/mp4" },
-                                durationSec = content.durationSec,
-                                createdAtMs = System.currentTimeMillis(),
-                                sendState = SendState.SENDING
-                            )
-                        )
-                    }
-                    StatusShare.Kind.VIDEO -> {
-                        if (content.mediaBase64.isBlank()) {
-                            if (part.caption.isNotBlank()) sendTextMessage(part.caption)
-                            continue
-                        }
-                        val bytes = withContext(Dispatchers.Default) {
-                            CryptoManager.decodeBase64(content.mediaBase64)
-                        }
-                        val tmp = withContext(Dispatchers.IO) {
-                            try {
-                                val f = File.createTempFile("wesal_shared_video", ".mp4", cacheDir)
-                                f.writeBytes(bytes)
-                                f
-                            } catch (_: Throwable) {
-                                null
-                            }
-                        }
-                        if (tmp == null) {
-                            if (part.caption.isNotBlank()) sendTextMessage(part.caption)
-                            continue
-                        }
+                    } else {
                         // The video goes up as a file with its first frame —
                         // exactly like a video picked from the phone.
                         sendVideo(

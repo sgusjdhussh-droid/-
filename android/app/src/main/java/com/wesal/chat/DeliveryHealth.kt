@@ -11,6 +11,7 @@ package com.wesal.chat
  *
  *  * the state of the Realtime socket (connected / connecting / off),
  *  * how many instant pings arrived in the last ten minutes,
+ *  * how many instant typing events arrived in the same window,
  *  * how many polling sync cycles ran in the same window.
  *
  * Everything is kept in memory only — it is a diagnostic, not a record,
@@ -31,6 +32,7 @@ object DeliveryHealth {
         val sinceMs: Long,
         val pings: Int,
         val syncs: Int,
+        val typingEvents: Int,
         val lastPingAtMs: Long,
         val lastHeartbeatAtMs: Long
     )
@@ -42,6 +44,7 @@ object DeliveryHealth {
     private var lastHeartbeatAtMs: Long = 0L
     private val pings = ArrayList<Long>()
     private val syncs = ArrayList<Long>()
+    private val typingEvents = ArrayList<Long>()
 
     /** Records a change of the Realtime socket state. */
     fun onState(next: State) {
@@ -58,6 +61,21 @@ object DeliveryHealth {
         synchronized(lock) {
             lastPingAtMs = now
             pings.add(now)
+            trim(now)
+        }
+    }
+
+    /**
+     * An instant typing event arrived.
+     *
+     * It is counted on its own: a typing event says nothing about
+     * messages, so mixing it into the ping counter would make the
+     * numbers lie about how much the fast path saved.
+     */
+    fun recordTypingEvent() {
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            typingEvents.add(now)
             trim(now)
         }
     }
@@ -85,7 +103,10 @@ object DeliveryHealth {
         val now = System.currentTimeMillis()
         synchronized(lock) {
             trim(now)
-            return Snapshot(state, sinceMs, pings.size, syncs.size, lastPingAtMs, lastHeartbeatAtMs)
+            return Snapshot(
+                state, sinceMs, pings.size, syncs.size, typingEvents.size,
+                lastPingAtMs, lastHeartbeatAtMs
+            )
         }
     }
 
@@ -105,7 +126,7 @@ object DeliveryHealth {
         }
         val since = minutesSince(s.sinceMs, nowMs)
         val sinceText = if (since <= 0) "" else " (منذ $since د)"
-        return "$head$sinceText\nآخر ١٠ دقايق: ${s.pings} إشارة فورية • ${s.syncs} دورة مزامنة"
+        return "$head$sinceText\nآخر ١٠ دقايق: ${s.pings} إشارة فورية • ${s.typingEvents} إشارة كتابة • ${s.syncs} دورة مزامنة"
     }
 
     /** "منذ ٥ د" style duration, rounded down to whole minutes. */
@@ -144,5 +165,6 @@ object DeliveryHealth {
         val cutoff = now - WINDOW_MS
         while (pings.isNotEmpty() && pings[0] < cutoff) pings.removeAt(0)
         while (syncs.isNotEmpty() && syncs[0] < cutoff) syncs.removeAt(0)
+        while (typingEvents.isNotEmpty() && typingEvents[0] < cutoff) typingEvents.removeAt(0)
     }
 }

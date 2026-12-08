@@ -1,6 +1,7 @@
 package com.wesal.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -95,5 +96,64 @@ class RealtimeFrameTest {
         assertNull(RealtimeFrame.decode(0x1, "not json".toByteArray(Charsets.UTF_8)))
         assertNull(RealtimeFrame.decode(0x2, byteArrayOf(9, 9, 9)))
         assertNull(RealtimeFrame.decode(0x1, ByteArray(0)))
+    }
+
+    // --- the instant typing signal ---
+
+    private val typingPayload =
+        """{"id":"ccd5a4f6-7cfd-4f9f-9008-98680a276a57","room":"$room",""" +
+            """"typing":true,"seq":42,"until":"2026-12-08T12:00:05.000Z",""" +
+            """"server_now":"2026-12-08T12:00:00.000Z"}"""
+
+    @Test
+    fun decodesTheTypingEvent() {
+        val bytes = userBroadcastFrame(topic, "typing", metadata, typingPayload)
+        val decoded = RealtimeFrame.decode(0x2, bytes)
+        assertNotNull("typing frame was not decoded", decoded)
+        val typing = RealtimeFrame.typingOf(decoded!!)
+        assertNotNull("typing payload was not read", typing)
+        val t = typing!!
+        assertEquals(room, t.roomHash)
+        assertTrue(t.typing)
+        assertEquals(42L, t.seq)
+    }
+
+    @Test
+    fun theTypingEventCarriesNoContent() {
+        val bytes = userBroadcastFrame(topic, "typing", metadata, typingPayload)
+        val decoded = RealtimeFrame.decode(0x2, bytes)!!
+        val json = decoded.payload!!.toString()
+        assertTrue("typing event must not carry a message body", !json.contains("payload_enc"))
+        assertTrue("typing event must not carry the sender", !json.contains("sender_device_id"))
+        assertTrue("typing event must not carry a name", !json.contains("display_name"))
+        assertTrue("typing event must not carry a key", !json.contains("secret"))
+    }
+
+    @Test
+    fun aTypingEventIsNotAMessagePing() {
+        val bytes = userBroadcastFrame(topic, "typing", metadata, typingPayload)
+        val decoded = RealtimeFrame.decode(0x2, bytes)!!
+        // The two signals travel on the same topic, so the event name is
+        // what tells them apart — a typing event must never trigger a
+        // full sync of the room.
+        assertFalse(RealtimeFrame.isMessagePing(decoded))
+        assertTrue(RealtimeFrame.EVENT_TYPING != RealtimeFrame.EVENT_MESSAGE)
+    }
+
+    @Test
+    fun aMessagePingIsNotATypingEvent() {
+        val payload = """{"id": "ccd5a4f6", "rev": 4432, "room": "$room"}"""
+        val bytes = userBroadcastFrame(topic, "msg", metadata, payload)
+        val decoded = RealtimeFrame.decode(0x2, bytes)!!
+        assertTrue(RealtimeFrame.isMessagePing(decoded))
+        assertNull(RealtimeFrame.typingOf(decoded))
+    }
+
+    @Test
+    fun aTypingEventWithoutARoomIsIgnored() {
+        val payload = """{"typing":true,"seq":1}"""
+        val bytes = userBroadcastFrame(topic, "typing", metadata, payload)
+        val decoded = RealtimeFrame.decode(0x2, bytes)!!
+        assertNull(RealtimeFrame.typingOf(decoded))
     }
 }

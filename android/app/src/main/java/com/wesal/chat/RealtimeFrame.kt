@@ -138,4 +138,50 @@ object RealtimeFrame {
         val nested = payload.optJSONObject("payload") ?: return null
         return nested.optString("room", "").ifBlank { null }
     }
+
+    /**
+     * The typing signal carried by a broadcast frame.
+     *
+     * The payload holds nothing but the room, a boolean, the ordering
+     * number and the expiry — no text, no key, no name.
+     */
+    data class Typing(
+        val roomHash: String,
+        val typing: Boolean,
+        val seq: Long,
+        val expiresAtMs: Long,
+        val serverNowMs: Long
+    )
+
+    /**
+     * Reads the typing event out of a frame, or null when the frame is
+     * not a typing event (a message ping, a join reply, …).
+     */
+    fun typingOf(frame: Decoded): Typing? {
+        if (frame.event != EVENT_TYPING) return null
+        val payload = frame.payload ?: return null
+        val room = payload.optString("room", "")
+        if (room.isBlank()) return null
+        return Typing(
+            roomHash = room,
+            typing = payload.optBoolean("typing", false),
+            seq = payload.optLong("seq", 0L),
+            expiresAtMs = TimeFormatter.parseIsoToMillisOrNull(payload.optString("until")) ?: 0L,
+            serverNowMs = TimeFormatter.parseIsoToMillisOrNull(payload.optString("server_now")) ?: 0L
+        )
+    }
+
+    /**
+     * True when the frame is the instant message ping — and nothing
+     * else. The typing signal travels on the same topic, so the event
+     * name is what tells the two apart; a typing event must never be
+     * mistaken for "there is a new message here".
+     */
+    fun isMessagePing(frame: Decoded): Boolean = frame.event == EVENT_MESSAGE
+
+    /** The event name of the instant message ping. */
+    const val EVENT_MESSAGE = "msg"
+
+    /** The event name of the instant typing signal. */
+    const val EVENT_TYPING = "typing"
 }

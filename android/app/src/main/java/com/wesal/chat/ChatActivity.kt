@@ -79,9 +79,23 @@ class ChatActivity : AppCompatActivity() {
 
     // Typing debounce state
     private var isCurrentlyTyping: Boolean = false
-    private var pendingTypingSignal: Boolean? = null
     private var typingStopJob: Job? = null
     private var recPresenceJob: Job? = null
+
+    // The instant typing signal (v1.111): the server tells us the moment
+    // the partner starts or stops typing, instead of us finding it out
+    // on the next poll. The tracker drops anything that is older than
+    // the last event it applied, and holds the state for five seconds.
+    private val typingTracker = TypingTracker()
+    /**
+     * True when the last word on the typing state came from an instant
+     * event rather than from the poll. The two are merged by their SERVER
+     * timestamps: the poll's view of the partner is at least as new as
+     * the event when the poll's own clock is not older.
+     */
+    private var typingEventIsNewest: Boolean = false
+    /** The server clock of the last applied typing event (0 when unknown). */
+    private var instantTypingServerMs: Long = 0L
 
     // Sync loop
     private var syncJob: Job? = null
@@ -320,10 +334,67 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * The instant typing signal: "the partner started (or stopped)
+     * typing", delivered in well under a second instead of on the next
+     * poll. The event carries no content — only the room, a boolean and
+     * the ordering number — and it is dropped when it is not newer than
+     * the last one we applied.
+     */
+    private val instantTypingListener: (TypingEvent) -> Unit = { event ->
+        if (event.roomHash == room.roomHash) {
+            lifecycleScope.launch {
+                val applied = typingTracker.apply(event)
+                if (applied) {
+                    typingEventIsNewest = true
+                    instantTypingServerMs = event.serverNowMs
+                    updateHeaderText()
+                    scheduleTypingExpiry()
+                }
+            }
+        }
+    }
+
+    /**
+     * The typing state the user should see right now.
+     *
+     * Two sources can say "the partner is typing": the poll (the server's
+     * own state) and the instant event. The newer one wins — the poll
+     * carries what the server knows, the event carries the newer word —
+     * and the event is held for five seconds, exactly like the server.
+     */
+    private fun partnerIsTyping(nowMs: Long = System.currentTimeMillis()): Boolean =
+        if (typingEventIsNewest) {
+            typingTracker.isTyping(room.roomHash, nowMs)
+        } else {
+            partnerStatus?.isTyping == true
+        }
+
+    /**
+     * Re-draws the header when the instant typing state runs out, so a
+     * lost "stopped typing" event cannot leave a ghost indicator on the
+     * screen.
+     */
+    private val typingExpiryRunnable = Runnable {
+        updateHeaderText()
+    }
+
+    private fun scheduleTypingExpiry() {
+        try {
+            b.root.removeCallbacks(typingExpiryRunnable)
+            val until = typingTracker.expiresAtMs(room.roomHash)
+            if (until <= 0L) return
+            val delay = (until - System.currentTimeMillis()).coerceAtLeast(0L)
+            b.root.postDelayed(typingExpiryRunnable, delay)
+        } catch (_: Throwable) {
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         PaperInk.apply(this, store, b.root)
         RealtimeSignal.addListener(instantPingListener)
+        RealtimeSignal.addTypingListener(instantTypingListener)
         InstantDelivery.ensureRoom(this, room.roomHash)
         // Handle failures silently: anything that failed to send (e.g.
         // sent while offline, or rejected before a server fix) retries
@@ -356,6 +427,7 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onPause() {
         RealtimeSignal.removeListener(instantPingListener)
+        RealtimeSignal.removeTypingListener(instantTypingListener)
         unregisterScreenshotWatch()
         store.setDraft(room.roomHash, b.etMessage.text?.toString().orEmpty())
         if (isCurrentlyTyping) {
@@ -363,7 +435,7 @@ class ChatActivity : AppCompatActivity() {
             // Best-effort clear typing flag
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
-                    SupabaseApi.syncRoom(room.roomHash, deviceId, lastRev, isTyping = false)
+                    TypingSignal.clear(applicationContext, room.roomHash)
                 } catch (_: Throwable) {
                 }
             }
@@ -379,6 +451,7 @@ class ChatActivity : AppCompatActivity() {
         try {
             cancelTypingStripHide()
             b.typingStrip.removeCallbacks(typingStripHideRunnable)
+            b.root.removeCallbacks(typingExpiryRunnable)
             b.viewOnlineDot.removeCallbacks(lastSeenRevealRunnable)
             b.typingDots.stop()
             UiKit.stopPulse(b.viewOnlineDot)
@@ -720,7 +793,7 @@ class ChatActivity : AppCompatActivity() {
             return
         }
 
-        if (room.isGroup && partnerStatus?.isTyping != true) {
+        if (room.isGroup && !partnerIsTyping()) {
             b.viewOnlineDot.visibility = View.GONE
             val count = if (room.groupMemberCount > 0) room.groupMemberCount else memberCount
             maybeFetchGroupPulse(count)
@@ -743,6 +816,9 @@ class ChatActivity : AppCompatActivity() {
         }
 
         val ps = partnerStatus
+        // The partner's typing state, merged from the poll and from the
+        // instant event (whichever is newer).
+        val partnerTyping = partnerIsTyping()
         when {
             consecutiveFailures >= 2 -> {
                 b.viewOnlineDot.visibility = View.GONE
@@ -769,7 +845,7 @@ class ChatActivity : AppCompatActivity() {
                 b.recWavePartner.start()
                 b.tvTypingLabel.text = "${room.effectiveTitle()} بيسجل دلوقتي 🎙️"
             }
-            ps.isTyping -> {
+            partnerTyping -> {
                 b.viewOnlineDot.visibility = View.VISIBLE
                 presenceStaticDot = false
                 tintPresenceDot(2)
@@ -809,7 +885,7 @@ class ChatActivity : AppCompatActivity() {
 
         updateTypingDots(
             b.typingStrip.visibility == View.VISIBLE &&
-                (ps?.isTyping == true || ps?.isRecording == true)
+                (partnerTyping || ps?.isRecording == true)
         )
         animateStatusIfChanged()
         b.waitingBanner.visibility = if (!room.isAutoPaired() && memberCount < 2 && ps == null) View.VISIBLE else View.GONE
@@ -948,19 +1024,22 @@ class ChatActivity : AppCompatActivity() {
                     lastActivityMs = System.currentTimeMillis()
                     if (!isCurrentlyTyping) {
                         isCurrentlyTyping = true
-                        pendingTypingSignal = true
+                        // The signal goes out NOW, not on the next poll:
+                        // that is the whole point of the instant typing
+                        // indicator.
+                        TypingSignal.setTyping(applicationContext, room.roomHash, true)
                     }
                     typingStopJob?.cancel()
                     typingStopJob = lifecycleScope.launch {
                         delay(3_200L)
                         if (isCurrentlyTyping) {
                             isCurrentlyTyping = false
-                            pendingTypingSignal = false
+                            TypingSignal.setTyping(applicationContext, room.roomHash, false)
                         }
                     }
                 } else if (isCurrentlyTyping) {
                     isCurrentlyTyping = false
-                    pendingTypingSignal = false
+                    TypingSignal.setTyping(applicationContext, room.roomHash, false)
                     typingStopJob?.cancel()
                 }
             }
@@ -973,7 +1052,7 @@ class ChatActivity : AppCompatActivity() {
                 hideReplySuggestions()
                 store.setDraft(room.roomHash, "")
                 isCurrentlyTyping = false
-                pendingTypingSignal = false
+                TypingSignal.setTyping(applicationContext, room.roomHash, false)
                 typingStopJob?.cancel()
                 sendTextMessage(text)
             } else {
@@ -2791,7 +2870,7 @@ class ChatActivity : AppCompatActivity() {
                         (AppConfig.FAILURE_BACKOFF_BASE_MS * (1L shl step))
                             .coerceAtMost(AppConfig.FAILURE_BACKOFF_MAX_MS)
                     }
-                    partnerStatus?.isTyping == true -> 1_000L
+                    partnerIsTyping() -> 1_000L
                     idleMs < 25_000L -> AppConfig.ACTIVE_SYNC_MS
                     else -> if (store.isDataSaver()) {
                         AppConfig.IDLE_SYNC_MS_DATA_SAVER
@@ -2815,9 +2894,11 @@ class ChatActivity : AppCompatActivity() {
         DeliveryHealth.recordSync()
         flushDueScheduled()
         val highestServerId = messages.maxOfOrNull { it.id }?.takeIf { it > 0L }
-        val typingToSend = if (store.isHideTyping()) false
-            else pendingTypingSignal ?: if (isCurrentlyTyping) true else null
-        pendingTypingSignal = null
+
+        // The typing state is NOT sent through the poll any more: it goes
+        // out as its own event the moment it changes (see TypingSignal).
+        // The poll still READS the partner's typing state, so the
+        // indicator still works when the push is lost.
 
         val nameEnc = if (nameSyncPending) {
             withContext(Dispatchers.Default) {
@@ -2831,7 +2912,7 @@ class ChatActivity : AppCompatActivity() {
             deviceId = deviceId,
             afterRev = lastRev,
             markReadId = highestServerId,
-            isTyping = typingToSend,
+            isTyping = null,
             displayNameEnc = nameEnc,
             passive = false
         )
@@ -2845,6 +2926,12 @@ class ChatActivity : AppCompatActivity() {
                 lastServerNowMs = sr.serverNowMs
                 memberCount = sr.memberCount
                 partnerStatus = sr.partner
+                // The poll and the instant event are merged by their
+                // server clocks: when the poll is at least as new as the
+                // last event, the server's own state takes over again.
+                if (instantTypingServerMs <= 0L || sr.serverNowMs >= instantTypingServerMs) {
+                    typingEventIsNewest = false
+                }
 
                 // Update decrypted partner name if present
                 if (sr.partner != null && sr.partner.displayNameEnc.isNotEmpty()) {
@@ -2912,7 +2999,7 @@ class ChatActivity : AppCompatActivity() {
 
                 if (changed) {
                     lastRenderedPartnerReadId = partnerStatus?.lastReadMsgId ?: 0L
-                    lastRenderedPartnerTyping = partnerStatus?.isTyping == true
+                    lastRenderedPartnerTyping = partnerIsTyping()
                     sortAndDedupeMessages()
                     updateRoomSummaryFromMessages()
                     persistCache()
@@ -2951,7 +3038,7 @@ class ChatActivity : AppCompatActivity() {
                     // typing, an expiring message). Rebuilding hundreds of
                     // rows every poll was the main source of UI heaviness.
                     val readId = partnerStatus?.lastReadMsgId ?: 0L
-                    val typingNow = partnerStatus?.isTyping == true
+                    val typingNow = partnerIsTyping()
                     val hasExpiring = messages.any { it.disappearSec > 0 && it.id > 0L }
                     if (readId != lastRenderedPartnerReadId || typingNow != lastRenderedPartnerTyping || hasExpiring) {
                         lastRenderedPartnerReadId = readId

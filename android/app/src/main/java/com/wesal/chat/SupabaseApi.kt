@@ -78,6 +78,9 @@ object SupabaseApi {
         "room_not_found" -> "الكود غير صحيح أو المحادثة غير موجودة — تأكد من الكود والـ PIN"
         "room_full" -> "المحادثة مكتملة (طرفان فقط بالفعل) ولا يمكن دخول جهاز ثالث 🔒"
         "not_member" -> "أنت غير منضم لهذه المحادثة"
+        "invalid_room_hash" -> "المحادثة غير صالحة — أعد فتحها من جديد"
+        "invalid_device_id" -> "معرّف الجهاز غير صالح — أعد فتح التطبيق"
+        "invalid_state" -> "حالة الكتابة غير صالحة"
         "payload_too_large" -> "حجم الملف كبير جداً — جرّب صورة أصغر أو تسجيل أقصر"
         "invalid_name" -> "يرجى كتابة اسم صالح"
         "invalid_pin" -> "اكتب 4 أرقام صحيحة"
@@ -382,6 +385,28 @@ object SupabaseApi {
             put("p_token", token)
         }
         return when (val res = callRpc("wesal_set_notify_token", body)) {
+            is ApiResult.Success -> ApiResult.Success(true)
+            is ApiResult.Error -> res
+        }
+    }
+
+    /**
+     * Announces (or withdraws) that this device is typing in a room.
+     *
+     * The server writes the state — so the polling path still sees it —
+     * and broadcasts a content-free, ordered event to the other member.
+     */
+    suspend fun setTyping(
+        roomHash: String,
+        deviceId: String,
+        isTyping: Boolean
+    ): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_room_hash", roomHash)
+            put("p_device_id", deviceId)
+            put("p_is_typing", isTyping)
+        }
+        return when (val res = callRpc("wesal_set_typing", body)) {
             is ApiResult.Success -> ApiResult.Success(true)
             is ApiResult.Error -> res
         }

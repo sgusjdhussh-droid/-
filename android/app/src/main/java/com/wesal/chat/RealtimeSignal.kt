@@ -45,6 +45,8 @@ class RealtimeSignal(
     private val baseUrl: String = AppConfig.SUPABASE_URL,
     private val apiKey: String = AppConfig.SUPABASE_ANON_KEY,
     private val onPing: (roomHash: String) -> Unit,
+    /** The instant typing signal — content free, ordered, expiring. */
+    private val onTyping: (TypingEvent) -> Unit = {},
     /** Raw frame hook — used by the live test to report what the server said. */
     private val onFrame: (String) -> Unit = {},
     /** Raw outbound hook — used by the live test to report what we sent. */
@@ -239,6 +241,26 @@ class RealtimeSignal(
             DeliveryHealth.onHeartbeat()
             return
         }
+        // The typing signal shares the topic with the message ping, so
+        // the event name is what tells them apart. A typing event must
+        // never trigger a full sync — it says nothing about messages.
+        if (decoded.event == RealtimeFrame.EVENT_TYPING) {
+            val typing = RealtimeFrame.typingOf(decoded) ?: return
+            DeliveryHealth.recordTypingEvent()
+            onTyping(
+                TypingEvent(
+                    roomHash = typing.roomHash,
+                    typing = typing.typing,
+                    seq = typing.seq,
+                    expiresAtMs = typing.expiresAtMs,
+                    serverNowMs = typing.serverNowMs
+                )
+            )
+            return
+        }
+        // Only a real message ping counts as one: a join reply or any
+        // other frame must not be mistaken for "there is something new".
+        if (!RealtimeFrame.isMessagePing(decoded)) return
         // A ping carries the room it refers to and nothing else — the
         // message itself still travels through the normal encrypted sync.
         val room = RealtimeFrame.roomOf(decoded) ?: return
@@ -252,6 +274,9 @@ class RealtimeSignal(
         /** Every listener of every open screen. */
         private val listeners = CopyOnWriteArrayList<(String) -> Unit>()
 
+        /** Every screen that wants the instant typing signal. */
+        private val typingListeners = CopyOnWriteArrayList<(TypingEvent) -> Unit>()
+
         /** Register a screen that wants instant pings. */
         fun addListener(listener: (String) -> Unit) {
             listeners.add(listener)
@@ -262,11 +287,32 @@ class RealtimeSignal(
             listeners.remove(listener)
         }
 
+        /** Register a screen that wants the instant typing signal. */
+        fun addTypingListener(listener: (TypingEvent) -> Unit) {
+            typingListeners.add(listener)
+        }
+
+        /** Unregister a screen. */
+        fun removeTypingListener(listener: (TypingEvent) -> Unit) {
+            typingListeners.remove(listener)
+        }
+
         /** Fan a ping out to the open screens. */
         fun dispatch(roomHash: String) {
             for (l in listeners) {
                 try {
                     l(roomHash)
+                } catch (_: Throwable) {
+                    // A broken screen must never kill the signal.
+                }
+            }
+        }
+
+        /** Fan a typing event out to the open screens. */
+        fun dispatchTyping(event: TypingEvent) {
+            for (l in typingListeners) {
+                try {
+                    l(event)
                 } catch (_: Throwable) {
                     // A broken screen must never kill the signal.
                 }

@@ -544,8 +544,68 @@ def test_ai_models_endpoint() -> None:
     print(f"AI_MODELS_OK serving={served['provider']}/{served['model']}")
 
 
+def test_instant_typing_flow() -> None:
+    """The instant typing signal: state, ordering and the privacy wall."""
+    code = "CI-TYPING-" + uuid.uuid4().hex[:8].upper()
+    room_hash = hashlib.sha256(f"wesal:v1:room:{code}".encode("utf-8")).hexdigest()
+    d1 = "ci_typing_1_" + uuid.uuid4().hex[:10]
+    d2 = "ci_typing_2_" + uuid.uuid4().hex[:10]
+    stranger = "ci_typing_x_" + uuid.uuid4().hex[:10]
+
+    try:
+        r = rpc("wesal_create_room", {"p_room_hash": room_hash, "p_device_id": d1, "p_display_name_enc": "enc_a"})
+        assert r.get("ok") is True, f"create failed: {r}"
+        r = rpc("wesal_join_room", {"p_room_hash": room_hash, "p_device_id": d2, "p_display_name_enc": "enc_b"})
+        assert r.get("ok") is True, f"join failed: {r}"
+
+        # A stranger may never announce anything in a room it is not in.
+        r = rpc("wesal_set_typing", {"p_room_hash": room_hash, "p_device_id": stranger, "p_is_typing": True})
+        assert r.get("ok") is False and r.get("error") == "not_member", f"stranger typing must fail: {r}"
+
+        # A malformed room is refused as well.
+        r = rpc("wesal_set_typing", {"p_room_hash": "not-a-hash", "p_device_id": d1, "p_is_typing": True})
+        assert r.get("ok") is False and r.get("error") == "invalid_room_hash", f"bad hash must fail: {r}"
+
+        # The state is written and the ordering number grows.
+        r = rpc("wesal_set_typing", {"p_room_hash": room_hash, "p_device_id": d1, "p_is_typing": True})
+        assert r.get("ok") is True and isinstance(r.get("seq"), int), f"set_typing failed: {r}"
+        first_seq = r["seq"]
+        r = rpc("wesal_set_typing", {"p_room_hash": room_hash, "p_device_id": d1, "p_is_typing": True})
+        assert r.get("ok") is True and r["seq"] > first_seq, f"the sequence did not grow: {r}"
+
+        # The polling path still sees it — that is the fallback.
+        sy = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": d2, "p_after_rev": 0, "p_passive": True})
+        assert sy.get("ok") is True, f"sync failed: {sy}"
+        assert sy["partner"]["is_typing"] is True, f"typing missing from the sync: {sy}"
+
+        # And it clears by itself when the device stops typing.
+        r = rpc("wesal_set_typing", {"p_room_hash": room_hash, "p_device_id": d1, "p_is_typing": False})
+        assert r.get("ok") is True, f"stop failed: {r}"
+        sy = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": d2, "p_after_rev": 0, "p_passive": True})
+        assert sy["partner"]["is_typing"] is False, f"typing was not cleared: {sy}"
+
+        # The ordering counter is a private table: the anon key cannot
+        # read it, so nobody can learn anything from the sequence numbers.
+        try:
+            req = urllib.request.Request(
+                f"{BASE_URL}/rest/v1/wesal_typing_counters?select=*",
+                headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            assert not body, f"the typing counter must not be readable: {body}"
+        except urllib.error.HTTPError as exc:
+            assert exc.code in (401, 403, 404), f"unexpected error code {exc.code}"
+
+        print("SUPABASE_TYPING_RPC_OK")
+    finally:
+        rpc("wesal_leave_room", {"p_room_hash": room_hash, "p_device_id": d1})
+        rpc("wesal_leave_room", {"p_room_hash": room_hash, "p_device_id": d2})
+
+
 def main() -> None:
     test_messaging_flow()
+    test_instant_typing_flow()
     test_auto_pairing_flow()
     test_phone_friends_flow()
     test_group_chat_flow()

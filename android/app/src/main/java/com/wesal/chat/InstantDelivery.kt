@@ -20,6 +20,10 @@ import java.security.SecureRandom
  *     a content-free ping on that topic, and the app syncs that room
  *     immediately instead of waiting for the next poll.
  *
+ * The same topic also carries the instant typing signal: a content-free
+ * event that says "the partner started (or stopped) typing", so the
+ * indicator shows up in well under a second instead of on the next poll.
+ *
  * The ping carries no message content — the encrypted message still comes
  * through the normal sync — and the token is never exposed to anybody else,
  * so the push layer cannot be used to eavesdrop on a conversation.
@@ -36,7 +40,8 @@ object InstantDelivery {
         if (started) return
         started = true
         val created = RealtimeSignal(
-            onPing = { roomHash -> RealtimeSignal.dispatch(roomHash) }
+            onPing = { roomHash -> RealtimeSignal.dispatch(roomHash) },
+            onTyping = { event -> RealtimeSignal.dispatchTyping(event) }
         )
         signal = created
         refresh(context)

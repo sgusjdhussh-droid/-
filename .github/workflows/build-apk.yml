@@ -302,6 +302,13 @@ jobs:
             echo "publish attempt $attempt failed: $OUT"
             sleep 15
           done
+          # Two runs can finish in any order, so the "latest" release is
+          # decided by the highest version, not by whoever finished last.
+          HIGHEST=$(gh release list --limit 60 --json tagName --jq '[.[].tagName | select(startswith("wesal-v")) | {t: ., v: (split("v")[1] | split(".") | map(tonumber))}] | sort_by(.v) | last | .t' 2>/dev/null || echo "")
+          if [ -n "$HIGHEST" ]; then
+            gh release edit "$HIGHEST" --latest >/dev/null 2>&1 || true
+            echo "latest release: $HIGHEST"
+          fi
           if [ "$OK" != "1" ]; then
             ESCAPED=$(printf '%s' "$LAST_OUT" | tail -n 25 | sed 's/%/%25/g; s/\r/%0D/g' | tr '\n' ' ')
             echo "::error title=Release publish failed::${ESCAPED:0:3500}"

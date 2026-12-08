@@ -61,7 +61,7 @@ class RealtimeSocket(
         random.nextBytes(keyBytes)
         // okio's encoder works on every Android version we support
         // (java.util.Base64 needs API 26, we ship API 24).
-        val key = ByteString.of(keyBytes).base64()
+        val key = ByteString.of(*keyBytes).base64()
         val handshake = buildString {
             append("GET ").append(path).append(" HTTP/1.1\r\n")
             append("Host: ").append(host).append("\r\n")
@@ -75,7 +75,7 @@ class RealtimeSocket(
         output.flush()
 
         val statusLine = readLine(input)
-        if (!statusLine.contains("101")) {
+        if (statusLine?.contains("101") != true) {
             raw.close()
             throw IllegalStateException("websocket handshake failed: $statusLine")
         }
@@ -214,13 +214,16 @@ class RealtimeSocket(
         val masked = (b1 and 0x80) != 0
         var length = (b1 and 0x7F).toLong()
         if (length == 126L) {
-            length = ((input.read() shl 8) or input.read()).toLong()
+            val hi = input.read()
+            val lo = input.read()
+            if (hi < 0 || lo < 0) return null
+            length = ((hi shl 8).or(lo)).toLong()
         } else if (length == 127L) {
             var value = 0L
             for (i in 0 until 8) {
                 val b = input.read()
                 if (b < 0) return null
-                value = (value shl 8) or b.toLong()
+                value = (value shl 8).or(b.toLong())
             }
             length = value
         }

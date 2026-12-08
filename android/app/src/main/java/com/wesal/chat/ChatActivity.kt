@@ -4640,16 +4640,33 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /** Catch Me Up: summarizes what I missed — asks for consent before sending anything. */
+    /**
+     * "What did I miss?" — the summary of the recent conversation.
+     *
+     * Two ways, and the user picks:
+     *  * on the device (default): the summary is built by the local
+     *    engine — nothing leaves the phone, and it works offline;
+     *  * on the server: the last 30 text messages are sent to the AI
+     *    service for a better summary.
+     *
+     * The local option is the default because this app's promise is that
+     * the message never leaves the two devices.
+     */
     private fun confirmCatchMeUp() {
         MaterialAlertDialogBuilder(this)
             .setTitle("🤖 لخّص ما فاتني")
-            .setMessage("هيتم إرسال آخر 30 رسالة نصية من المحادثة دي لخدمة الذكاء الاصطناعي عشان تتلخّص وترجعلك هنا. الرسائل مش بتتخزن عند الخدمة من طرفنا، ومفيش حاجة بتتبعت من غير ما تدوس «لخّص».")
-            .setPositiveButton("لخّص 📝") { _, _ -> runCatchMeUp() }
+            .setMessage(
+                "فيه طريقتين:\n\n" +
+                    "🔒 على جهازك: آخر 30 رسالة بتتلخّص والكل ميفوتش من الجهاز نهائيًا (والوضع بيشتغل من غير نت).\n" +
+                    "🤖 على السيرفر: آخر 30 رسالة نصية بتتبعت لخدمة الذكاء الاصطناعي عشان تلخّص أدق (والرسايل مش بتتخزن عند الخدمة من طرفنا)."
+            )
+            .setPositiveButton("🔒 لخّص على جهازك") { _, _ -> runCatchMeUp(local = true) }
+            .setNeutralButton("🤖 لخّص بالسيرفر") { _, _ -> runCatchMeUp(local = false) }
             .setNegativeButton("إلغاء", null)
             .show()
     }
 
-    private fun runCatchMeUp() {
+    private fun runCatchMeUp(local: Boolean) {
         val readable = messages
             .filter { !it.isDeleted && (it.text.isNotBlank() || it.pollQuestion.isNotBlank()) }
             .takeLast(30)
@@ -4666,21 +4683,35 @@ class ChatActivity : AppCompatActivity() {
             val body = if (m.pollQuestion.isNotBlank()) "📊 استطلاع: ${m.pollQuestion} (${m.pollOptions.joinToString(" / ")})" else m.text.take(400)
             "$name: $body"
         }
+        if (local) {
+            // Everything stays on this device.
+            Toast.makeText(this, "جاري التلخيص على جهازك 🔒", Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                val summary = withContext(Dispatchers.Default) {
+                    LocalAi.summarize(transcript, maxPoints = 5)
+                }
+                showCatchMeUp(summary, local = true)
+            }
+            return
+        }
         Toast.makeText(this, "جاري التلخيص... 🤖", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             when (val res = AiHelper.ask(store, AiHelper.buildSummaryPrompt("محادثة: ${room.effectiveTitle()}\n$transcript"))) {
-                is ApiResult.Success -> {
-                    MaterialAlertDialogBuilder(this@ChatActivity)
-                        .setTitle("📥 ملخص ما فاتك")
-                        .setMessage(res.data)
-                        .setPositiveButton("نسخ") { _, _ -> copyText(res.data, "تم نسخ الملخص ✓") }
-                        .setNegativeButton("إغلاق", null)
-                        .show()
-                }
+                is ApiResult.Success -> showCatchMeUp(res.data, local = false)
                 is ApiResult.Error ->
                     Toast.makeText(this@ChatActivity, res.message, Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    /** Shows the summary and says where it came from — no pretending. */
+    private fun showCatchMeUp(summary: String, local: Boolean) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (local) "📥 ملخص ما فاتك (محلي 🔒)" else "📥 ملخص ما فاتك (من السيرفر 🤖)")
+            .setMessage(summary)
+            .setPositiveButton("نسخ") { _, _ -> copyText(summary, "تم نسخ الملخص ✓") }
+            .setNegativeButton("إغلاق", null)
+            .show()
     }
 
     /** Per-chat disappearing messages: new messages vanish from both devices after the chosen period. */

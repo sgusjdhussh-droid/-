@@ -148,6 +148,20 @@ class WsClient:
             pass
 
 
+FRAMES: list[str] = []
+
+
+def note(line: str) -> None:
+    print(line)
+    FRAMES.append(line)
+
+
+def emit_annotation(title: str, body: str) -> None:
+    """GitHub annotations are the only CI output this sandbox can read."""
+    clean = body.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error title={title}::{clean[:3800]}")
+
+
 def main() -> None:
     import uuid
 
@@ -180,7 +194,7 @@ def main() -> None:
     joined = False
     while time.time() < deadline and not joined:
         raw = ws.recv_frame()
-        print(f"[ws<-] {raw}")
+        note(f"[ws<-] {raw}")
         try:
             msg = json.loads(raw)
             if isinstance(msg, list) and len(msg) >= 4 and msg[3] == "phx_reply":
@@ -209,13 +223,18 @@ def main() -> None:
     deadline = time.time() + 25
     while time.time() < deadline:
         raw = ws.recv_frame()
-        print(f"[ws<-] {raw}")
+        note(f"[ws<-] {raw}")
         if token in raw and room in raw:
             got = True
             break
     ws.close()
-    assert got, "no realtime ping received on the topic"
-    print(f"REALTIME_PING_OK topic={topic[:14]}… room={room[:12]}…")
+    evidence = "\n".join(FRAMES[-4:])
+    if got:
+        emit_annotation("Realtime probe OK", f"PING RECEIVED\n{evidence}")
+        print(f"REALTIME_PING_OK topic={topic[:14]}… room={room[:12]}…")
+        return
+    emit_annotation("Realtime probe FAILED", f"NO PING\n{evidence}")
+    raise AssertionError("no realtime ping received on the topic")
 
 
 if __name__ == "__main__":
@@ -223,4 +242,5 @@ if __name__ == "__main__":
         main()
     except Exception as exc:  # noqa: BLE001
         print(f"REALTIME_PROBE_FAILED: {exc}")
+        emit_annotation("Realtime probe ERROR", f"{exc}\n" + "\n".join(FRAMES[-4:]))
         sys.exit(1)

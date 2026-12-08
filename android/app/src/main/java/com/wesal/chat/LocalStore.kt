@@ -519,7 +519,6 @@ class LocalStore(context: Context) {
         } catch (_: Throwable) {
             emptyList()
         }
-    }
 
     @Synchronized
     fun getOrCreateAuthToken(): String {
@@ -1191,7 +1190,6 @@ class LocalStore(context: Context) {
         } catch (_: Throwable) {
             emptyList()
         }
-    }
 
     @Synchronized
     fun getRoom(roomHash: String): SavedRoom? = getRooms().firstOrNull { it.roomHash == roomHash }

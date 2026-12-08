@@ -230,6 +230,10 @@ jobs:
           cp "$APK_PATH" ../Wesal-v1.117.0.apk
           cd ..
           sha256sum Wesal-v1.117.0.apk | tee Wesal-v1.117.0.apk.sha256
+          # The size and the digest are published as check annotations so
+          # they can be read (and verified) from outside the job log.
+          echo "::notice title=Wesal APK size::$(stat -c%s Wesal-v1.117.0.apk) bytes"
+          echo "::notice title=Wesal APK SHA-256::$(cut -d' ' -f1 Wesal-v1.117.0.apk.sha256)"
 
       - name: Live Supabase REST RPC smoke test
         run: |

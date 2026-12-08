@@ -1,9 +1,71 @@
 package com.wesal.chat
 
-/** In-memory holder for decrypted statuses (media can be large, so nothing goes through Intents). */
+import org.json.JSONObject
+
+/**
+ * In-memory holder for decrypted statuses (media can be large, so
+ * nothing goes through Intents).
+ *
+ * The feed is fetched + decrypted here so the home screen AND a chat
+ * can both open the very same status viewer (and its song).
+ */
 object StatusRepository {
+
+    /** The result of one refresh: grouped statuses + the raw posts. */
+    data class Refresh(
+        val owners: List<OwnerStatuses>,
+        val posts: List<StatusPost>
+    )
+
     @Volatile
     var owners: List<OwnerStatuses> = emptyList()
 
     fun ownerByHash(hash: String): OwnerStatuses? = owners.firstOrNull { it.ownerHash == hash }
+
+    /** Decrypts one status for me (null when the key does not fit). */
+    fun decrypt(store: LocalStore, post: StatusPost): StatusContent? = try {
+        val identity = store.getOrCreateIdentityEcdhPair()
+        val myHash = store.getMyPhoneHash()
+        val dmRoom = CryptoManager.deriveDmRoomHash(myHash, post.ownerHash)
+        val ownerPub = post.ownerPubSpki.ifBlank { identity.publicSpkiB64 }
+        val pairSecret = CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, ownerPub, dmRoom)
+        val secret = CryptoManager.decryptString(post.wrappedKeyEnc, CryptoManager.deriveAesKey(pairSecret, dmRoom))
+        if (secret == null) {
+            null
+        } else {
+            val plain = CryptoManager.decryptString(post.payloadEnc, CryptoManager.deriveAesKey(secret, post.keySalt))
+            if (plain == null) null else StatusContent.fromJson(JSONObject(plain))
+        }
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** Fetches the active statuses and groups them per owner. */
+    suspend fun refresh(store: LocalStore): Refresh {
+        if (!store.isPhoneRegistered()) return Refresh(owners, emptyList())
+        val res = SupabaseApi.listStatuses(store.getMyPhoneHash(), store.getAuthTokenHash())
+        if (res !is ApiResult.Success) return Refresh(owners, emptyList())
+        val grouped = LinkedHashMap<String, MutableList<StatusBundle>>()
+        val names = HashMap<String, String>()
+        val nowMs = System.currentTimeMillis()
+        for (post in res.data) {
+            if (post.expiresAtMs in 1..nowMs) continue
+            val content = decrypt(store, post) ?: continue
+            grouped.getOrPut(post.ownerHash) { ArrayList() }.add(StatusBundle(post, content))
+            names[post.ownerHash] = post.ownerName
+        }
+        val myHash = store.getMyPhoneHash()
+        val groupedOwners = grouped.entries.map { (hash, items) ->
+            OwnerStatuses(
+                ownerHash = hash,
+                ownerName = names[hash].orEmpty().ifBlank { "صديق" },
+                mine = hash == myHash,
+                items = items.sortedBy { it.post.createdAtMs }
+            )
+        }.sortedWith(
+            compareByDescending<OwnerStatuses> { it.mine }
+                .thenByDescending { it.items.maxOfOrNull { b -> b.post.createdAtMs } ?: 0L }
+        )
+        return Refresh(groupedOwners, res.data)
+    }
 }

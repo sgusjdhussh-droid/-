@@ -69,14 +69,14 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
         val path = result.data?.getStringExtra(CameraActivity.EXTRA_PHOTO_PATH)
         if (result.resultCode == RESULT_OK && !path.isNullOrBlank()) {
-            showStatusPhotoOptions(android.net.Uri.fromFile(java.io.File(path)))
+            openStatusEditor(uri = android.net.Uri.fromFile(java.io.File(path)))
         }
     }
 
     private val statusPhotoPicker = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) showStatusPhotoOptions(uri)
+        if (uri != null) openStatusEditor(uri = uri)
     }
 
     /** Standalone photo editor: pick an image -> draw/text -> gallery. */
@@ -206,12 +206,10 @@ class MainActivity : AppCompatActivity() {
                 if (picked == null || !mime.startsWith("video/")) {
                     Toast.makeText(this@MainActivity, "اختار فيديو قصير وخفيف (لحد ~2.5MB)", Toast.LENGTH_LONG).show()
                 } else {
-                    askStatusCaption(
-                        StatusContent(
-                            kind = "video",
-                            mediaBase64 = android.util.Base64.encodeToString(picked.first, android.util.Base64.NO_WRAP),
-                            mediaMime = mime
-                        )
+                    openStatusEditor(
+                        kind = "video",
+                        base64 = android.util.Base64.encodeToString(picked.first, android.util.Base64.NO_WRAP),
+                        mime = mime
                     )
                 }
             }
@@ -386,94 +384,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------------- 🎨 Photo editor inside the status flow ----------------
+    // ---------------- 🎬 Status editor (media + song + caption) ----------------
 
-    private var pendingStatusPhotoUri: android.net.Uri? = null
-
-    private val statusEditorLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        val path = res.data?.getStringExtra(PhotoEditorActivity.EXTRA_RESULT_PATH)
-        if (res.resultCode == RESULT_OK && !path.isNullOrBlank()) {
-            proceedStatusPhoto(android.net.Uri.fromFile(java.io.File(path)))
-        } else {
-            Toast.makeText(this, "اتلغى التعديل — الصورة زي ما هي", Toast.LENGTH_SHORT).show()
-            pendingStatusPhotoUri?.let { showStatusPhotoOptions(it) }
+    /**
+     * Opens the status editor: the media, an optional song from Wesal's
+     * own search, an optional caption, the audience and the send button.
+     */
+    private fun openStatusEditor(
+        kind: String = "photo",
+        uri: android.net.Uri? = null,
+        base64: String = "",
+        mime: String = ""
+    ) {
+        val intent = Intent(this, StatusEditorActivity::class.java)
+            .putExtra(StatusEditorActivity.EXTRA_MEDIA_KIND, kind)
+        if (kind == "video") {
+            intent.putExtra(StatusEditorActivity.EXTRA_MEDIA_BASE64, base64)
+                .putExtra(StatusEditorActivity.EXTRA_MEDIA_MIME, mime)
+            startActivity(intent)
+            return
         }
-    }
-
-    /** Before a photo becomes a status: preview + edit-or-continue. */
-    private fun showStatusPhotoOptions(uri: android.net.Uri) {
-        pendingStatusPhotoUri = uri
-        val d = resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(10), dp(20), dp(6))
-        }
-        val preview = android.widget.ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(260))
-            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.bg_surface_elevated))
-            setImageURI(uri)
-        }
-        root.addView(preview)
-        var dialogRef: androidx.appcompat.app.AlertDialog? = null
-        val btnEdit = MaterialButton(this).apply {
-            text = "🎨 تعديل الصورة — رسم ونص وفلاتر"
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
-            setOnClickListener {
-                dialogRef?.dismiss()
-                // Cache file, not the picker URI (read grants get lost
-                // between activities and the editor then cannot open it).
-                lifecycleScope.launch {
-                    val file = withContext(Dispatchers.IO) {
-                        MediaHelper.copyUriToCacheFile(this@MainActivity, uri, "wesal_status_src")
-                    }
-                    if (file == null) {
-                        Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة للتعديل", Toast.LENGTH_SHORT).show()
-                    } else {
-                        statusEditorLauncher.launch(
-                            Intent(this@MainActivity, PhotoEditorActivity::class.java)
-                                .putExtra(PhotoEditorActivity.EXTRA_URI, android.net.Uri.fromFile(file).toString())
-                        )
-                    }
-                }
-            }
-        }
-        root.addView(btnEdit)
-        val btnContinue = MaterialButton(this).apply {
-            text = "➡️ متابعة من غير تعديل"
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8) }
-            setOnClickListener {
-                dialogRef?.dismiss()
-                proceedStatusPhoto(uri)
-            }
-        }
-        root.addView(btnContinue)
-        dialogRef = MaterialAlertDialogBuilder(this)
-            .setTitle("📸 صورتك قبل ما تبقى حالة")
-            .setView(root)
-            .setNegativeButton("إلغاء", null)
-            .show()
-        dialogRef?.window?.decorView?.let { Motion.pressAll(it) }
-    }
-
-    private fun proceedStatusPhoto(uri: android.net.Uri) {
+        if (uri == null) return
+        // Copy into our cache: picker read-grants do not survive the
+        // hop into another activity.
         lifecycleScope.launch {
-            val img = withContext(Dispatchers.IO) { MediaHelper.compressImageUri(this@MainActivity, uri) }
-            if (img == null) {
+            val file = withContext(Dispatchers.IO) {
+                MediaHelper.copyUriToCacheFile(this@MainActivity, uri, "wesal_status_src")
+            }
+            if (file == null) {
                 Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show()
             } else {
-                askStatusCaption(StatusContent(kind = "photo", mediaBase64 = img.base64, mediaMime = img.mime))
+                intent.putExtra(
+                    StatusEditorActivity.EXTRA_MEDIA_URI,
+                    android.net.Uri.fromFile(file).toString()
+                )
+                startActivity(intent)
             }
         }
     }
-
 
     private var contactsSyncInProgress: Boolean = false
     private var pendingContactsAction: String = "sheet"
@@ -2067,59 +2015,22 @@ class MainActivity : AppCompatActivity() {
             return
         }
         lifecycleScope.launch {
-            val res = SupabaseApi.listStatuses(store.getMyPhoneHash(), store.getAuthTokenHash())
-            if (res is ApiResult.Success) {
-                // Cache any changed status-owner avatars (versioned, tiny)
-                val staleOwners = res.data.filter { post ->
-                    post.ownerAvatarVer > 0L &&
-                        post.ownerAvatarVer > (store.getAvatarEntry(post.ownerHash)?.first ?: 0L)
-                }.map { it.ownerHash }.distinct()
-                if (staleOwners.isNotEmpty()) {
-                    val av = SupabaseApi.getAvatars(store.getMyPhoneHash(), store.getAuthTokenHash(), staleOwners)
-                    if (av is ApiResult.Success) {
-                        for (info in av.data) store.putAvatarEntry(info.phoneHash, info.avatarVer, info.avatarB64)
-                    }
+            val refreshed = StatusRepository.refresh(store)
+            // Cache any changed status-owner avatars (versioned, tiny)
+            val staleOwners = refreshed.posts.filter { post ->
+                post.ownerAvatarVer > 0L &&
+                    post.ownerAvatarVer > (store.getAvatarEntry(post.ownerHash)?.first ?: 0L)
+            }.map { it.ownerHash }.distinct()
+            if (staleOwners.isNotEmpty()) {
+                val av = SupabaseApi.getAvatars(store.getMyPhoneHash(), store.getAuthTokenHash(), staleOwners)
+                if (av is ApiResult.Success) {
+                    for (info in av.data) store.putAvatarEntry(info.phoneHash, info.avatarVer, info.avatarB64)
                 }
-                val grouped = LinkedHashMap<String, MutableList<StatusBundle>>()
-                val names = HashMap<String, String>()
-                val nowMs = System.currentTimeMillis()
-                for (post in res.data) {
-                    if (post.expiresAtMs in 1..nowMs) continue
-                    val content = decryptStatus(post) ?: continue
-                    grouped.getOrPut(post.ownerHash) { ArrayList() }.add(StatusBundle(post, content))
-                    names[post.ownerHash] = post.ownerName
-                }
-                val myHash = store.getMyPhoneHash()
-                val owners = grouped.entries.map { (hash, items) ->
-                    OwnerStatuses(
-                        ownerHash = hash,
-                        ownerName = names[hash].orEmpty().ifBlank { "صديق" },
-                        mine = hash == myHash,
-                        items = items.sortedBy { it.post.createdAtMs }
-                    )
-                }.sortedWith(compareByDescending<OwnerStatuses> { it.mine }.thenByDescending { it.items.maxOfOrNull { b -> b.post.createdAtMs } ?: 0L })
-                statusOwners = owners
-                StatusRepository.owners = owners
             }
+            statusOwners = refreshed.owners
+            StatusRepository.owners = refreshed.owners
             renderStatusRow()
         }
-    }
-
-    private fun decryptStatus(post: StatusPost): StatusContent? = try {
-        val identity = store.getOrCreateIdentityEcdhPair()
-        val myHash = store.getMyPhoneHash()
-        val dmRoom = CryptoManager.deriveDmRoomHash(myHash, post.ownerHash)
-        val ownerPub = post.ownerPubSpki.ifBlank { identity.publicSpkiB64 }
-        val pairSecret = CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, ownerPub, dmRoom)
-        val secret = CryptoManager.decryptString(post.wrappedKeyEnc, CryptoManager.deriveAesKey(pairSecret, dmRoom))
-        if (secret == null) {
-            null
-        } else {
-            val plain = CryptoManager.decryptString(post.payloadEnc, CryptoManager.deriveAesKey(secret, post.keySalt))
-            if (plain == null) null else StatusContent.fromJson(org.json.JSONObject(plain))
-        }
-    } catch (_: Throwable) {
-        null
     }
 
     private fun renderStatusRow() {
@@ -2270,7 +2181,7 @@ class MainActivity : AppCompatActivity() {
         }
         MaterialAlertDialogBuilder(this)
             .setTitle("إضافة حالة ✨")
-            .setItems(arrayOf("✍️ حالة نصية", "🖼️ صورة من المعرض", "📸 صورة بالكاميرا", "🎬 فيديو قصير", "🎵 أغنية برابط", "🎞️ GIF مضحك")) { _, which ->
+            .setItems(arrayOf("✍️ حالة نصية", "🖼️ صورة من المعرض", "📸 صورة بالكاميرا", "🎬 فيديو قصير", "🎵 حالة بالأغنية (من البحث)", "🎞️ GIF مضحك")) { _, which ->
                 when (which) {
                     0 -> showTextStatusDialog()
                     5 -> GifPicker.show(this) { bytes ->
@@ -2337,7 +2248,7 @@ class MainActivity : AppCompatActivity() {
     private fun showMusicStatusDialog() {
         // No pasted links anymore: pick a real song from the in-app
         // search; its official preview is what plays inside statuses.
-        var chosenUrl = ""
+        var chosen: MusicTrack? = null
         val captionInput = EditText(this).apply {
             hint = "اكتب حاجة مع الأغنية (اختياري) 🎧"
             setSingleLine(false)
@@ -2352,10 +2263,10 @@ class MainActivity : AppCompatActivity() {
         val appSearchBtn = com.google.android.material.button.MaterialButton(this).apply {
             text = "🎧 اختار أغنية من البحث"
             setOnClickListener {
-                MusicPicker.show(this@MainActivity) { track ->
-                    chosenUrl = track.previewUrl
-                    captionInput.setText("🎵 ${track.name} — ${track.artist}")
-                    pickedLabel.text = "✅ ${track.name} — ${track.artist}"
+                StatusMusicPicker.show(this@MainActivity) { track ->
+                    chosen = track
+                    captionInput.setText("🎵 ${track.title} — ${track.artist}")
+                    pickedLabel.text = "✅ ${track.title} — ${track.artist}"
                 }
             }
         }
@@ -2371,14 +2282,16 @@ class MainActivity : AppCompatActivity() {
             .setTitle("حالة موسيقية 🎵")
             .setView(container)
             .setPositiveButton("التالي") { _, _ ->
-                if (chosenUrl.isBlank()) {
+                val track = chosen
+                if (track == null || track.previewUrl.isBlank()) {
                     Toast.makeText(this, "اختار أغنية من البحث الأول 🎧", Toast.LENGTH_SHORT).show()
                 } else {
                     askStatusAudience(
                         StatusContent(
                             kind = "music",
                             text = captionInput.text?.toString()?.trim().orEmpty(),
-                            musicUrl = chosenUrl
+                            musicUrl = track.previewUrl,
+                            music = track
                         )
                     )
                 }
@@ -2412,131 +2325,16 @@ class MainActivity : AppCompatActivity() {
 
     /** Who can see this status? Keys are only wrapped for the chosen audience. */
     private fun askStatusAudience(content: StatusContent) {
-        val (mode, _) = store.getStatusAudience()
-        val items = arrayOf(
-            "🌍 كل أصدقائي" + if (mode == "all") " ✓" else "",
-            "👥 ناس معينة بس..." + if (mode == "only") " ✓" else "",
-            "🚫 الكل إلا ناس معينة..." + if (mode == "except") " ✓" else ""
-        )
-        MaterialAlertDialogBuilder(this)
-            .setTitle("👁 مين يشوف الحالة؟")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> {
-                        store.setStatusAudience("all", emptySet())
-                        askStatusDuration(content)
-                    }
-                    1 -> pickStatusAudiencePeople(content, "only")
-                    2 -> pickStatusAudiencePeople(content, "except")
-                }
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    private fun pickStatusAudiencePeople(content: StatusContent, mode: String) {
-        // candidate friends: my DM partners (hash -> display name)
-        val people = LinkedHashMap<String, String>()
-        for (room in store.getRooms()) {
-            if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && !room.blockedMe) {
-                people[room.partnerPhoneHash] = store.getCustomName(room.partnerPhoneHash).ifBlank { room.effectiveTitle() }
-            }
-        }
-        if (people.isEmpty()) {
-            Toast.makeText(this, "مفيش أصدقاء لسه تختار منهم", Toast.LENGTH_SHORT).show()
-            store.setStatusAudience("all", emptySet())
-            askStatusDuration(content)
-            return
-        }
-        val hashes = people.keys.toList()
-        val names = people.values.toTypedArray()
-        val (_, current) = store.getStatusAudience()
-        val checked = BooleanArray(hashes.size) { current.contains(hashes[it]) }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(if (mode == "only") "👥 مين يشوف؟" else "🚫 مين مييشوفش؟")
-            .setMultiChoiceItems(names, checked) { _, which, isChecked -> checked[which] = isChecked }
-            .setPositiveButton("تمام") { _, _ ->
-                val selected = hashes.filterIndexed { i, _ -> checked[i] }.toSet()
-                store.setStatusAudience(mode, selected)
-                askStatusDuration(content)
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
+        StatusPublisher.askAudience(this, store, content) { askStatusDuration(it) }
     }
 
     private fun askStatusDuration(content: StatusContent) {
-        val labels = arrayOf("12 ساعة ⏳", "24 ساعة ⏳", "48 ساعة ⏳")
-        val hours = intArrayOf(12, 24, 48)
-        MaterialAlertDialogBuilder(this)
-            .setTitle("الحالة هتفضل قد إيه؟")
-            .setItems(labels) { _, which -> uploadStatus(content, hours[which]) }
-            .setNegativeButton("إلغاء", null)
-            .show()
+        StatusPublisher.askDuration(this, content) { c, hours -> uploadStatus(c, hours) }
     }
 
     private fun uploadStatus(content: StatusContent, hours: Int) {
-        val myHash = store.getMyPhoneHash()
-        Toast.makeText(this, "جاري نشر الحالة... ✨", Toast.LENGTH_SHORT).show()
-        lifecycleScope.launch {
-            try {
-                val identity = store.getOrCreateIdentityEcdhPair()
-                val secret = CryptoManager.generateGroupSecret()
-                val keySalt = "wesal:status:" + UUID.randomUUID().toString()
-                val payloadEnc = withContext(Dispatchers.Default) {
-                    CryptoManager.encryptString(content.toJson(), CryptoManager.deriveAesKey(secret, keySalt))
-                }
-
-                val friends = LinkedHashMap<String, String>()
-                for (room in store.getRooms()) {
-                    if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && !room.blockedMe) {
-                        friends[room.partnerPhoneHash] = room.partnerPubSpki
-                    }
-                }
-                for (m in store.getFriendSuggestions()) {
-                    if (m.user.identityPubSpki.isNotBlank()) {
-                        friends[m.user.phoneHash] = m.user.identityPubSpki
-                    }
-                }
-                // status privacy: keys are wrapped ONLY for the chosen audience
-                val (audMode, audSet) = store.getStatusAudience()
-                if (audMode == "only") {
-                    friends.keys.retainAll(audSet)
-                } else if (audMode == "except") {
-                    friends.keys.removeAll(audSet)
-                }
-
-                val keys = ArrayList<StatusKeyInput>()
-                suspend fun wrapFor(viewerHash: String, pubSpki: String): StatusKeyInput? =
-                    withContext(Dispatchers.Default) {
-                        try {
-                            val dmRoom = CryptoManager.deriveDmRoomHash(myHash, viewerHash)
-                            val pairSecret = CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, pubSpki, dmRoom)
-                            StatusKeyInput(viewerHash, CryptoManager.encryptString(secret, CryptoManager.deriveAesKey(pairSecret, dmRoom)))
-                        } catch (_: Throwable) {
-                            null
-                        }
-                    }
-                wrapFor(myHash, identity.publicSpkiB64)?.let { keys.add(it) }
-                for ((hash, pub) in friends) {
-                    if (hash == myHash) continue
-                    wrapFor(hash, pub)?.let { keys.add(it) }
-                }
-
-                val res = SupabaseApi.postStatus(myHash, store.getAuthTokenHash(), payloadEnc, keySalt, hours, keys)
-                withContext(Dispatchers.Main) {
-                    if (res is ApiResult.Success) {
-                        store.addStatusArchive(content.kind, content.text, System.currentTimeMillis())
-                        Toast.makeText(this@MainActivity, "تم نشر حالتك ✓ هتختفي بعد $hours ساعة", Toast.LENGTH_SHORT).show()
-                        refreshStatuses(force = true)
-                    } else {
-                        Toast.makeText(this@MainActivity, "تعذر نشر الحالة", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (e: Throwable) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, "تعذر نشر الحالة: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
-            }
+        StatusPublisher.publish(this, store, content, hours) { ok ->
+            if (ok) refreshStatuses(force = true)
         }
     }
 

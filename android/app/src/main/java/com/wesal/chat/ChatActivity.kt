@@ -492,6 +492,9 @@ class ChatActivity : AppCompatActivity() {
         b.btnCall.visibility = if (room.isGroup) View.GONE else View.VISIBLE
         b.btnCall.setOnClickListener { startOutgoingCall() }
         b.headerTitleBox.setOnClickListener { showShareCodeDialog() }
+        // Tap the contact's picture to open THEIR status (and its song).
+        b.tvPartnerAvatar.setOnClickListener { openPartnerStatus() }
+        b.imgPartnerAvatar.setOnClickListener { openPartnerStatus() }
         // The pulse itself is tappable: tap reveals the exact last-seen
         // for 3 s, tap again hides it. Discoverable without a stopwatch.
         b.viewOnlineDot.setOnClickListener {
@@ -5790,6 +5793,43 @@ class ChatActivity : AppCompatActivity() {
                     .putExtra(ProfilePhotoActivity.EXTRA_SUB, sub)
                     .putExtra(ProfilePhotoActivity.EXTRA_MINE, false)
             )
+        }
+    }
+
+    /**
+     * Opens this contact's status feed from the chat.
+     *
+     * The same viewer as the home feed, so the song of a status plays
+     * the same way here. If the feed was not loaded yet, it is fetched
+     * once and then opened.
+     */
+    private fun openPartnerStatus() {
+        if (room.isGroup) return
+        val hash = room.partnerPhoneHash
+        if (hash.isBlank()) return
+        val known = StatusRepository.ownerByHash(hash)
+        if (known != null && known.items.isNotEmpty()) {
+            startActivity(
+                Intent(this, StatusViewerActivity::class.java)
+                    .putExtra(StatusViewerActivity.EXTRA_OWNER_HASH, hash)
+            )
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+            return
+        }
+        Toast.makeText(this, "جاري تحميل الحالات... ⏳", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val refreshed = StatusRepository.refresh(store)
+            StatusRepository.owners = refreshed.owners
+            val owner = refreshed.owners.firstOrNull { it.ownerHash == hash }
+            if (owner == null || owner.items.isEmpty()) {
+                Toast.makeText(this@ChatActivity, "مفيش حالات عنده دلوقتي", Toast.LENGTH_SHORT).show()
+            } else {
+                startActivity(
+                    Intent(this@ChatActivity, StatusViewerActivity::class.java)
+                        .putExtra(StatusViewerActivity.EXTRA_OWNER_HASH, hash)
+                )
+                overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+            }
         }
     }
 

@@ -1,0 +1,367 @@
+package com.wesal.chat
+
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.wesal.chat.databinding.ActivityStatusEditorBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * The status editor.
+ *
+ * A photo (or video) + optional song + optional caption + audience +
+ * send, laid out like the reference screenshots: the tools sit at the
+ * top-right (music ♪, text Aa, draw ✎), the caption field and the
+ * send button sit at the bottom.
+ *
+ * The song always comes from Wesal's own music search — the phone's
+ * music library is never read.
+ */
+class StatusEditorActivity : AppCompatActivity() {
+
+    companion object {
+        /** A photo: a readable content:// or file:// URI. */
+        const val EXTRA_MEDIA_URI = "status_editor_uri"
+
+        /** A video: the raw bytes, already read by the caller. */
+        const val EXTRA_MEDIA_BASE64 = "status_editor_base64"
+        const val EXTRA_MEDIA_MIME = "status_editor_mime"
+        const val EXTRA_MEDIA_KIND = "status_editor_kind"
+    }
+
+    private lateinit var b: ActivityStatusEditorBinding
+    private lateinit var store: LocalStore
+
+    private var mediaKind: String = "photo"
+    private var photoUri: String = ""
+    private var videoBase64: String = ""
+    private var videoMime: String = "video/mp4"
+    private var track: MusicTrack? = null
+    private var previewing = false
+
+    private val palette = listOf(
+        Color.WHITE, Color.BLACK, 0xFFE53935.toInt(), 0xFFFB8C00.toInt(),
+        0xFFFDD835.toInt(), 0xFF43A047.toInt(), 0xFF1E88E5.toInt(),
+        0xFF8E24AA.toInt(), 0xFFEC407A.toInt()
+    )
+
+    private val drawLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val path = result.data?.getStringExtra(PhotoEditorActivity.EXTRA_RESULT_PATH)
+            if (!path.isNullOrBlank()) {
+                photoUri = Uri.fromFile(File(path)).toString()
+                loadPhoto()
+                toast("اتعدّل الرسم ✓")
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // The editor keeps the fullscreen dark theme from the manifest:
+        // it is a dark canvas, whatever the app accent is.
+        b = ActivityStatusEditorBinding.inflate(layoutInflater)
+        setContentView(b.root)
+        Motion.pressAll(b.root)
+        store = LocalStore(this)
+        AudioPlayerEngine.init(this)
+
+        mediaKind = intent.getStringExtra(EXTRA_MEDIA_KIND).orEmpty().ifBlank { "photo" }
+        photoUri = intent.getStringExtra(EXTRA_MEDIA_URI).orEmpty()
+        videoBase64 = intent.getStringExtra(EXTRA_MEDIA_BASE64).orEmpty()
+        videoMime = intent.getStringExtra(EXTRA_MEDIA_MIME).orEmpty().ifBlank { "video/mp4" }
+
+        if ((mediaKind == "photo" && photoUri.isBlank()) ||
+            (mediaKind == "video" && videoBase64.isBlank())
+        ) {
+            finish()
+            return
+        }
+
+        if (mediaKind == "video") {
+            b.btnEditorDraw.visibility = View.GONE
+            loadVideo()
+        } else {
+            loadPhoto()
+        }
+
+        b.btnEditorClose.setOnClickListener { finish() }
+        b.btnEditorMusic.setOnClickListener {
+            StatusMusicPicker.show(this) { picked -> applyTrack(picked) }
+        }
+        b.btnEditorText.setOnClickListener { askOverlayText() }
+        b.btnEditorDraw.setOnClickListener { openDrawEditor() }
+        b.chipRemove.setOnClickListener { clearTrack() }
+        b.chipPlay.setOnClickListener { togglePreview() }
+        b.tvEditorAudience.text = StatusPublisher.audienceLabel(store)
+        b.tvEditorAudience.setOnClickListener {
+            StatusPublisher.askAudience(this, store, StatusContent(kind = mediaKind)) {
+                b.tvEditorAudience.text = StatusPublisher.audienceLabel(store)
+            }
+        }
+        b.btnEditorSend.setOnClickListener { send() }
+    }
+
+    // ---------------- media ----------------
+
+    private fun loadPhoto() {
+        b.ivEditorMedia.visibility = View.VISIBLE
+        b.vvEditorMedia.visibility = View.GONE
+        try {
+            val uri = Uri.parse(photoUri)
+            b.ivEditorMedia.setImageURI(uri)
+            if (b.ivEditorMedia.drawable == null) {
+                val bmp = MediaHelper.decodeBase64Bitmap(
+                    android.util.Base64.encodeToString(
+                        contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0),
+                        android.util.Base64.NO_WRAP
+                    ),
+                    1400
+                )
+                if (bmp != null) b.ivEditorMedia.setImageBitmap(bmp)
+            }
+        } catch (_: Throwable) {
+            toast("تعذر فتح الصورة")
+        }
+    }
+
+    private fun loadVideo() {
+        b.ivEditorMedia.visibility = View.GONE
+        b.vvEditorMedia.visibility = View.VISIBLE
+        try {
+            val bytes = android.util.Base64.decode(videoBase64, android.util.Base64.DEFAULT)
+            val tmp = File.createTempFile("wesal_status_edit", ".mp4", cacheDir)
+            tmp.writeBytes(bytes)
+            b.vvEditorMedia.setVideoPath(tmp.absolutePath)
+            b.vvEditorMedia.setOnPreparedListener { mp ->
+                mp.isLooping = true
+                b.vvEditorMedia.start()
+            }
+        } catch (_: Throwable) {
+            toast("تعذر تشغيل الفيديو")
+        }
+    }
+
+    // ---------------- tools ----------------
+
+    private fun openDrawEditor() {
+        if (photoUri.isBlank()) return
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                MediaHelper.copyUriToCacheFile(this@StatusEditorActivity, Uri.parse(photoUri), "wesal_status_draw")
+            }
+            if (file == null) {
+                toast("تعذر تجهيز الصورة للرسم")
+            } else {
+                drawLauncher.launch(
+                    Intent(this@StatusEditorActivity, PhotoEditorActivity::class.java)
+                        .putExtra(PhotoEditorActivity.EXTRA_URI, Uri.fromFile(file).toString())
+                )
+            }
+        }
+    }
+
+    /** A text overlay dropped on top of the media (drag to place it). */
+    private fun askOverlayText() {
+        val input = EditText(this).apply {
+            hint = "اكتب النص... ✍️"
+            setSingleLine(false)
+            maxLines = 3
+        }
+        var color = Color.WHITE
+        val dots = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val dotViews = mutableListOf<TextView>()
+        palette.forEachIndexed { index, c ->
+            val dot = TextView(this).apply {
+                text = "⬤"
+                textSize = 26f
+                setTextColor(c)
+                setPadding(12, 4, 12, 4)
+                Motion.pressable(this)
+                setOnClickListener {
+                    color = c
+                    dotViews.forEachIndexed { i, v -> v.alpha = if (i == index) 1f else 0.4f }
+                }
+            }
+            dot.alpha = if (index == 0) 1f else 0.4f
+            dotViews.add(dot)
+            dots.addView(dot)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+            addView(dots)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("✍️ نص على الحالة")
+            .setView(container)
+            .setPositiveButton("إضافة") { _, _ ->
+                val t = input.text?.toString()?.trim().orEmpty()
+                if (t.isBlank()) {
+                    toast("اكتب النص الأول")
+                } else {
+                    addOverlay(t, color)
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun addOverlay(text: String, color: Int) {
+        val tv = TextView(this).apply {
+            this.text = text
+            textSize = 22f
+            setTextColor(color)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setShadowLayer(8f, 0f, 2f, Color.argb(170, 0, 0, 0))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+        val lp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = android.view.Gravity.CENTER }
+        b.overlayLayer.addView(tv, lp)
+        makeDraggable(tv)
+        b.btnEditorText.setBackgroundResource(R.drawable.bg_editor_pick_active)
+    }
+
+    private fun makeDraggable(tv: TextView) {
+        tv.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.alpha = 0.85f
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val parent = v.parent as? View
+                    val loc = IntArray(2)
+                    parent?.getLocationOnScreen(loc)
+                    v.x = ev.rawX - loc[0] - v.width / 2f
+                    v.y = ev.rawY - loc[1] - v.height / 2f
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.alpha = 1f
+                    v.performClick()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    // ---------------- music ----------------
+
+    private fun applyTrack(t: MusicTrack) {
+        track = t
+        b.musicChip.visibility = View.VISIBLE
+        val label = if (t.artist.isBlank()) t.title else "${t.title} — ${t.artist}"
+        b.chipText.text = label
+        b.btnEditorMusic.setBackgroundResource(R.drawable.bg_editor_pick_active)
+        b.btnEditorMusic.setImageResource(R.drawable.ic_music_note)
+        if (t.artworkUrl.isNotBlank()) {
+            RemoteImageLoader.load(lifecycleScope, t.artworkUrl, b.chipArtwork)
+        } else {
+            b.chipArtwork.setImageResource(R.drawable.ic_music_note)
+        }
+        toast("🎵 ${t.title} اتضافت للحالة")
+    }
+
+    private fun clearTrack() {
+        track = null
+        previewing = false
+        AudioPlayerEngine.stopAll()
+        b.musicChip.visibility = View.GONE
+        b.chipPlay.setImageResource(R.drawable.ic_play)
+        b.btnEditorMusic.setBackgroundResource(R.drawable.bg_icon_circle_dark)
+        b.btnEditorMusic.setImageResource(R.drawable.ic_music_note)
+    }
+
+    private fun togglePreview() {
+        val t = track ?: return
+        val key = "status_edit_${t.trackId}_${t.previewUrl.hashCode()}"
+        if (previewing && AudioPlayerEngine.isCurrent(key)) {
+            AudioPlayerEngine.togglePause()
+            previewing = AudioPlayerEngine.playing
+        } else {
+            AudioPlayerEngine.playUrl(key, t.previewUrl)
+            previewing = true
+        }
+        b.chipPlay.setImageResource(if (previewing) R.drawable.ic_pause else R.drawable.ic_play)
+    }
+
+    // ---------------- publish ----------------
+
+    private fun send() {
+        b.btnEditorSend.isEnabled = false
+        val caption = b.etEditorCaption.text?.toString()?.trim().orEmpty()
+        lifecycleScope.launch {
+            val prepared = withContext(Dispatchers.IO) { prepareMedia() }
+            if (prepared == null) {
+                b.btnEditorSend.isEnabled = true
+                toast("تعذر تجهيز الحالة — جرّب تاني")
+                return@launch
+            }
+            val (base64, mime) = prepared
+            val content = StatusContent(
+                kind = mediaKind,
+                text = caption,
+                mediaBase64 = base64,
+                mediaMime = mime,
+                musicUrl = track?.previewUrl.orEmpty(),
+                music = track
+            )
+            StatusPublisher.askDuration(this@StatusEditorActivity, content) { c, hours ->
+                StatusPublisher.publish(this@StatusEditorActivity, store, c, hours) { ok ->
+                    if (ok) finish()
+                    else b.btnEditorSend.isEnabled = true
+                }
+            }
+        }
+    }
+
+    /** (base64, mime) of the media that will travel inside the status. */
+    private fun prepareMedia(): Pair<String, String>? = try {
+        if (mediaKind == "video") {
+            videoBase64 to videoMime
+        } else {
+            val img = MediaHelper.compressImageUri(this, Uri.parse(photoUri))
+            if (img == null) null else img.base64 to img.mime
+        }
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onDestroy() {
+        AudioPlayerEngine.stopAll()
+        super.onDestroy()
+    }
+}

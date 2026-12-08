@@ -27,6 +27,7 @@ class StatusViewerActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityStatusViewerBinding
     private lateinit var store: LocalStore
+    private lateinit var musicPanel: StatusMusicPanelController
     private var owner: OwnerStatuses? = null
     private var index: Int = 0
     private val handler = Handler(Looper.getMainLooper())
@@ -57,17 +58,32 @@ class StatusViewerActivity : AppCompatActivity() {
         AudioPlayerEngine.onPlaybackError = { reason ->
             Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
         }
+
+        musicPanel = StatusMusicPanelController(
+            host = this,
+            panel = b.statusMusicPanel,
+            badge = b.statusMusicBadge,
+            badgeLabel = b.tvMusicBadgeLabel,
+            btnPlay = b.btnMusicPlay,
+            titleView = b.tvMusicTitle,
+            artistView = b.tvMusicArtist,
+            artworkView = b.ivMusicArt,
+            barsView = b.musicBars,
+            progressView = b.musicProgress
+        )
+        // Tapping the ♪ badge opens the player from the top; tapping it
+        // again puts it away and stops the song.
+        b.statusMusicBadge.setOnClickListener { musicPanel.toggle() }
+        b.btnMusicPlay.setOnClickListener { musicPanel.togglePlayback() }
+        musicPanel.onPanelStateChanged = { expanded ->
+            // While the player is open the status waits: the song, not
+            // the timer, decides how long it stays on screen.
+            if (expanded) pauseAutoAdvance() else resumeAutoAdvance()
+        }
+
         AudioPlayerEngine.listener = object : AudioPlayerEngine.Listener {
             override fun onPlaybackChanged() {
-                val bundle = owner?.items?.getOrNull(index) ?: return
-                if (bundle.content.kind == "music" && b.btnMusic.visibility == View.VISIBLE) {
-                    val key = "status_" + bundle.post.id
-                    b.btnMusic.text = if (AudioPlayerEngine.isCurrent(key) && AudioPlayerEngine.playing) {
-                        "⏸ إيقاف الأغنية"
-                    } else {
-                        "🎵 شغّل الأغنية"
-                    }
-                }
+                musicPanel.syncPlayback()
             }
         }
 
@@ -137,19 +153,14 @@ class StatusViewerActivity : AppCompatActivity() {
         b.vvStatus.visibility = View.GONE
         b.tvStatusText.visibility = View.GONE
         b.bgStatusGradient.visibility = View.GONE
-        b.btnMusic.visibility = View.GONE
         b.tvStatusCaption.visibility = View.GONE
 
         applySocial(bundle)
         recordView(bundle)
 
         b.tvViewerTime.text = "⏳ بتنتهي ${TimeFormatter.formatRoomListTime(bundle.post.expiresAtMs)} • ${TimeFormatter.formatRoomListTime(bundle.post.createdAtMs)}"
-        b.btnMusic.setOnClickListener {
-            // The song plays INSIDE the viewer — never a browser link.
-            val key = "status_" + bundle.post.id
-            if (content.musicUrl.isBlank()) return@setOnClickListener
-            AudioPlayerEngine.toggleUrl(key, content.musicUrl)
-        }
+        // The song of this status (if any) rides with the media.
+        musicPanel.bind(content, "status_" + bundle.post.id)
 
         when (content.kind) {
             "photo" -> {
@@ -193,9 +204,7 @@ class StatusViewerActivity : AppCompatActivity() {
                 b.bgStatusGradient.visibility = View.VISIBLE
                 b.tvStatusText.visibility = View.VISIBLE
                 b.tvStatusText.text = content.text.ifBlank { "🎵" }
-                b.btnMusic.visibility = if (content.musicUrl.isNotBlank()) View.VISIBLE else View.GONE
-                b.btnMusic.text = "🎵 شغّل الأغنية"
-                startProgress(30_000L)
+                startProgress(StatusMusic.dwellMs(content))
             }
             else -> {
                 b.bgStatusGradient.visibility = View.VISIBLE
@@ -231,6 +240,23 @@ class StatusViewerActivity : AppCompatActivity() {
     private fun next() {
         val current = owner ?: return
         if (index + 1 >= current.items.size) finish() else showAt(index + 1)
+    }
+
+    /** The music player is open: the status waits for the user. */
+    private fun pauseAutoAdvance() {
+        handler.removeCallbacks(advanceRunnable)
+        progressAnimator?.pause()
+    }
+
+    /** The player closed: the status carries on from where it stopped. */
+    private fun resumeAutoAdvance() {
+        val anim = progressAnimator ?: return
+        val total = anim.duration
+        val elapsed = anim.currentPlayTime
+        try { anim.resume() } catch (_: Throwable) {
+        }
+        handler.removeCallbacks(advanceRunnable)
+        handler.postDelayed(advanceRunnable, (total - elapsed).coerceAtLeast(800L))
     }
 
     private fun prev() {
@@ -496,12 +522,15 @@ class StatusViewerActivity : AppCompatActivity() {
         progressAnimator?.pause()
         try { if (b.vvStatus.isPlaying) b.vvStatus.pause() } catch (_: Throwable) {
         }
+        // Leaving the status puts the player away and stops the song.
+        if (::musicPanel.isInitialized) musicPanel.collapse()
         super.onPause()
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(advanceRunnable)
         progressAnimator?.cancel()
+        if (::musicPanel.isInitialized) musicPanel.collapse()
         super.onDestroy()
     }
 

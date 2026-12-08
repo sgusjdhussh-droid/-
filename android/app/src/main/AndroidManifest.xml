@@ -128,6 +128,12 @@
             android:theme="@style/Theme.Wesal.Fullscreen" />
 
         <activity
+            android:name=".StatusEditorActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Wesal.Fullscreen"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ChatActivity"
             android:exported="false"
             android:parentActivityName=".MainActivity"

@@ -595,33 +595,6 @@ data class StatusPost(
     val ownerAvatarVer: Long = 0L
 )
 
-/** Decrypted status content. kind: "text" | "photo" | "video" | "music". */
-data class StatusContent(
-    val kind: String,
-    val text: String = "",
-    val mediaBase64: String = "",
-    val mediaMime: String = "",
-    val musicUrl: String = ""
-) {
-    fun toJson(): String = JSONObject().apply {
-        put("kind", kind)
-        if (text.isNotEmpty()) put("t", text)
-        if (mediaBase64.isNotEmpty()) put("m", mediaBase64)
-        if (mediaMime.isNotEmpty()) put("mm", mediaMime)
-        if (musicUrl.isNotEmpty()) put("music", musicUrl)
-    }.toString()
-
-    companion object {
-        fun fromJson(o: JSONObject): StatusContent = StatusContent(
-            kind = o.optString("kind", "text"),
-            text = o.optString("t", ""),
-            mediaBase64 = o.optString("m", ""),
-            mediaMime = o.optString("mm", ""),
-            musicUrl = o.optString("music", "")
-        )
-    }
-}
-
 /** A decrypted status ready to display. */
 data class StatusBundle(val post: StatusPost, val content: StatusContent)
 

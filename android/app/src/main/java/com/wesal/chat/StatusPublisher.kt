@@ -1,0 +1,194 @@
+package com.wesal.chat
+
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+/**
+ * The shared "publish a status" flow.
+ *
+ * The home sheet and the new status editor both go through here:
+ * who sees it → how long it lives → encrypted upload. Keys are only
+ * wrapped for the chosen audience.
+ */
+object StatusPublisher {
+
+    /** Human label of the audience the user picked last. */
+    fun audienceLabel(store: LocalStore): String {
+        val (mode, _) = store.getStatusAudience()
+        return when (mode) {
+            "only" -> "👥 ناس معينة"
+            "except" -> "🚫 الكل إلا ناس معينة"
+            else -> "🌍 كل الأصدقاء"
+        }
+    }
+
+    /** Asks who may see the status, then hands the content back. */
+    fun askAudience(
+        activity: AppCompatActivity,
+        store: LocalStore,
+        content: StatusContent,
+        onReady: (StatusContent) -> Unit
+    ) {
+        val (mode, _) = store.getStatusAudience()
+        val items = arrayOf(
+            "🌍 كل أصدقائي" + if (mode == "all") " ✓" else "",
+            "👥 ناس معينة بس..." + if (mode == "only") " ✓" else "",
+            "🚫 الكل إلا ناس معينة..." + if (mode == "except") " ✓" else ""
+        )
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("👁 مين يشوف الحالة؟")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
+                        store.setStatusAudience("all", emptySet())
+                        onReady(content)
+                    }
+                    1 -> pickPeople(activity, store, content, "only", onReady)
+                    2 -> pickPeople(activity, store, content, "except", onReady)
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun pickPeople(
+        activity: AppCompatActivity,
+        store: LocalStore,
+        content: StatusContent,
+        mode: String,
+        onReady: (StatusContent) -> Unit
+    ) {
+        // candidate friends: my DM partners (hash -> display name)
+        val people = LinkedHashMap<String, String>()
+        for (room in store.getRooms()) {
+            if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && !room.blockedMe) {
+                people[room.partnerPhoneHash] =
+                    store.getCustomName(room.partnerPhoneHash).ifBlank { room.effectiveTitle() }
+            }
+        }
+        if (people.isEmpty()) {
+            Toast.makeText(activity, "مفيش أصدقاء لسه تختار منهم", Toast.LENGTH_SHORT).show()
+            store.setStatusAudience("all", emptySet())
+            onReady(content)
+            return
+        }
+        val hashes = people.keys.toList()
+        val names = people.values.toTypedArray()
+        val (_, current) = store.getStatusAudience()
+        val checked = BooleanArray(hashes.size) { current.contains(hashes[it]) }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(if (mode == "only") "👥 مين يشوف؟" else "🚫 مين مييشوفش؟")
+            .setMultiChoiceItems(names, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton("تمام") { _, _ ->
+                val selected = hashes.filterIndexed { i, _ -> checked[i] }.toSet()
+                store.setStatusAudience(mode, selected)
+                onReady(content)
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** How long the status should live. */
+    fun askDuration(
+        activity: AppCompatActivity,
+        content: StatusContent,
+        onReady: (StatusContent, Int) -> Unit
+    ) {
+        val labels = arrayOf("12 ساعة ⏳", "24 ساعة ⏳", "48 ساعة ⏳")
+        val hours = intArrayOf(12, 24, 48)
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("الحالة هتفضل قد إيه؟")
+            .setItems(labels) { _, which -> onReady(content, hours[which]) }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Encrypts and uploads the status for the chosen audience only. */
+    fun publish(
+        activity: AppCompatActivity,
+        store: LocalStore,
+        content: StatusContent,
+        hours: Int,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        val myHash = store.getMyPhoneHash()
+        Toast.makeText(activity, "جاري نشر الحالة... ✨", Toast.LENGTH_SHORT).show()
+        activity.lifecycleScope.launch {
+            try {
+                val identity = store.getOrCreateIdentityEcdhPair()
+                val secret = CryptoManager.generateGroupSecret()
+                val keySalt = "wesal:status:" + UUID.randomUUID().toString()
+                val payloadEnc = withContext(Dispatchers.Default) {
+                    CryptoManager.encryptString(content.toJson(), CryptoManager.deriveAesKey(secret, keySalt))
+                }
+
+                val friends = LinkedHashMap<String, String>()
+                for (room in store.getRooms()) {
+                    if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && !room.blockedMe) {
+                        friends[room.partnerPhoneHash] = room.partnerPubSpki
+                    }
+                }
+                for (m in store.getFriendSuggestions()) {
+                    if (m.user.identityPubSpki.isNotBlank()) {
+                        friends[m.user.phoneHash] = m.user.identityPubSpki
+                    }
+                }
+                // status privacy: keys are wrapped ONLY for the chosen audience
+                val (audMode, audSet) = store.getStatusAudience()
+                if (audMode == "only") {
+                    friends.keys.retainAll(audSet)
+                } else if (audMode == "except") {
+                    friends.keys.removeAll(audSet)
+                }
+
+                val keys = ArrayList<StatusKeyInput>()
+                suspend fun wrapFor(viewerHash: String, pubSpki: String): StatusKeyInput? =
+                    withContext(Dispatchers.Default) {
+                        try {
+                            val dmRoom = CryptoManager.deriveDmRoomHash(myHash, viewerHash)
+                            val pairSecret =
+                                CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, pubSpki, dmRoom)
+                            StatusKeyInput(
+                                viewerHash,
+                                CryptoManager.encryptString(secret, CryptoManager.deriveAesKey(pairSecret, dmRoom))
+                            )
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                wrapFor(myHash, identity.publicSpkiB64)?.let { keys.add(it) }
+                for ((hash, pub) in friends) {
+                    if (hash == myHash) continue
+                    wrapFor(hash, pub)?.let { keys.add(it) }
+                }
+
+                val res = SupabaseApi.postStatus(myHash, store.getAuthTokenHash(), payloadEnc, keySalt, hours, keys)
+                withContext(Dispatchers.Main) {
+                    if (res is ApiResult.Success) {
+                        store.addStatusArchive(content.kind, content.text, System.currentTimeMillis())
+                        Toast.makeText(
+                            activity,
+                            "تم نشر حالتك ✓ هتختفي بعد $hours ساعة",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        onDone(true)
+                    } else {
+                        Toast.makeText(activity, "تعذر نشر الحالة", Toast.LENGTH_SHORT).show()
+                        onDone(false)
+                    }
+                }
+            } catch (e: Throwable) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(activity, "تعذر نشر الحالة: ${e.message}", Toast.LENGTH_SHORT).show()
+                    onDone(false)
+                }
+            }
+        }
+    }
+}

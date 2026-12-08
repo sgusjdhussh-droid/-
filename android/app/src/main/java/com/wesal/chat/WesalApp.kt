@@ -31,6 +31,9 @@ class WesalApp : Application() {
         applySavedTheme(store.isDarkMode())
         NotificationHelper.ensureChannels(this)
         schedulePeriodicFallback(this)
+        // Instant delivery: the push socket that tells us "there is
+        // something new" long before the next poll would notice.
+        InstantDelivery.start(this)
         if (store.isAppLockEnabled()) appLocked = true
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
@@ -39,6 +42,9 @@ class WesalApp : Application() {
                     val awayMs = if (firstForeground) Long.MAX_VALUE else System.currentTimeMillis() - lastBackgroundMs
                     if (store.isAppLockEnabled() && awayMs > 45_000L) appLocked = true
                     firstForeground = false
+                    // Re-subscribe to the room topics (the socket may have
+                    // been dropped while the app was in the background).
+                    InstantDelivery.refresh(this)
                 }
                 startedActivities++
             }

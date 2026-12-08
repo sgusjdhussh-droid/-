@@ -41,6 +41,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -291,9 +293,26 @@ class ChatActivity : AppCompatActivity() {
     /** Messages we already auto-retried this session (no retry storms). */
     private val autoRetriedIds = HashSet<String>()
 
+    /**
+     * The Realtime signal: the server tells us "there is something new in
+     * this room" as soon as it happens, so the message shows up without
+     * waiting for the next poll.
+     */
+    private val instantPingListener: (String) -> Unit = { roomHash ->
+        if (roomHash == room.roomHash) {
+            lifecycleScope.launch {
+                // The poll loop may be mid-flight; the mutex makes this
+                // wait instead of racing it.
+                performSyncOnce()
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         PaperInk.apply(this, store, b.root)
+        RealtimeSignal.addListener(instantPingListener)
+        InstantDelivery.ensureRoom(this, room.roomHash)
         // Handle failures silently: anything that failed to send (e.g.
         // sent while offline, or rejected before a server fix) retries
         // itself once when the chat is opened — no error taps needed.
@@ -324,6 +343,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        RealtimeSignal.removeListener(instantPingListener)
         unregisterScreenshotWatch()
         store.setDraft(room.roomHash, b.etMessage.text?.toString().orEmpty())
         if (isCurrentlyTyping) {
@@ -2748,7 +2768,12 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    private suspend fun performSyncOnce() {
+    /** Serialises the sync: the poll loop and an instant ping must never overlap. */
+    private val syncMutex = Mutex()
+
+    private suspend fun performSyncOnce() = syncMutex.withLock { performSyncOnceLocked() }
+
+    private suspend fun performSyncOnceLocked() {
         flushDueScheduled()
         val highestServerId = messages.maxOfOrNull { it.id }?.takeIf { it > 0L }
         val typingToSend = if (store.isHideTyping()) false

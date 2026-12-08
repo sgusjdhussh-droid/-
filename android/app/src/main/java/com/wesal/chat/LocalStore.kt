@@ -241,6 +241,44 @@ class LocalStore(context: Context) {
         editor.apply()
     }
 
+    // --- instant delivery (Realtime) ---------------------------------
+    // Each room gets a random token that only this device (and the
+    // server) knows. The server pushes a content-free "something new"
+    // ping on the topic `nt:<token>`, so nobody else can listen in.
+
+    fun getNotifyToken(roomHash: String): String {
+        val map = notifyTokens()
+        return map.optString(roomHash, "")
+    }
+
+    fun setNotifyToken(roomHash: String, token: String) {
+        val map = notifyTokens()
+        map.put(roomHash, token)
+        prefs.edit().putString(KEY_NOTIFY_TOKENS, map.toString()).apply()
+    }
+
+    fun removeNotifyToken(roomHash: String) {
+        val map = notifyTokens()
+        map.remove(roomHash)
+        prefs.edit().putString(KEY_NOTIFY_TOKENS, map.toString()).apply()
+    }
+
+    /** The device id the tokens were last registered with. */
+    fun getNotifyTokenDevice(): String = prefs.getString(KEY_NOTIFY_TOKEN_DEVICE, "") ?: ""
+
+    fun setNotifyTokenDevice(deviceId: String) {
+        prefs.edit().putString(KEY_NOTIFY_TOKEN_DEVICE, deviceId).apply()
+    }
+
+    private fun notifyTokens(): JSONObject {
+        val raw = prefs.getString(KEY_NOTIFY_TOKENS, null) ?: return JSONObject()
+        return try {
+            JSONObject(raw)
+        } catch (_: Throwable) {
+            JSONObject()
+        }
+    }
+
     /**
      * Last measured cold start: process start -> first frame, in ms.
      * Measured on the user's own device, so the claim is real.
@@ -1381,6 +1419,8 @@ class LocalStore(context: Context) {
         private const val KEY_THREAD_BADGES = "thread_badges_enabled"
         private const val KEY_REDUCED_MOTION = "reduced_motion"
         private const val KEY_LAST_START_MS = "last_start_ms"
+        private const val KEY_NOTIFY_TOKENS = "notify_tokens"
+        private const val KEY_NOTIFY_TOKEN_DEVICE = "notify_token_device"
         private const val KEY_PRESS_HAPTICS = "press_haptics"
         private const val KEY_GROUP_PULSE_MODE = "group_pulse_mode"
         private const val KEY_MOOD_ENABLED = "mood_enabled"

@@ -365,6 +365,28 @@ object SupabaseApi {
         }
     }
 
+    /**
+     * Registers (or rotates) this device's private notification token for a
+     * room. The server then pushes a content-free "something new" ping on
+     * the topic `nt:<token>` so the app can sync immediately instead of
+     * waiting for the next poll.
+     */
+    suspend fun setNotifyToken(
+        roomHash: String,
+        deviceId: String,
+        token: String
+    ): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_room_hash", roomHash)
+            put("p_device_id", deviceId)
+            put("p_token", token)
+        }
+        return when (val res = callRpc("wesal_set_notify_token", body)) {
+            is ApiResult.Success -> ApiResult.Success(true)
+            is ApiResult.Error -> res
+        }
+    }
+
     suspend fun checkUnread(
         rooms: List<SavedRoom>,
         deviceId: String

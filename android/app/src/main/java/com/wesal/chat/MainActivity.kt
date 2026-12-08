@@ -578,8 +578,25 @@ class MainActivity : AppCompatActivity() {
         outState.putString(STATE_HOST_PIN, activeHostPin)
     }
 
+    /**
+     * Instant delivery: a ping for any room means the home list may be
+     * out of date, so it is refreshed right away instead of waiting for
+     * the next poll.
+     */
+    private val instantPingListener: (String) -> Unit = { _ ->
+        lifecycleScope.launch {
+            try {
+                NotificationHelper.pollUnreadAndNotify(this@MainActivity, store)
+                refreshRoomsUi()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        RealtimeSignal.addListener(instantPingListener)
+        InstantDelivery.refresh(this)
         WesalApp.guardWithLock(this)
         lifecycleScope.launch { SupabaseApi.awayBackServer(store.getOrCreateDeviceId()) }
         handleUpdateIntent()
@@ -600,6 +617,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        RealtimeSignal.removeListener(instantPingListener)
         stopAllLoops()
         super.onPause()
     }

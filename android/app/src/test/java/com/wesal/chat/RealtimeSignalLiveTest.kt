@@ -1,0 +1,144 @@
+package com.wesal.chat
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * LIVE test of the instant-delivery chain, running the real Android code
+ * (RealtimeSignal) against the real server:
+ *
+ *     wesal_send_message -> trigger -> realtime.send -> websocket -> client
+ *
+ * This is the only way to be honest about "instant delivery works" without
+ * a physical device: it exercises the exact same Kotlin class the app uses.
+ *
+ * It is skipped unless WESAL_LIVE=1 (CI sets it), so an offline machine
+ * does not produce a false failure.
+ */
+class RealtimeSignalLiveTest {
+
+    private val baseUrl = AppConfig.SUPABASE_URL
+    private val anonKey = AppConfig.SUPABASE_ANON_KEY
+
+    private fun rpc(name: String, body: JSONObject): JSONObject {
+        val conn = URL("$baseUrl/rest/v1/rpc/$name").openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.connectTimeout = 20_000
+        conn.readTimeout = 30_000
+        conn.setRequestProperty("apikey", anonKey)
+        conn.setRequestProperty("Authorization", "Bearer $anonKey")
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val text = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
+        return JSONObject(text)
+    }
+
+    private fun sha256Hex(value: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder()
+        for (b in digest) {
+            val v = b.toInt() and 0xFF
+            sb.append("%02x".format(v))
+        }
+        return sb.toString()
+    }
+
+    @Test
+    fun messageTriggersInstantPingOnThePrivateTopic() {
+        assumeTrue("live test disabled", System.getenv("WESAL_LIVE") == "1")
+
+        val token = UUID.randomUUID().toString().replace("-", "")
+        val topic = "nt:$token"
+        val code = "CI-LIVE-" + UUID.randomUUID().toString().take(8).uppercase()
+        val room = sha256Hex("wesal:v1:room:$code")
+        val devA = "ci_live_a_" + UUID.randomUUID().toString().take(8)
+        val devB = "ci_live_b_" + UUID.randomUUID().toString().take(8)
+
+        var res = rpc(
+            "wesal_create_room",
+            JSONObject()
+                .put("p_room_hash", room)
+                .put("p_device_id", devA)
+                .put("p_display_name_enc", "enc_a")
+        )
+        assertTrue("create room failed: $res", res.optBoolean("ok", false))
+
+        res = rpc(
+            "wesal_join_room",
+            JSONObject()
+                .put("p_room_hash", room)
+                .put("p_device_id", devB)
+                .put("p_display_name_enc", "enc_b")
+        )
+        assertTrue("join room failed: $res", res.optBoolean("ok", false))
+
+        res = rpc(
+            "wesal_set_notify_token",
+            JSONObject()
+                .put("p_room_hash", room)
+                .put("p_device_id", devB)
+                .put("p_token", token)
+        )
+        assertTrue("register notify token failed: $res", res.optBoolean("ok", false))
+
+        val latch = CountDownLatch(1)
+        val pingedRoom = StringBuilder()
+        val signal = RealtimeSignal(
+            baseUrl = baseUrl,
+            apiKey = anonKey,
+            onPing = { roomHash ->
+                pingedRoom.append(roomHash)
+                latch.countDown()
+            }
+        )
+        try {
+            signal.setTopics(setOf(topic))
+
+            // The socket must be up before the message is sent, otherwise
+            // the server has no partition for today and the ping is lost.
+            val connected = waitFor(20_000L) { signal.isConnected }
+            assertTrue("websocket did not connect", connected)
+
+            // Give the join a moment to be processed by the server.
+            Thread.sleep(1_200L)
+
+            val sent = rpc(
+                "wesal_send_message",
+                JSONObject()
+                    .put("p_room_hash", room)
+                    .put("p_device_id", devA)
+                    .put("p_client_msg_id", "msg_live_" + UUID.randomUUID().toString().take(8))
+                    .put("p_msg_type", "text")
+                    .put("p_payload_enc", "iv_ct")
+            )
+            assertTrue("send failed: $sent", sent.optBoolean("ok", false))
+
+            val arrived = latch.await(25, TimeUnit.SECONDS)
+            assertTrue("no realtime ping arrived within 25s", arrived)
+            assertEquals("ping carried the wrong room", room, pingedRoom.toString())
+        } finally {
+            signal.shutdown()
+        }
+    }
+
+    private fun waitFor(timeoutMs: Long, condition: () -> Boolean): Boolean {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            if (condition()) return true
+            Thread.sleep(200L)
+        }
+        return condition()
+    }
+}

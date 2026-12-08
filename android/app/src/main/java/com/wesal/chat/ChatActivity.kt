@@ -1564,6 +1564,7 @@ class ChatActivity : AppCompatActivity() {
                         android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                     }.getOrNull()
                     if (bmp != null) setImageBitmap(bmp) else setImageResource(R.drawable.ic_image)
+                    Motion.pressable(this)
                     setOnClickListener {
                         dialog.dismiss()
                         sendGifSticker(gifB64)

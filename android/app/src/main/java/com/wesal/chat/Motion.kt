@@ -210,24 +210,24 @@ object Motion {
         root.post {
             try {
                 val area = root.width.toLong() * root.height.toLong()
-                pressTree(root, area)
+                pressTree(root, area, root.width)
             } catch (_: Throwable) {
             }
         }
     }
 
-    private fun pressTree(v: android.view.View, rootArea: Long) {
+    private fun pressTree(v: android.view.View, rootArea: Long, rootWidth: Int) {
         if (v is androidx.recyclerview.widget.RecyclerView) return
         if (v is android.widget.EditText || v is android.widget.SeekBar) return
         if (v is android.widget.ScrollView || v is android.widget.HorizontalScrollView) {
             // still descend: buttons inside a scroll area deserve feedback
             if (v is android.view.ViewGroup) {
-                for (i in 0 until v.childCount) pressTree(v.getChildAt(i), rootArea)
+                for (i in 0 until v.childCount) pressTree(v.getChildAt(i), rootArea, rootWidth)
             }
             return
         }
         if (v is android.view.ViewGroup) {
-            for (i in 0 until v.childCount) pressTree(v.getChildAt(i), rootArea)
+            for (i in 0 until v.childCount) pressTree(v.getChildAt(i), rootArea, rootWidth)
         }
         if (!v.isClickable) return
         if (v.getTag(R.id.tag_motion_protected) == true) return
@@ -235,7 +235,13 @@ object Motion {
         if (hasClickableDescendant(v)) return
         val area = v.width.toLong() * v.height.toLong()
         if (rootArea > 0 && area > rootArea * 55 / 100) return
-        pressable(v)
+        // Wide rows (menu entries, settings lines) answer with a ripple —
+        // squishing a full-width row looks wrong; compact controls squish.
+        if (rootWidth > 0 && v.width > rootWidth * 62 / 100) {
+            ripple(v)
+        } else {
+            pressable(v)
+        }
     }
 
     private fun hasClickableDescendant(v: android.view.View): Boolean {

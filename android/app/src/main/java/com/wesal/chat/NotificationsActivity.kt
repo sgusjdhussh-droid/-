@@ -110,11 +110,13 @@ class NotificationsActivity : AppCompatActivity() {
                             text = "قبول ✓"
                             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                                 .apply { marginEnd = dp(6) }
+                            Motion.pressable(this)
                             setOnClickListener { respond(req.phoneHash, true) }
                         }
                         val reject = MaterialButton(this@NotificationsActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                             text = "رفض"
                             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                            Motion.pressable(this)
                             setOnClickListener { respond(req.phoneHash, false) }
                         }
                         btnRow.addView(accept)

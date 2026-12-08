@@ -370,7 +370,8 @@ class MainActivity : AppCompatActivity() {
             }
             builder.setNeutralButton("إعدادات التطبيق") { _, _ -> openAppSettings() }
         }
-        builder.show()
+        val dlg = builder.show()
+        dlg.window?.decorView?.let { Motion.pressAll(it) }
     }
 
     private fun openAppSettings() {
@@ -459,6 +460,7 @@ class MainActivity : AppCompatActivity() {
             .setView(root)
             .setNegativeButton("إلغاء", null)
             .show()
+        dialogRef?.window?.decorView?.let { Motion.pressAll(it) }
     }
 
     private fun proceedStatusPhoto(uri: android.net.Uri) {
@@ -1410,6 +1412,7 @@ class MainActivity : AppCompatActivity() {
                 minWidth = 0
                 minimumWidth = 0
                 setPadding(dp(14), dp(4), dp(14), dp(4))
+                Motion.pressable(this)
                 setOnClickListener {
                     isEnabled = false
                     lifecycleScope.launch {
@@ -2107,6 +2110,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(72), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = dp(10)
             }
+            Motion.pressable(this)
             setOnClickListener { onClick() }
         }
         val frame = FrameLayout(this).apply {

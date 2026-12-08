@@ -380,6 +380,21 @@
             android:orientation="vertical"
             android:visibility="gone">
 
+            <!-- The truth about the network: the chats stay, but the
+                 user has to know that nothing new is arriving. -->
+            <TextView
+                android:id="@+id/tvOfflineBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/status_warn"
+                android:gravity="center"
+                android:paddingVertical="5dp"
+                android:text="📴 مفيش اتصال بالإنترنت — المحادثات المخزّنة موجودة، والجديد هيوصل لما النت يرجع"
+                android:textColor="#111B21"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <!-- 1) Search first: the fastest way back to an existing chat. -->
             <LinearLayout
                 android:layout_width="match_parent"

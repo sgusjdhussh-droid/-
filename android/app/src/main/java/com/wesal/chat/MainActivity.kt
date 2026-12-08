@@ -72,6 +72,23 @@ class MainActivity : AppCompatActivity() {
     private var filteredRoomsCount: Int = 0
     private var statusOwners: List<OwnerStatuses> = emptyList()
 
+    /**
+     * The truth about the network on the home screen: the chats stay on
+     * the screen, but the user has to know that nothing new is coming
+     * in until the network comes back.
+     */
+    private fun updateOfflineBar() {
+        val online = try {
+            val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+                as android.net.ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Throwable) {
+            true
+        }
+        b.tvOfflineBar.visibility = if (online) View.GONE else View.VISIBLE
+    }
+
     /** Standalone photo editor: pick an image -> draw/text -> gallery. */
     private val photoEditorPickLauncher = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -506,6 +523,7 @@ class MainActivity : AppCompatActivity() {
         flushDueScheduledGlobal()
         refreshStatuses()
         updateBellBadge()
+        updateOfflineBar()
         // The app is open: the launcher badge goes away.
         LauncherBadge.apply(this, 0)
         WesalApp.activeRoomHash = null
@@ -1085,6 +1103,9 @@ class MainActivity : AppCompatActivity() {
     private var showingArchivedRooms = false
 
     private fun refreshRoomsUi() {
+        // The network can come and go while the app is open: the strip
+        // follows it on every poll.
+        updateOfflineBar()
         val rooms = store.getRooms()
         val archivedCount = rooms.count { it.archived }
         if (archivedCount > 0 || showingArchivedRooms) {

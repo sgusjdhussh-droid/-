@@ -7,25 +7,22 @@ Chain under test:
       -> realtime.send(...) on topic "nt:<notify_token>"
       -> Supabase Realtime WebSocket -> subscribed client
 
-The client here is a raw Phoenix-v2 WebSocket client, so this script also
-documents the exact wire format the Android client has to speak: it probes
-a few join-payload variants on throwaway topics, uses the one the server
-accepts, and then asserts that a real message produces a real ping.
+Uses the `websockets` library (installed in CI) so the framing is never the
+suspect, and prints every frame it receives — that output is the protocol
+documentation the Android client is written against.
 
 Evidence is printed AND emitted as a GitHub annotation (job logs are not
 readable from the agent sandbox).
 """
 
-import base64
+import asyncio
 import hashlib
 import json
-import os
-import socket
-import ssl
 import sys
 import time
 import urllib.request
-from urllib.parse import urlparse
+
+import websockets
 
 BASE_URL = "https://rwxfdtlsllzdgxrujcsb.supabase.co"
 WS_URL = "wss://rwxfdtlsllzdgxrujcsb.supabase.co/realtime/v1/websocket?vsn=1.0.0"
@@ -63,106 +60,6 @@ def rpc(name: str, body: dict) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-class WsClient:
-    """Minimal Phoenix v2 client over a raw TLS WebSocket."""
-
-    def __init__(self, url: str, apikey: str):
-        u = urlparse(url)
-        host = u.hostname
-        port = u.port or 443
-        query = f"{u.query}&apikey={apikey}" if u.query else f"apikey={apikey}"
-        path = f"{u.path}?{query}"
-        raw = socket.create_connection((host, port), timeout=15)
-        ctx = ssl.create_default_context()
-        self.sock = ctx.wrap_socket(raw, server_hostname=host)
-        self.sock.settimeout(15)
-        key = base64.b64encode(os.urandom(16)).decode()
-        handshake = (
-            f"GET {path} HTTP/1.1\r\n"
-            f"Host: {host}\r\n"
-            "Upgrade: websocket\r\n"
-            "Connection: Upgrade\r\n"
-            f"Sec-WebSocket-Key: {key}\r\n"
-            "Sec-WebSocket-Version: 13\r\n"
-            "\r\n"
-        )
-        self.sock.sendall(handshake.encode())
-        buf = b""
-        while b"\r\n\r\n" not in buf:
-            chunk = self.sock.recv(4096)
-            if not chunk:
-                raise RuntimeError("handshake closed")
-            buf += chunk
-        head, _, rest = buf.partition(b"\r\n\r\n")
-        status = head.split(b"\r\n")[0].decode()
-        note(f"[ws] handshake: {status}")
-        if "101" not in status:
-            raise RuntimeError(f"handshake failed: {status} | {head[:300]!r}")
-        self.buf = rest
-
-    # --- framing -------------------------------------------------------
-    def _read(self, n: int) -> bytes:
-        while len(self.buf) < n:
-            chunk = self.sock.recv(65536)
-            if not chunk:
-                raise RuntimeError("socket closed")
-            self.buf += chunk
-        out, self.buf = self.buf[:n], self.buf[n:]
-        return out
-
-    def recv_frame(self):
-        b0, b1 = self._read(2)
-        opcode = b0 & 0x0F
-        masked = b1 & 0x80
-        length = b1 & 0x7F
-        if length == 126:
-            length = int.from_bytes(self._read(2), "big")
-        elif length == 127:
-            length = int.from_bytes(self._read(8), "big")
-        if masked:
-            mask = self._read(4)
-            data = bytearray(self._read(length))
-            for i in range(len(data)):
-                data[i] ^= mask[i % 4]
-        else:
-            data = self._read(length)
-        if opcode == 0x8:
-            raise RuntimeError("server closed the websocket")
-        if opcode in (0x9, 0xA):
-            if opcode == 0x9:
-                self.send_frame(0xA, data)
-            return self.recv_frame()
-        return data.decode("utf-8", "replace")
-
-    def send_frame(self, opcode: int, payload: bytes) -> None:
-        header = bytearray()
-        header.append(0x80 | opcode)
-        mask = os.urandom(4)
-        n = len(payload)
-        if n < 126:
-            header.append(0x80 | n)
-        elif n < 65536:
-            header.append(0x80 | 126)
-            header += n.to_bytes(2, "big")
-        else:
-            header.append(0x80 | 127)
-            header += n.to_bytes(8, "big")
-        header += mask
-        masked = bytearray(payload)
-        for i in range(len(masked)):
-            masked[i] ^= mask[i % 4]
-        self.sock.sendall(bytes(header) + bytes(masked))
-
-    def send_json(self, obj) -> None:
-        self.send_frame(0x1, json.dumps(obj).encode("utf-8"))
-
-    def close(self) -> None:
-        try:
-            self.sock.close()
-        except Exception:
-            pass
-
-
 JOIN_VARIANTS = [
     {
         "config": {
@@ -192,25 +89,39 @@ JOIN_VARIANTS = [
 ]
 
 
-def drain(ws: WsClient, seconds: float) -> list[str]:
+async def drain(ws, seconds: float) -> list[str]:
     """Read frames for a while, tolerating silence."""
     out: list[str] = []
-    end = time.time() + seconds
-    while time.time() < end:
+    deadline = time.time() + seconds
+    while time.time() < deadline:
         try:
-            ws.sock.settimeout(max(0.5, end - time.time()))
-            raw = ws.recv_frame()
-        except (socket.timeout, TimeoutError):
+            raw = await asyncio.wait_for(ws.recv(), timeout=max(0.2, deadline - time.time()))
+        except asyncio.TimeoutError:
             break
-        except RuntimeError as exc:
-            note(f"[ws] {exc}")
+        except Exception as exc:  # noqa: BLE001
+            note(f"[ws] recv error: {type(exc).__name__}: {exc}")
             break
-        note(f"[ws<-] {raw}")
-        out.append(raw)
+        text = raw if isinstance(raw, str) else raw.decode("utf-8", "replace")
+        note(f"[ws<-] {text}")
+        out.append(text)
     return out
 
 
-def main() -> None:
+def join_ok(frames: list[str], topic: str) -> bool:
+    for f in frames:
+        try:
+            msg = json.loads(f)
+        except Exception:
+            continue
+        if isinstance(msg, list) and len(msg) >= 5 and msg[2] == topic and msg[3] == "phx_reply":
+            try:
+                return json.loads(json.dumps(msg[4])).get("status") == "ok"
+            except Exception:
+                return False
+    return False
+
+
+async def run() -> None:
     import uuid
 
     token = uuid.uuid4().hex
@@ -230,77 +141,56 @@ def main() -> None:
     assert r.get("ok") is True, f"set_notify_token failed: {r}"
     note("[setup] room + notify token ready ✅")
 
-    ws = WsClient(WS_URL, ANON_KEY)
-    drain(ws, 1.5)  # whatever the server greets us with
+    url = f"{WS_URL}&apikey={ANON_KEY}"
+    async with websockets.connect(url, open_timeout=20, close_timeout=5, max_size=8 * 1024 * 1024) as ws:
+        note("[ws] connected ✅")
+        await drain(ws, 1.5)  # whatever the server greets us with
 
-    # --- discover the join format on throwaway topics ------------------
-    working = None
-    for i, payload in enumerate(JOIN_VARIANTS):
-        probe_topic = f"probe:{uuid.uuid4().hex}"
-        ws.send_json(["1", str(i + 1), probe_topic, "phx_join", payload])
-        frames = drain(ws, 4.0)
-        ok = False
-        for f in frames:
-            try:
-                msg = json.loads(f)
-            except Exception:
-                continue
-            if isinstance(msg, list) and len(msg) >= 4 and msg[3] == "phx_reply":
-                try:
-                    ok = json.loads(json.dumps(msg[4])).get("status") == "ok"
-                except Exception:
-                    ok = False
-        note(f"[join] variant {i} -> {'OK' if ok else 'no ok-reply'}")
-        if ok and working is None:
-            working = payload
-            break
-    if working is None:
-        ws.close()
-        emit_annotation("Realtime probe FAILED", "no join variant accepted\n" + "\n".join(FRAMES[-6:]))
-        raise AssertionError("no join variant accepted")
+        # --- discover the join format on throwaway topics --------------
+        working = None
+        for i, payload in enumerate(JOIN_VARIANTS):
+            probe_topic = f"probe:{uuid.uuid4().hex}"
+            await ws.send(json.dumps(["1", str(i + 1), probe_topic, "phx_join", payload]))
+            frames = await drain(ws, 4.0)
+            ok = join_ok(frames, probe_topic)
+            note(f"[join] variant {i} -> {'OK' if ok else 'no ok-reply'}")
+            if ok and working is None:
+                working = payload
+                break
+        if working is None:
+            emit_annotation("Realtime probe FAILED", "no join variant accepted\n" + "\n".join(FRAMES[-6:]))
+            raise AssertionError("no join variant accepted")
 
-    # --- the real topic ------------------------------------------------
-    ws.send_json(["9", "9", topic, "phx_join", working])
-    joined = False
-    deadline = time.time() + 20
-    while time.time() < deadline and not joined:
-        frames = drain(ws, 3.0)
-        for f in frames:
-            try:
-                msg = json.loads(f)
-            except Exception:
-                continue
-            if isinstance(msg, list) and len(msg) >= 5 and msg[2] == topic and msg[3] == "phx_reply":
-                joined = True
-        if frames:
-            joined = joined or any(topic in f for f in frames)
-    note(f"[ws] joined {topic} -> {'OK' if joined else 'NO REPLY'}")
-    if not joined:
-        ws.close()
-        emit_annotation("Realtime probe FAILED", f"join reply missing\n" + "\n".join(FRAMES[-6:]))
-        raise AssertionError("join reply missing")
+        # --- the real topic --------------------------------------------
+        await ws.send(json.dumps(["9", "9", topic, "phx_join", working]))
+        frames = await drain(ws, 5.0)
+        joined = join_ok(frames, topic)
+        note(f"[ws] joined {topic} -> {'OK' if joined else 'NO REPLY'}")
+        if not joined:
+            emit_annotation("Realtime probe FAILED", "join reply missing\n" + "\n".join(FRAMES[-6:]))
+            raise AssertionError("join reply missing")
 
-    # --- send a message, expect a ping --------------------------------
-    r = rpc(
-        "wesal_send_message",
-        {
-            "p_room_hash": room,
-            "p_device_id": dev_a,
-            "p_client_msg_id": "msg_rt_" + uuid.uuid4().hex[:8],
-            "p_msg_type": "text",
-            "p_payload_enc": "iv_ct",
-        },
-    )
-    assert r.get("ok") is True, f"send failed: {r}"
-    note("[setup] message sent ✅")
+        # --- send a message, expect a ping ------------------------------
+        r = rpc(
+            "wesal_send_message",
+            {
+                "p_room_hash": room,
+                "p_device_id": dev_a,
+                "p_client_msg_id": "msg_rt_" + uuid.uuid4().hex[:8],
+                "p_msg_type": "text",
+                "p_payload_enc": "iv_ct",
+            },
+        )
+        assert r.get("ok") is True, f"send failed: {r}"
+        note("[setup] message sent ✅")
 
-    got = False
-    deadline = time.time() + 25
-    while time.time() < deadline and not got:
-        for f in drain(ws, 3.0):
-            if token in f and room in f:
-                got = True
-    ws.close()
+        got = False
+        deadline = time.time() + 25
+        while time.time() < deadline and not got:
+            for f in await drain(ws, 3.0):
+                if token in f and room in f:
+                    got = True
+
     evidence = "\n".join(FRAMES[-5:])
     if got:
         emit_annotation("Realtime probe OK", "PING RECEIVED\n" + evidence)
@@ -312,8 +202,8 @@ def main() -> None:
 
 if __name__ == "__main__":
     try:
-        main()
+        asyncio.run(run())
     except Exception as exc:  # noqa: BLE001
         print(f"REALTIME_PROBE_FAILED: {exc}", flush=True)
-        emit_annotation("Realtime probe ERROR", f"{exc}\n" + "\n".join(FRAMES[-6:]))
+        emit_annotation("Realtime probe ERROR", f"{type(exc).__name__}: {exc}\n" + "\n".join(FRAMES[-6:]))
         sys.exit(1)

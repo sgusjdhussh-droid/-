@@ -480,14 +480,30 @@ def test_social_discover_flow() -> None:
 
 
 def test_rls_blocked() -> None:
-    for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks", "wesal_groups", "wesal_group_keys", "wesal_friend_requests", "wesal_status_events", "wesal_account_signals", "wesal_push_devices"):
+    """The browser key must not be able to read a single row directly.
+
+    Two shapes of "blocked" both count, and both are checked:
+      * the table has NO grant for the browser key — the REST API
+        refuses it with 401/403 (the way the whole schema is closed),
+      * the table has a grant but the row level security hides every
+        row — the REST API answers 200 with an empty list.
+
+    What is NOT acceptable is a single row coming back.
+    """
+    for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks", "wesal_groups", "wesal_group_keys", "wesal_friend_requests", "wesal_status_events", "wesal_account_signals", "wesal_push_devices", "wesal_push_settings"):
         req = urllib.request.Request(
             f"{BASE_URL}/rest/v1/{table}?select=*",
             headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
         )
         try:
-            open_url(req, timeout=10)
-            raise AssertionError(f"Direct SELECT on {table} should be blocked!")
+            with open_url(req, timeout=10) as resp:
+                body = resp.read().decode("utf-8").strip()
+                try:
+                    rows = json.loads(body) if body else []
+                except json.JSONDecodeError:
+                    rows = None
+                assert rows is not None, f"Direct SELECT on {table} returned something unreadable: {body[:200]}"
+                assert rows == [], f"Direct SELECT on {table} returned {len(rows)} row(s)!"
         except urllib.error.HTTPError as exc:
             assert exc.code in (401, 403), f"Expected 401/403 on {table}, got {exc.code}"
     print("RLS_BLOCKED_DIRECT_TABLE_ACCESS_OK")

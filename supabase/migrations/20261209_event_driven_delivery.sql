@@ -168,6 +168,19 @@ create table if not exists public.wesal_push_settings (
 
 alter table public.wesal_push_settings enable row level security;
 
+-- The two push tables are closed the same way the rest of the schema
+-- is closed: the browser key gets NO grant on them at all. The row
+-- level security with no policy already hides every row, but a table
+-- that is reachable at all is a table that only one missing policy
+-- away from being readable — and the REST API answers a direct read
+-- with "200 and an empty list" instead of refusing it.
+--
+-- The RPCs are SECURITY DEFINER (they run as the owner, so they keep
+-- working) and the push edge function uses the service role (which
+-- keeps its own grants).
+revoke all on table public.wesal_push_devices from anon, authenticated;
+revoke all on table public.wesal_push_settings from anon, authenticated;
+
 -- The shared secret between the database and the push edge function.
 insert into public.wesal_push_settings (name, value)
 values ('push_key', encode(gen_random_bytes(24), 'hex'))

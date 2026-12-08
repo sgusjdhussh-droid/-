@@ -55,6 +55,17 @@ create table if not exists public.wesal_account_signals (
 
 alter table public.wesal_account_signals enable row level security;
 
+-- The signal table is closed the same way the rest of the schema is
+-- closed: the browser key gets NO grant on it at all. The row level
+-- security with no policy already hides every row, but a table that is
+-- reachable at all is a table that only one missing policy away from
+-- being readable.
+--
+-- The RPCs are SECURITY DEFINER (they run as the owner, so they keep
+-- working); the edge functions use the service role, which keeps its
+-- own grants.
+revoke all on table public.wesal_account_signals from anon, authenticated;
+
 create index if not exists wesal_account_signals_token_idx
   on public.wesal_account_signals (token);
 

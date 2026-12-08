@@ -1224,6 +1224,16 @@ class ChatActivity : AppCompatActivity() {
      */
     private fun handleSelectedVideo(uri: Uri) {
         Toast.makeText(this, "جاري تجهيز الفيديو...", Toast.LENGTH_SHORT).show()
+        // The permission has to outlive this screen: the upload may be
+        // retried later (a weak network, a restart).
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Throwable) {
+            // MediaStore and the photo picker give a temporary grant only.
+        }
         lifecycleScope.launch {
             val mime = withContext(Dispatchers.IO) {
                 contentResolver.getType(uri) ?: "video/mp4"
@@ -2377,6 +2387,12 @@ class ChatActivity : AppCompatActivity() {
      * yes. A slow network shows a slow bar.
      */
     private fun setSendProgress(clientMsgId: String, progress: Int) {
+        // The number comes from the network thread: the list of the
+        // messages belongs to the main thread.
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            runOnUiThread { setSendProgress(clientMsgId, progress) }
+            return
+        }
         val idx = messages.indexOfFirst { it.clientMsgId == clientMsgId }
         if (idx < 0) return
         val current = messages[idx].sendProgress

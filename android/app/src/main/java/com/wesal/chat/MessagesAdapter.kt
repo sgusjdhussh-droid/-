@@ -555,6 +555,8 @@ class MessagesAdapter(
         val isVideo = m.msgType == "video"
         if ((m.msgType == "image" || isVideo) && m.mediaBase64.isNotEmpty()) {
             ivPhoto.visibility = View.VISIBLE
+            // The box around the picture (and the play mark of a video).
+            photoBox?.visibility = View.VISIBLE
             // Soft themed placeholder while decoding (and behind the
             // photo): never a dark slab on the bubble's side.
             ivPhoto.setBackgroundColor(
@@ -636,6 +638,7 @@ class MessagesAdapter(
         } else {
             ivPhoto.visibility = View.GONE
             tvVideoMark?.visibility = View.GONE
+            photoBox?.visibility = View.GONE
             ivPhoto.setImageDrawable(null)
             ivPhoto.setOnClickListener(null)
         }

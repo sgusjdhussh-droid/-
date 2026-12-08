@@ -119,25 +119,28 @@ object LauncherBadge {
         action: String,
         countExtra: String,
         count: Int
-    ): Boolean = try {
+    ): Boolean {
         // The broadcast only reaches a launcher that is really installed:
         // sending it into the void would pretend the badge worked.
         if (!isInstalled(context, provider)) return false
-        val intent = Intent(action).apply {
-            putExtra(countExtra, count)
-            putExtra("badgecount", count)
-            putExtra("badge_count", count)
-            putExtra("badgeCount", count)
-            // The receiver lives in the launcher's own package — pointing
-            // it at our package would send the broadcast into the void.
-            component = android.content.ComponentName(provider, "$provider.BadgeProvider")
-            putExtra("packageName", context.packageName)
-            putExtra("className", context.javaClass.name)
+        return try {
+            val intent = Intent(action).apply {
+                putExtra(countExtra, count)
+                putExtra("badgecount", count)
+                putExtra("badge_count", count)
+                putExtra("badgeCount", count)
+                // The receiver lives in the launcher's own package —
+                // pointing it at our package would send the broadcast
+                // into the void.
+                component = android.content.ComponentName(provider, "$provider.BadgeProvider")
+                putExtra("packageName", context.packageName)
+                putExtra("className", context.javaClass.name)
+            }
+            context.sendBroadcast(intent)
+            true
+        } catch (_: Throwable) {
+            false
         }
-        context.sendBroadcast(intent)
-        true
-    } catch (_: Throwable) {
-        false
     }
 
     /** Is this launcher package really on the device? */
@@ -149,24 +152,30 @@ object LauncherBadge {
     }
 
     /** Some launchers (and the AOSP one) answer a service call. */
-    private fun setThroughLauncherService(context: Context, count: Int): Boolean = try {
-        val launcher = context.packageManager.resolveActivity(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0
-        )?.activityInfo?.packageName ?: return false
+    private fun setThroughLauncherService(context: Context, count: Int): Boolean {
+        val launcher = try {
+            context.packageManager.resolveActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0
+            )?.activityInfo?.packageName
+        } catch (_: Throwable) {
+            null
+        } ?: return false
         // Only the real default launcher is asked.
         if (launcher == context.packageName) return false
-        val service = launcher + ".badge"
-        val intent = Intent("android.intent.action.BADGE_COUNT_UPDATE").apply {
-            putExtra("badge_count", count)
-            putExtra("badgeCount", count)
-            putExtra("badgecount", count)
-            setPackage(launcher)
+        return try {
+            val service = launcher + ".badge"
+            val intent = Intent("android.intent.action.BADGE_COUNT_UPDATE").apply {
+                putExtra("badge_count", count)
+                putExtra("badgeCount", count)
+                putExtra("badgecount", count)
+                setPackage(launcher)
+            }
+            context.sendBroadcast(intent)
+            context.sendBroadcast(intent.setComponent(android.content.ComponentName(launcher, service)))
+            true
+        } catch (_: Throwable) {
+            false
         }
-        context.sendBroadcast(intent)
-        context.sendBroadcast(intent.setComponent(android.content.ComponentName(launcher, service)))
-        true
-    } catch (_: Throwable) {
-        false
     }
 
     private fun removeFromLauncher(context: Context): Boolean = try {

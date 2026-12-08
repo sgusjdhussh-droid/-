@@ -7,7 +7,7 @@
 - **الإصدار الأخير (`v1.118.0` — فيديوهات برسمة + شريط رفع حقيقي + محرّر يقصّ الصورة):**
   👉 [**تحميل Wesal-v1.118.0.apk مباشرة**](https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.118.0/Wesal-v1.118.0.apk)
 - **صفحة الإصدار:** [wesal-v1.118.0](https://github.com/sgusjdhussh-droid/-/releases/tag/wesal-v1.118.0)
-- **الحجم:** {{SIZE}} — **SHA-256:** `{{SHA}}` (الملف `.sha256` موجود جوّه صفحة الإصدار كمان).
+- **الحجم:** 9.9M (9,973,762 بايت) — **SHA-256:** `7b1a0292621ec0cc540c7e59a6be732497908264b0ca9b2cf05528db0fdbe1e7` (الملف `.sha256` موجود جوّه صفحة الإصدار كمان).
 - **الإصدار قبله:** [wesal-v1.117.0](https://github.com/sgusjdhussh-droid/-/releases/tag/wesal-v1.117.0)
 - يدعم Android 7.0 (API 24) حتى أحدث إصدارات أندرويد.
 

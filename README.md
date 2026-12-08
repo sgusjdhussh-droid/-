@@ -7,7 +7,7 @@
 - **الإصدار الأخير (`v1.122.0` — الإعدادات بقت مقسّمة، وريفيق AI بيرد كرسالة عادية):**
   👉 [**تحميل Wesal-v1.122.0.apk مباشرة**](https://github.com/sgusjdhussh-droid/-/releases/download/wesal-v1.122.0/Wesal-v1.122.0.apk)
 - **صفحة الإصدار:** [wesal-v1.122.0](https://github.com/sgusjdhussh-droid/-/releases/tag/wesal-v1.122.0)
-- **الحجم:** الحجم والـ SHA-256 الحقيقيين بينزلوا مع الإصدار (والملف `.sha256` موجود جوّه صفحة الإصدار).
+- **الحجم:** 10.1M (10,600,232 بايت) — **SHA-256:** `41dc8b8bf2372edc3353795be31cf69aadbe75afc90b39cc03e34cce3a9bfea4` (الملف `.sha256` موجود جوّه صفحة الإصدار كمان).
 - **الإصدار قبله:** [wesal-v1.121.0](https://github.com/sgusjdhussh-droid/-/releases/tag/wesal-v1.121.0)
 - يدعم Android 7.0 (API 24) حتى أحدث إصدارات أندرويد.
 

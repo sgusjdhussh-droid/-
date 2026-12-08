@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 
 /**
@@ -20,7 +21,7 @@ class EditorCanvasView @JvmOverloads constructor(
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
-    enum class Mode { DRAW, TEXT }
+    enum class Mode { DRAW, TEXT, MOVE }
 
     var mode: Mode = Mode.DRAW
     var brushColor: Int = Color.WHITE
@@ -34,6 +35,15 @@ class EditorCanvasView @JvmOverloads constructor(
     private var scaleF = 1f
     private var offX = 0f
     private var offY = 0f
+
+    // What the user does with their fingers: zoom in / out and move the
+    // picture around, exactly like the photo viewer.
+    private var userScale = 1f
+    private var userPanX = 0f
+    private var userPanY = 0f
+    private var lastPanX = 0f
+    private var lastPanY = 0f
+    private var multiTouch = false
 
     class Stroke(val path: Path, val color: Int, val width: Float)
     class TextItem(var text: String, var x: Float, var y: Float, val color: Int, val size: Float)
@@ -65,15 +75,62 @@ class EditorCanvasView @JvmOverloads constructor(
         computeTransform()
     }
 
-    private fun toBitmapCoords(x: Float, y: Float): Pair<Float, Float> =
-        (x - offX) / scaleF to (y - offY) / scaleF
+    private fun toBitmapCoords(x: Float, y: Float): Pair<Float, Float> {
+        val s = scaleF * userScale
+        return (x - offX - userPanX) / s to (y - offY - userPanY) / s
+    }
+
+    /** The zoom the user is looking at (1 = as it fits). */
+    fun zoom(): Float = userScale
+
+    /** Back to the normal framing. */
+    fun resetZoom() {
+        userScale = 1f
+        userPanX = 0f
+        userPanY = 0f
+        invalidate()
+    }
+
+    /** Keeps the picture inside the screen while it is zoomed. */
+    private fun clampPan() {
+        val b = bmp ?: return
+        val s = scaleF * userScale
+        val maxX = maxOf(0f, (b.width * s - width) / 2f) + width * 0.25f
+        val maxY = maxOf(0f, (b.height * s - height) / 2f) + height * 0.25f
+        userPanX = userPanX.coerceIn(-maxX, maxX)
+        userPanY = userPanY.coerceIn(-maxY, maxY)
+    }
+
+    private val scaleDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val b = bmp ?: return false
+                val focusX = detector.focusX
+                val focusY = detector.focusY
+                val old = userScale
+                val next = (userScale * detector.scaleFactor).coerceIn(1f, 8f)
+                if (next == old) return true
+                // Keep the point under the fingers where it is.
+                val s = scaleF
+                val imgX = (focusX - offX - userPanX) / (s * old)
+                val imgY = (focusY - offY - userPanY) / (s * old)
+                userScale = next
+                userPanX = focusX - offX - imgX * s * next
+                userPanY = focusY - offY - imgY * s * next
+                clampPan()
+                invalidate()
+                return true
+            }
+        }
+    )
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val b = bmp ?: return
         canvas.save()
-        canvas.translate(offX, offY)
-        canvas.scale(scaleF, scaleF)
+        canvas.translate(offX + userPanX, offY + userPanY)
+        canvas.scale(scaleF * userScale, scaleF * userScale)
         canvas.drawBitmap(b, 0f, 0f, null)
         val sp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -105,8 +162,43 @@ class EditorCanvasView @JvmOverloads constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val b = bmp ?: return false
+        // Two fingers always zoom, whatever the mode is.
+        scaleDetector.onTouchEvent(event)
+        if (event.pointerCount > 1) {
+            multiTouch = true
+            if (mode == Mode.MOVE) {
+                lastPanX = event.x
+                lastPanY = event.y
+            }
+            invalidate()
+            return true
+        }
+        if (multiTouch) {
+            // The finger that was lifted ends the gesture.
+            if (event.actionMasked == MotionEvent.ACTION_UP ||
+                event.actionMasked == MotionEvent.ACTION_CANCEL
+            ) {
+                multiTouch = false
+                lastPanX = event.x
+                lastPanY = event.y
+            }
+            return true
+        }
         val (bx, by) = toBitmapCoords(event.x, event.y)
         when (mode) {
+            Mode.MOVE -> when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastPanX = event.x
+                    lastPanY = event.y
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    userPanX += event.x - lastPanX
+                    userPanY += event.y - lastPanY
+                    lastPanX = event.x
+                    lastPanY = event.y
+                    clampPan()
+                }
+            }
             Mode.DRAW -> when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     val p = Path().apply { moveTo(bx, by) }

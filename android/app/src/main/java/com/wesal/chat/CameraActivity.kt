@@ -15,6 +15,10 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.wesal.chat.databinding.ActivityCameraBinding
 import java.io.File
 import java.util.concurrent.ExecutorService
@@ -41,6 +45,23 @@ class CameraActivity : AppCompatActivity() {
         setContentView(b.root)
         Motion.pressAll(b.root)
         cameraExecutor = Executors.newSingleThreadExecutor()
+
+        // The preview takes the WHOLE window: no black band above or
+        // below it, and the controls sit on top of the picture.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, b.cameraPreview).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        // The controls never sit under the status bar or the gesture
+        // bar — they follow the real insets.
+        ViewCompat.setOnApplyWindowInsetsListener(b.root) { _, insets ->
+            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            b.camTopRow.setPadding(dp(10), sys.top + dp(8), dp(10), dp(4))
+            b.camCaptureRow.setPadding(0, 0, 0, sys.bottom + dp(10))
+            b.camConfirmRow.setPadding(dp(20), 0, dp(20), sys.bottom + dp(10))
+            insets
+        }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
@@ -102,9 +123,9 @@ class CameraActivity : AppCompatActivity() {
                 val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
                 provider.unbindAll()
                 provider.bindToLifecycle(this, selector, preview, imageCapture)
-                // The first frames arrive a moment later: the hint goes
-                // away as soon as the picture is really on screen.
-                b.cameraPreview.postDelayed({ b.tvCamLoading.visibility = View.GONE }, 600)
+                // The hint goes away the moment the picture is really
+                // on the screen (not after a fixed delay).
+                waitForFirstFrame()
             } catch (_: Throwable) {
                 // Another app may be holding the camera: try the other
                 // lens before giving up.
@@ -119,6 +140,26 @@ class CameraActivity : AppCompatActivity() {
             }
         }, ContextCompat.getMainExecutor(this))
     }
+
+    /**
+     * Waits until the preview really shows frames: the hint disappears
+     * exactly then, so the camera never sits on a black screen.
+     */
+    private fun waitForFirstFrame(attempt: Int = 0) {
+        if (b.cameraPreview.streamState == androidx.camera.view.PreviewView.STREAMING) {
+            b.tvCamLoading.visibility = View.GONE
+            return
+        }
+        if (attempt > 60) {
+            // The device never reported a stream: hide the hint anyway
+            // so the controls stay usable.
+            b.tvCamLoading.visibility = View.GONE
+            return
+        }
+        b.cameraPreview.postDelayed({ waitForFirstFrame(attempt + 1) }, 100)
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun takePhoto() {
         val capture = imageCapture ?: return

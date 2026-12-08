@@ -29,7 +29,7 @@ object AiCompanionEngine {
         // Every real human message can wake the companion. Pure media is
         // labelled by type in the transcript; the prompt forbids pretending
         // to have heard/viewed content that was not supplied as text.
-        return message.msgType in setOf("text", "image", "voice", "sticker", "file") ||
+        return message.msgType in setOf("text", "image", "voice", "file") ||
             message.text.isNotBlank() ||
             message.pollQuestion.isNotBlank()
     }
@@ -57,7 +57,6 @@ object AiCompanionEngine {
                 message.text.isNotBlank() -> "${nameForSender(message)}: ${message.text.take(600)}"
                 message.msgType == "voice" -> "${nameForSender(message)}: 🎤 رسالة صوتية"
                 message.msgType == "image" -> "${nameForSender(message)}: 📷 صورة"
-                message.msgType == "sticker" -> "${nameForSender(message)}: ✨ استيكر"
                 else -> "${nameForSender(message)}: ${message.summaryPreview().take(300)}"
             }
             body

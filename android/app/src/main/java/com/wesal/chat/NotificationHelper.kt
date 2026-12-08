@@ -311,6 +311,11 @@ object NotificationHelper {
             runCatching { UpdateNotifier.checkAndNotify(context) }
             // new arrivals should show on the home-screen widget too
             runCatching { WesalWidgetProvider.refresh(context) }
+            // ... and on the launcher icon (the app is closed).
+            runCatching {
+                val unread = store.getRooms().sumOf { it.unreadCount }
+                LauncherBadge.apply(context, unread)
+            }
         } finally {
             pollInFlight.set(false)
         }
@@ -348,7 +353,6 @@ object NotificationHelper {
                         dm.iBlocked -> "🚫 قمت بحظر هذا الرقم"
                         dm.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
                         dm.latestDeleted -> "🚫 رسالة محذوفة"
-                        dm.latestMsgType == "sticker" -> "✨ استيكر"
                         dm.latestMsgType == "image" -> "📷 صورة"
                         dm.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                         dm.latestMsgType == "file" -> "📎 ملف"
@@ -458,7 +462,6 @@ object NotificationHelper {
                     val preview = when {
                         g.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
                         g.latestDeleted -> "🚫 رسالة محذوفة"
-                        g.latestMsgType == "sticker" -> "✨ استيكر"
                         g.latestMsgType == "image" -> "📷 صورة"
                         g.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                         g.latestMsgType == "file" -> "📎 ملف"
@@ -526,7 +529,6 @@ object NotificationHelper {
             val preview = when {
                 info.latestMsgId <= 0L -> saved.lastPreview
                 info.latestDeleted -> "🚫 رسالة محذوفة"
-                info.latestMsgType == "sticker" -> "✨ استيكر"
                 info.latestMsgType == "image" -> "📷 صورة جديدة"
                 info.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                 info.latestMsgType == "file" -> "📎 ملف"

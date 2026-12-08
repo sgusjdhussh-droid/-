@@ -62,6 +62,16 @@ object StatusMusicPicker {
         }
         root.addView(hint)
 
+        // The saved songs (favourites + recent) come first, so they are
+        // always one tap away.
+        val savedBox = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        root.addView(savedBox)
+
         val results = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -70,22 +80,18 @@ object StatusMusicPicker {
         }
         val scroller = ScrollView(activity).apply {
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(360)
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             )
             addView(results)
         }
         root.addView(scroller)
 
-        val savedBox = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        }
-        root.addView(savedBox, 1)
-
         sheet.setContentView(root)
         Motion.pressAll(root)
+
+        // The saved list refreshes itself through this holder (a local
+        // function cannot be called before it is declared).
+        lateinit var refreshSaved: () -> Unit
 
         fun clearResults() {
             results.removeAllViews()
@@ -166,6 +172,23 @@ object StatusMusicPicker {
             }
             row.addView(previewBtn)
 
+            // The star: save the song in the favourites.
+            val store = try { LocalStore(activity) } catch (_: Throwable) { null }
+            val star = TextView(activity).apply {
+                text = if (store?.getFavoriteTracks()?.any { it.trackId == track.trackId } == true) "⭐" else "☆"
+                textSize = 19f
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                contentDescription = "المفضلة"
+                setOnClickListener {
+                    val now = !(store?.getFavoriteTracks()?.any { it.trackId == track.trackId } == true)
+                    store?.setFavoriteTrack(track, now)
+                    text = if (now) "⭐" else "☆"
+                    refreshSaved()
+                }
+            }
+            row.addView(star)
+
             Motion.ripple(row)
             row.setOnClickListener {
                 AudioPlayerEngine.stopAll()
@@ -238,6 +261,8 @@ object StatusMusicPicker {
                 recent.forEach { savedRow(it, "recent") }
             }
         }
+
+        refreshSaved = { showSaved() }
 
         fun load() {
             val q = input.text?.toString()?.trim().orEmpty()

@@ -29,6 +29,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -68,7 +69,6 @@ class MainActivity : AppCompatActivity() {
      * statuses and the groups. Each one is its own tab — nothing is
      * stacked on top of anything else.
      */
-    private var homeTab: String = TAB_CHATS
     private var filteredRoomsCount: Int = 0
     private var statusOwners: List<OwnerStatuses> = emptyList()
 
@@ -367,8 +367,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setTheme(WesalTheme.themeRes(this))
         store = LocalStore(this)
+        // The night mode of the app is the one from Settings — applied
+        // BEFORE the views inflate, otherwise the light colours never
+        // show up and the switch looks broken.
+        delegate.localNightMode =
+            if (store.isDarkMode()) AppCompatDelegate.MODE_NIGHT_YES
+            else AppCompatDelegate.MODE_NIGHT_NO
+        setTheme(WesalTheme.themeRes(this))
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
         Motion.pressAll(b.root)
@@ -489,6 +495,8 @@ class MainActivity : AppCompatActivity() {
         flushDueScheduledGlobal()
         refreshStatuses()
         updateBellBadge()
+        // The app is open: the launcher badge goes away.
+        LauncherBadge.apply(this, 0)
         WesalApp.activeRoomHash = null
         updateActiveView()
         WesalApp.syncBackgroundServiceState(this)
@@ -498,7 +506,19 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         RealtimeSignal.removeListener(instantPingListener)
         stopAllLoops()
+        // The app is going into the background: the launcher badge shows
+        // how many messages are waiting.
+        updateLauncherBadge()
         super.onPause()
+    }
+
+    /** The red badge on the launcher icon: the unread message count. */
+    private fun updateLauncherBadge() {
+        try {
+            val unread = store.getRooms().sumOf { it.unreadCount }
+            LauncherBadge.apply(this, unread)
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onDestroy() {
@@ -925,15 +945,12 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, AiChatActivity::class.java))
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
-        // The three places of the home screen.
-        b.tabChats.setOnClickListener { switchHomeTab(TAB_CHATS) }
-        b.tabStatus.setOnClickListener { switchHomeTab(TAB_STATUS) }
-        b.tabGroups.setOnClickListener { switchHomeTab(TAB_GROUPS) }
+        // The statuses have their own place under the chat list.
         b.btnAddMyStatus.setOnClickListener { showPostStatusSheet() }
-        switchHomeTab(TAB_CHATS)
+        b.statusSection.visibility = View.VISIBLE
+        showChatsHome()
         // Bottom navigation order: chats (current) | friends | new chat | groups | discover.
         b.navChats.setOnClickListener {
-            switchHomeTab(TAB_CHATS)
             b.rvRooms.scrollToPosition(0)
         }
         b.navFriends.setOnClickListener {
@@ -3038,6 +3055,13 @@ class MainActivity : AppCompatActivity() {
         sb.etDisplayName.setText(store.getDisplayName())
         sb.swLiveBg.isChecked = store.isLiveBgEnabled()
         sb.swDarkMode.isChecked = store.isDarkMode()
+        sb.swDarkMode.setOnCheckedChangeListener { _, checked ->
+            if (checked == store.isDarkMode()) return@setOnCheckedChangeListener
+            store.setDarkMode(checked)
+            WesalApp.applySavedTheme(checked)
+            dialog.dismiss()
+            recreate()
+        }
 
         // Privacy controls apply immediately (not only on Save)
         sb.swHideLastSeen.isChecked = store.isHideLastSeen()
@@ -3367,26 +3391,17 @@ class MainActivity : AppCompatActivity() {
                 sb.etDisplayName.error = "اكتب اسم من حرفين على الأقل"
                 return@setOnClickListener
             }
-            val oldDark = store.isDarkMode()
-            val newDark = sb.swDarkMode.isChecked
             val newBg = sb.swLiveBg.isChecked
 
             store.setDisplayName(newName)
             store.setLiveBgEnabled(newBg)
-            store.setDarkMode(newDark)
 
             if (newBg) requestNotifPermissionIfNeeded()
             WesalApp.syncBackgroundServiceState(this)
             updateHeaderMeta()
             dialog.dismiss()
             Toast.makeText(this, "تم حفظ الإعدادات ✓", Toast.LENGTH_SHORT).show()
-
-            if (oldDark != newDark) {
-                WesalApp.applySavedTheme(newDark)
-                recreate()
-            } else {
-                updateActiveView()
-            }
+            updateActiveView()
         }
         dialog.show()
     }
@@ -3673,8 +3688,8 @@ class MainActivity : AppCompatActivity() {
         val visible = allRooms
             .filter { it.archived == showingArchivedRooms }
             .filter { it.isGroup || it.partnerPhoneHash.isBlank() || !store.isHiddenContact(it.partnerPhoneHash) }
-            // Chats are private only; the groups have their own tab.
-            .filter { if (homeTab == TAB_GROUPS) it.isGroup else !it.isGroup }
+            // Chats are private only; the groups live in their own screen.
+            .filter { !it.isGroup }
             .map { room ->
                 val custom = if (!room.isGroup) store.getCustomName(room.partnerPhoneHash) else ""
                 if (custom.isNotBlank()) room.copy(partnerName = custom) else room
@@ -3689,33 +3704,21 @@ class MainActivity : AppCompatActivity() {
         updateRoomsVisibility()
     }
 
-    /** The list and the empty state always follow the current tab. */
+    /** The list and the empty state always follow the real chat count. */
     private fun updateRoomsVisibility() {
-        val showEmpty = filteredRoomsCount == 0 && homeTab != TAB_STATUS
+        val showEmpty = filteredRoomsCount == 0
         b.emptyChatsBox.visibility = if (showEmpty) View.VISIBLE else View.GONE
         b.rvRooms.visibility = if (showEmpty) View.GONE else View.VISIBLE
-        b.tvEmptyHint.text = when (homeTab) {
-            TAB_GROUPS -> "مفيش جروبات لسه — اعمل واحد من زر «محادثة جديدة» 👥"
-            else -> "أي شخص معاه رقمك يقدر يبعتلك رسالة وهتوصلك فوراً وتبقوا أصدقاء — أو اضغط فوق على «+ محادثة برقم هاتف» أو «جهات الاتصال»."
-        }
+        b.tvEmptyHint.text =
+            "أي شخص معاه رقمك يقدر يبعتلك رسالة وهتوصلك فوراً وتبقوا أصدقاء — أو اضغط فوق على «+ محادثة برقم هاتف» أو «جهات الاتصال»."
     }
 
-    /** Switches between the three places of the home screen. */
-    private fun switchHomeTab(tab: String) {
-        homeTab = tab
-        b.tabChats.isSelected = tab == TAB_CHATS
-        b.tabStatus.isSelected = tab == TAB_STATUS
-        b.tabGroups.isSelected = tab == TAB_GROUPS
-        val statusTab = tab == TAB_STATUS
-        b.statusSection.visibility = if (statusTab) View.VISIBLE else View.GONE
-        b.tvSectionTitle.visibility = if (statusTab) View.GONE else View.VISIBLE
-        b.tvSectionTitle.text = if (tab == TAB_GROUPS) "جروباتك" else "محادثاتك"
-        // The friend suggestions belong to the chats tab only.
-        if (!statusTab && tab != TAB_GROUPS) {
-            renderFriendSuggestions(store.getFriendSuggestions())
-        } else {
-            b.friendsSuggestionsBox.visibility = View.GONE
-        }
+    /** The home shows the private chats; the statuses sit right under them. */
+    private fun showChatsHome() {
+        b.tvSectionTitle.visibility = View.VISIBLE
+        b.tvSectionTitle.text = "محادثاتك"
+        b.statusSection.visibility = View.VISIBLE
+        renderFriendSuggestions(store.getFriendSuggestions())
         lastRoomsUiSnapshot = null
         refreshRoomsUi()
         renderStatusRow()
@@ -3731,9 +3734,6 @@ class MainActivity : AppCompatActivity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
-        private const val TAB_CHATS = "chats"
-        private const val TAB_STATUS = "status"
-        private const val TAB_GROUPS = "groups"
         const val EXTRA_STAY_HOME = "extra_stay_home"
         const val EXTRA_OPEN_CREATE_GROUP = "extra_open_create_group"
         private const val STATE_DID_AUTO_OPEN = "state_did_auto_open"

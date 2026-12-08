@@ -162,7 +162,6 @@ object DigestEngine {
             "image" -> if (m.text.isNotBlank()) "📷 صورة — ${m.text}" else "📷 صورة"
             "voice" -> "🎤 رسالة صوتية"
             "file" -> if (m.fileName.isNotBlank()) "📎 ${m.fileName}" else "📎 ملف"
-            "sticker" -> "✨ استيكر"
             "location" -> "📍 موقع"
             "music" -> "🎵 أغنية"
             else -> m.text.ifBlank { null }

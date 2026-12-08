@@ -4,6 +4,7 @@ import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -19,9 +20,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The attachment sheet, the way WhatsApp does it: a row of round
- * actions on top (camera, gallery, music, …) and the phone's newest
- * photos right underneath them.
+ * The attachment sheet, the way WhatsApp does it: the camera comes
+ * first, a row of round actions under it and the phone's newest media
+ * right underneath them.
+ *
+ * A long press on a picture starts the multi-select: every tap then
+ * picks one more picture and the bar at the bottom sends them all at
+ * once.
  *
  * The gallery needs the photos permission; when it is refused the
  * system photo picker is used instead — the sheet never blocks.
@@ -41,6 +46,7 @@ object MediaAttachSheet {
         onCamera: () -> Unit,
         onPickImage: (Uri) -> Unit,
         onPickVideo: (Uri) -> Unit,
+        onPickMany: (List<Uri>) -> Unit,
         onRequestPermission: () -> Unit
     ) {
         val density = activity.resources.displayMetrics.density
@@ -90,7 +96,7 @@ object MediaAttachSheet {
         }
         root.addView(row)
 
-        // ---- the newest photos, right under the actions ----
+        // ---- the newest media, right under the actions ----
         val galleryBox = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -99,13 +105,40 @@ object MediaAttachSheet {
         }
         val gallery = RecyclerView(activity).apply {
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(230)
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(240)
             )
             isNestedScrollingEnabled = true
             clipToPadding = false
         }
         galleryBox.addView(gallery)
         root.addView(galleryBox)
+
+        // The pictures the user picked (filled by the adapter).
+        var pickedItems: List<MediaGallery.MediaItem> = emptyList()
+
+        // ---- the multi-select bar ----
+        val selectBar = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            visibility = View.GONE
+        }
+        val countLabel = TextView(activity).apply {
+            textSize = 13.5f
+            setTextColor(ContextCompat.getColor(activity, R.color.text_primary))
+        }
+        selectBar.addView(countLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val sendBtn = MaterialButton(activity).apply {
+            text = "إرسال"
+            setOnClickListener {
+                val picked = pickedItems
+                if (picked.isEmpty()) return@setOnClickListener
+                sheet.dismiss()
+                onPickMany(picked.map { MediaGallery.uriFor(activity, it) })
+            }
+        }
+        selectBar.addView(sendBtn)
+        root.addView(selectBar)
 
         val permissionBox = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -131,20 +164,56 @@ object MediaAttachSheet {
         sheet.setContentView(root)
         Motion.pressAll(root)
 
-        val adapter = MediaSheetAdapter(
+        // The adapter is created after the bar it refreshes, so it is
+        // declared first (a local value cannot be used before it exists).
+        lateinit var adapter: MediaSheetAdapter
+
+        fun refreshSelectBar() {
+            pickedItems = adapter.selectedItems()
+            val count = adapter.selectedCount()
+            if (count > 0) {
+                selectBar.visibility = View.VISIBLE
+                countLabel.text = "اخترت $count صورة"
+            } else {
+                selectBar.visibility = View.GONE
+                adapter.isMultiSelect = false
+            }
+            adapter.notifyDataSetChanged()
+        }
+
+        adapter = MediaSheetAdapter(
             activity = activity,
             onPick = { item ->
-                sheet.dismiss()
-                if (item.isVideo) onPickVideo(MediaGallery.uriFor(activity, item))
-                else onPickImage(MediaGallery.uriFor(activity, item))
+                if (adapter.isMultiSelect) {
+                    adapter.toggle(item)
+                    refreshSelectBar()
+                } else {
+                    sheet.dismiss()
+                    val uri = MediaGallery.uriFor(activity, item)
+                    if (item.isVideo) onPickVideo(uri) else onPickImage(uri)
+                }
+            },
+            onLongPress = { item ->
+                adapter.isMultiSelect = true
+                adapter.toggle(item)
+                refreshSelectBar()
             }
         )
+
         gallery.layoutManager = GridLayoutManager(activity, 3)
         gallery.adapter = adapter
 
         if (MediaGallery.hasPermission(activity)) {
             activity.lifecycleScope.launch {
-                val items = withContext(Dispatchers.IO) { MediaGallery.recentPhotos(activity, 30) }
+                val items = withContext(Dispatchers.IO) {
+                    val photos = MediaGallery.recentPhotos(activity, 60)
+                    val videos = if (MediaGallery.hasVideoPermission(activity)) {
+                        MediaGallery.recentVideos(activity, 20)
+                    } else {
+                        emptyList()
+                    }
+                    (photos + videos).sortedByDescending { it.dateAdded }
+                }
                 if (items.isEmpty()) {
                     permissionBox.visibility = View.VISIBLE
                     gallery.visibility = View.GONE
@@ -158,37 +227,93 @@ object MediaAttachSheet {
         }
 
         sheet.show()
-        sheet.behavior?.peekHeight = (activity.resources.displayMetrics.heightPixels * 0.72).toInt()
+        sheet.behavior?.peekHeight = (activity.resources.displayMetrics.heightPixels * 0.75).toInt()
     }
 }
 
 /**
- * The photo grid of the attachment sheet: the newest photos of the
- * phone, one tap sends them.
+ * The media grid of the attachment sheet: the newest media of the
+ * phone. A long press starts the multi-select.
  */
 class MediaSheetAdapter(
     private val activity: AppCompatActivity,
-    private val onPick: (MediaGallery.MediaItem) -> Unit
+    private val onPick: (MediaGallery.MediaItem) -> Unit,
+    private val onLongPress: (MediaGallery.MediaItem) -> Unit
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private var items: List<MediaGallery.MediaItem> = emptyList()
+    private val selected = LinkedHashSet<Long>()
+
+    /** True while the user is picking more than one picture. */
+    var isMultiSelect: Boolean = false
 
     fun submit(list: List<MediaGallery.MediaItem>) {
         items = list
         notifyDataSetChanged()
     }
 
+    fun toggle(item: MediaGallery.MediaItem) {
+        if (!selected.add(item.id)) selected.remove(item.id)
+    }
+
+    fun selectedCount(): Int = selected.size
+
+    fun selectedItems(): List<MediaGallery.MediaItem> =
+        items.filter { selected.contains(it.id) }
+
     override fun getItemCount(): Int = items.size
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val density = activity.resources.displayMetrics.density
-        val img = ImageView(activity).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+        val frame = FrameLayout(activity).apply {
             layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, (104 * density).toInt()
             )
         }
-        return Holder(img)
+        val img = ImageView(activity).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        frame.addView(img)
+        // The tick that shows a picked picture.
+        val tick = TextView(activity).apply {
+            text = "✓"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0xFF25D366.toInt())
+            }
+            layoutParams = FrameLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt()).apply {
+                gravity = Gravity.TOP or Gravity.END
+                topMargin = (5 * density).toInt()
+                marginEnd = (5 * density).toInt()
+            }
+            visibility = View.GONE
+        }
+        frame.addView(tick)
+        // The little video marker.
+        val videoBadge = TextView(activity).apply {
+            text = "▶"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0x99000000.toInt())
+            }
+            layoutParams = FrameLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt()).apply {
+                gravity = Gravity.BOTTOM or Gravity.START
+                bottomMargin = (5 * density).toInt()
+                marginStart = (5 * density).toInt()
+            }
+            visibility = View.GONE
+        }
+        frame.addView(videoBadge)
+        return Holder(img, tick, videoBadge)
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
@@ -198,11 +323,21 @@ class MediaSheetAdapter(
         holder.img.setImageDrawable(null)
         Motion.pressable(holder.img)
         holder.img.setOnClickListener { onPick(item) }
+        holder.img.setOnLongClickListener {
+            onLongPress(item)
+            true
+        }
+        holder.tick.visibility = if (selected.contains(item.id)) View.VISIBLE else View.GONE
+        holder.videoBadge.visibility = if (item.isVideo) View.VISIBLE else View.GONE
         activity.lifecycleScope.launch {
             val bmp = withContext(Dispatchers.IO) { MediaGallery.loadThumbnail(activity, item, 320) }
             if (bmp != null && holder.img.tag == item.id) holder.img.setImageBitmap(bmp)
         }
     }
 
-    class Holder(val img: ImageView) : RecyclerView.ViewHolder(img)
+    class Holder(
+        val img: ImageView,
+        val tick: TextView,
+        val videoBadge: TextView
+    ) : RecyclerView.ViewHolder(img)
 }

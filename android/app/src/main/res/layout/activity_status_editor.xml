@@ -67,16 +67,6 @@
             android:src="@drawable/ic_music_note" />
 
         <ImageButton
-            android:id="@+id/btnEditorSticker"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
-            android:layout_marginEnd="10dp"
-            android:background="@drawable/bg_icon_circle_dark"
-            android:contentDescription="أضف ستيكر"
-            android:padding="11dp"
-            android:src="@drawable/ic_sticker_white" />
-
-        <ImageButton
             android:id="@+id/btnEditorLayout"
             android:layout_width="46dp"
             android:layout_height="46dp"
@@ -104,7 +94,7 @@
             android:layout_width="46dp"
             android:layout_height="46dp"
             android:background="@drawable/bg_icon_circle_dark"
-            android:contentDescription="ارسم على الحالة"
+            android:contentDescription="تعديل الصورة"
             android:padding="11dp"
             android:src="@drawable/ic_draw_white" />
     </LinearLayout>

@@ -1472,7 +1472,9 @@ object SupabaseApi {
                 rev = raw.rev,
                 clientMsgId = raw.clientMsgId,
                 senderDeviceId = raw.senderDeviceId,
-                msgType = p.optString("k", raw.msgType),
+                msgType = p.optString("k", raw.msgType).let {
+                    if (it == "sticker") "image" else it
+                },
                 text = p.optString("t", ""),
                 mediaBase64 = p.optString("m", ""),
                 mediaMime = p.optString("mm", ""),
@@ -1496,8 +1498,6 @@ object SupabaseApi {
                 reply = ReplyRef.fromJson(p.optJSONObject("r")),
                 threadRootId = p.optString("th", ""),
                 callJson = p.optJSONObject("call")?.toString().orEmpty(),
-                soundStickerId = p.optString("ssi", ""),
-                stickerSoundB64 = p.optString("ssb", ""),
                 musicJson = p.optJSONObject("mu")?.toString().orEmpty(),
                 reactions = raw.reactions,
                 isDeleted = false,

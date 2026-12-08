@@ -114,7 +114,6 @@ class StatusEditorActivity : AppCompatActivity() {
         b.btnEditorMusic.setOnClickListener {
             StatusMusicPicker.show(this) { picked -> applyTrack(picked) }
         }
-        b.btnEditorSticker.setOnClickListener { askSticker() }
         b.btnEditorLayout.setOnClickListener { pickCollage() }
         b.btnEditorText.setOnClickListener { askOverlayText() }
         b.btnEditorDraw.setOnClickListener { openDrawEditor() }
@@ -282,46 +281,6 @@ class StatusEditorActivity : AppCompatActivity() {
         }
     }
 
-    /** A sticker (emoji) dropped on top of the media. */
-    private fun askSticker() {
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(20))
-        }
-        root.addView(TextView(this).apply {
-            text = "😄 اختار ستيكر"
-            textSize = 16f
-            setTextColor(androidx.core.content.ContextCompat.getColor(this@StatusEditorActivity, R.color.text_primary))
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(0, 0, 0, dp(8))
-        })
-        val grid = android.widget.GridLayout(this).apply {
-            columnCount = 5
-            rowCount = 0
-        }
-        val emojis = (StickerLibrary.builtIns.map { it.emoji } +
-            listOf("✨", "🔥", "💯", "🎉", "🌸", "🌈", "☕", "🍕", "⚽", "🎧", "🚀", "💜"))
-        for (emoji in emojis) {
-            val cell = TextView(this).apply {
-                text = emoji
-                textSize = 32f
-                gravity = android.view.Gravity.CENTER
-                setPadding(dp(8), dp(10), dp(8), dp(10))
-                Motion.pressable(this)
-                setOnClickListener {
-                    sheet.dismiss()
-                    addOverlay(emoji, Color.WHITE, 44f)
-                }
-            }
-            grid.addView(cell)
-        }
-        root.addView(grid)
-        sheet.setContentView(root)
-        Motion.pressAll(root)
-        sheet.show()
-    }
-
     /** The collage tool: 2..4 photos become the picture of the status. */
     private fun pickCollage() {
         try {
@@ -468,7 +427,7 @@ class StatusEditorActivity : AppCompatActivity() {
     private fun send() {
         b.btnEditorSend.isEnabled = false
         val caption = b.etEditorCaption.text?.toString()?.trim().orEmpty()
-        // The text and the stickers live as views on top of the photo:
+        // The text lives as views on top of the photo:
         // they are burned into the picture here so the people who see
         // the status see exactly what the user arranged.
         val hasOverlays = mediaKind == "photo" && b.overlayLayer.childCount > 0
@@ -505,7 +464,7 @@ class StatusEditorActivity : AppCompatActivity() {
     }
 
     /**
-     * Draws the photo with every text/sticker overlay on top of it.
+     * Draws the photo with every text overlay on top of it.
      * The overlays are placed exactly where the user dragged them: the
      * view uses centre-crop, so the position is mapped back from the
      * screen to the real picture.

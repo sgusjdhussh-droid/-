@@ -363,7 +363,7 @@ class AiChatActivity : AppCompatActivity() {
                 text = label
                 textSize = 13f
                 setTextColor(ContextCompat.getColor(this@AiChatActivity, R.color.brand_primary))
-                setBackgroundResource(R.drawable.bg_sticker_chip)
+                setBackgroundResource(R.drawable.bg_reaction_pill)
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,

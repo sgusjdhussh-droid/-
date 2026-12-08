@@ -33,13 +33,14 @@
 
     <!-- top controls -->
     <LinearLayout
+        android:id="@+id/camTopRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="10dp"
-        android:paddingTop="36dp">
+        android:paddingTop="10dp">
 
         <ImageButton
             android:id="@+id/btnCamClose"
@@ -82,7 +83,7 @@
         android:layout_gravity="bottom"
         android:gravity="center"
         android:orientation="vertical"
-        android:paddingBottom="34dp">
+        android:paddingBottom="12dp">
 
         <View
             android:id="@+id/btnCapture"
@@ -107,7 +108,7 @@
         android:layout_gravity="bottom"
         android:orientation="horizontal"
         android:paddingHorizontal="20dp"
-        android:paddingBottom="34dp"
+        android:paddingBottom="12dp"
         android:visibility="gone">
 
         <com.google.android.material.button.MaterialButton

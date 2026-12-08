@@ -73,6 +73,8 @@ object MediaHelper {
 
     const val MAX_GIF_BYTES: Int = 360_000
     const val MAX_STATUS_VIDEO_BYTES: Int = 2_500_000
+    /** A chat video: small enough to go up over a normal connection. */
+    const val MAX_VIDEO_BYTES: Int = 2_500_000
 
     /** Reads raw bytes of a picked URI (blocking — call on IO). Returns bytes + MIME, or null if too large. */
     fun readUriBytes(context: Context, uri: Uri, maxBytes: Int): Pair<ByteArray, String?>? {
@@ -269,7 +271,7 @@ object MediaHelper {
 
     /**
      * Decodes an image URI into a bitmap with the EXIF rotation applied.
-     * The status editor uses it to burn the text and the stickers into
+     * The status editor uses it to burn the text and the overlays into
      * the photo before it is published.
      */
     fun decodeUriBitmap(context: Context, uri: Uri, maxPx: Int = 1400): Bitmap? {
@@ -301,7 +303,7 @@ object MediaHelper {
 
     /**
      * Compresses a bitmap the app rendered itself (the photo with the
-     * text and the stickers already burned in) under the byte limit.
+     * text and the overlays already burned in) under the byte limit.
      */
     fun compressBitmap(context: Context, bmp: Bitmap, maxDim: Int = 1280): CompressedImage? {
         return try {
@@ -333,44 +335,6 @@ object MediaHelper {
         }
     }
 
-    /** Turns any personal photo into a square sticker (white frame, 512px JPEG). */
-    fun makePhotoSticker(context: Context, uri: Uri): CompressedImage? {
-        return try {
-            val cr = context.contentResolver
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            var sample = 1
-            while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
-            var bmp = cr.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-            } ?: return null
-            val orientation = try {
-                cr.openInputStream(uri)?.use {
-                    ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-                } ?: ExifInterface.ORIENTATION_NORMAL
-            } catch (_: Throwable) { ExifInterface.ORIENTATION_NORMAL }
-            bmp = rotateIfNeeded(bmp, orientation)
-            val side = minOf(bmp.width, bmp.height)
-            val cropped = Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
-            val scaled = Bitmap.createScaledBitmap(cropped, 512, 512, true)
-            val out = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(out)
-            canvas.drawColor(android.graphics.Color.WHITE)
-            canvas.drawBitmap(scaled, null, RectF(14f, 14f, 498f, 498f), Paint(Paint.ANTI_ALIAS_FLAG))
-            val baos = ByteArrayOutputStream()
-            out.compress(Bitmap.CompressFormat.JPEG, 85, baos)
-            if (baos.size() > AppConfig.MAX_IMAGE_BYTES) {
-                baos.reset()
-                out.compress(Bitmap.CompressFormat.JPEG, 60, baos)
-            }
-            val bytes = baos.toByteArray()
-            if (bytes.size > AppConfig.MAX_IMAGE_BYTES) return null
-            CompressedImage(CryptoManager.encodeBase64(bytes), "image/jpeg", bytes.size)
-        } catch (_: Throwable) {
-            null
-        }
-    }
 
     private fun scaleDown(src: Bitmap, maxDim: Int): Bitmap {
         val w = src.width

@@ -19,7 +19,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 /**
- * THE shared media engine for music previews and sticker sounds.
+ * THE shared media engine for music previews.
  *
  * Playback history (each step driven by on-device failure reports):
  *  1. MediaPlayer streaming URLs directly — silent failures.
@@ -120,8 +120,7 @@ object AudioPlayerEngine {
         }
     }
 
-    /** Plays raw audio bytes (sticker sounds: synthesized WAV or a
-     *  user sticker's small inline sound) from a cache file. */
+    /** Plays raw audio bytes from a cache file. */
     fun playBytes(key: String, bytes: ByteArray, extension: String = "wav") {
         val ctx = appContext ?: return
         stopExternalAudio?.invoke()

@@ -1,43 +1,40 @@
 package com.wesal.chat
 
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Phase-6 checks for the shared media engine pieces that run on the JVM. */
+/**
+ * The media engine checks that still make sense after the stickers were
+ * removed: the music track model and its JSON round trip.
+ */
 class MediaEngineTest {
 
     @Test
-    fun synthWavHasValidHeader() {
-        val wav = SoundSynth.wavBytes("laugh")
-        assertTrue(wav.size > 1000)
-        assertEquals("RIFF", String(wav, 0, 4, Charsets.US_ASCII))
-        assertEquals("WAVE", String(wav, 8, 4, Charsets.US_ASCII))
-    }
-
-    @Test
-    fun synthIsDeterministicAcrossDevices() {
-        // Both chat sides regenerate the identical bytes from the id alone.
-        assertArrayEquals(SoundSynth.wavBytes("clap"), SoundSynth.wavBytes("clap"))
-    }
-
-    @Test
-    fun synthEffectsDiffer() {
-        assertNotEquals(
-            SoundSynth.wavBytes("love").size,
-            SoundSynth.wavBytes("horror").size
+    fun musicTrackRoundTrip() {
+        val track = MusicTrack(
+            trackId = 1L,
+            title = "Test Song",
+            artist = "Tester",
+            album = "Album",
+            durationMs = 200_000L,
+            artworkUrl = "https://example.com/c.jpg",
+            previewUrl = "https://example.com/p.mp3",
+            source = "deezer"
         )
+        val back = MusicTrack.parse(track.toJson().toString())
+        assertTrue(back != null)
+        assertEquals(1L, back!!.trackId)
+        assertEquals("Test Song", back.title)
+        assertEquals("Tester", back.artist)
+        assertEquals(200_000L, back.durationMs)
+        assertEquals("https://example.com/p.mp3", back.previewUrl)
+        assertEquals("deezer", back.source)
     }
 
     @Test
-    fun builtInPackCoversAllCategories() {
-        val cats = StickerLibrary.builtIns.map { it.category }.toSet()
-        for (expected in listOf("ضحك", "بكاء", "صدمة", "غضب", "حب", "رعب", "تصفيق", "ترحيب", "ميمز")) {
-            assertTrue("missing category $expected", cats.contains(expected))
-        }
-        assertTrue(StickerLibrary.builtIns.all { it.synthId.isNotBlank() })
-        assertTrue(StickerLibrary.builtIns.all { SoundSynth.effectIds.contains(it.synthId) })
+    fun musicTrackParseIgnoresGarbage() {
+        assertEquals(null, MusicTrack.parse("not json"))
+        assertEquals(null, MusicTrack.parse(""))
     }
 }

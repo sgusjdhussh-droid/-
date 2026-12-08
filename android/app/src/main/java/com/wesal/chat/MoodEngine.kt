@@ -105,10 +105,9 @@ object MoodEngine {
     ): Result {
         // Window: last 50 eligible messages of ANY content (voice notes
         // count neutral when untranscribed — they must not break the
-        // window of a voice-heavy chat). System/sticker/deleted excluded.
+        // window of a voice-heavy chat). System/deleted excluded.
         val window = messages.filter {
             !it.isDeleted && !it.decryptFailed && it.systemEvent.isBlank() &&
-                it.msgType != "sticker"
         }.takeLast(50)
 
         if (window.isEmpty()) {

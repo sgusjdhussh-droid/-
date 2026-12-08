@@ -816,26 +816,6 @@ class LocalStore(context: Context) {
         prefs.edit().remove(KEY_APP_LOCK_PIN_HASH).apply()
     }
 
-    // --- My GIF stickers (base64, local only, most recent first, max 12) ---
-    fun getMyGifStickers(): List<String> {
-        val raw = prefs.getString(KEY_MY_GIFS, null) ?: return emptyList()
-        return try {
-            val arr = org.json.JSONArray(raw)
-            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
-        } catch (_: Throwable) {
-            emptyList()
-        }
-    }
-
-    fun addMyGifSticker(base64: String) {
-        if (base64.isBlank()) return
-        val current = getMyGifStickers().filter { it != base64 }
-        val next = (listOf(base64) + current).take(12)
-        val arr = org.json.JSONArray()
-        for (item in next) arr.put(item)
-        prefs.edit().putString(KEY_MY_GIFS, arr.toString()).apply()
-    }
-
     // --- Runtime-permission bookkeeping (grant-all hub) ---
     fun wasPermissionAsked(permission: String): Boolean =
         prefs.getBoolean("perm_asked_" + permission, false)
@@ -844,54 +824,7 @@ class LocalStore(context: Context) {
         prefs.edit().putBoolean("perm_asked_" + permission, true).apply()
     }
 
-    // --- Sound stickers & music libraries (local, per user) ---
-    /** Favorite sticker ids (built-in pack ids). */
-    fun getFavoriteStickerIds(): Set<String> {
-        val raw = prefs.getString("fav_sticker_ids", null) ?: return emptySet()
-        return try {
-            val arr = org.json.JSONArray(raw)
-            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }.toSet()
-        } catch (_: Throwable) {
-            emptySet()
-        }
-    }
-
-    fun setFavoriteSticker(id: String, favorite: Boolean) {
-        val next = getFavoriteStickerIds().toMutableSet()
-        if (favorite) next.add(id) else next.remove(id)
-        val arr = org.json.JSONArray()
-        for (item in next) arr.put(item)
-        prefs.edit().putString("fav_sticker_ids", arr.toString()).apply()
-    }
-
-    /** User-created sound stickers (most recent first, max 24). */
-    fun getMySoundStickers(): List<SoundSticker> {
-        val raw = prefs.getString("my_sound_stickers", null) ?: return emptyList()
-        return try {
-            val arr = org.json.JSONArray(raw)
-            (0 until arr.length()).mapNotNull {
-                arr.optJSONObject(it)?.let { o -> SoundSticker.fromJson(o) }
-            }
-        } catch (_: Throwable) {
-            emptyList()
-        }
-    }
-
-    fun addMySoundSticker(sticker: SoundSticker) {
-        val current = getMySoundStickers().filter { it.id != sticker.id }
-        val next = (listOf(sticker) + current).take(24)
-        val arr = org.json.JSONArray()
-        for (item in next) arr.put(item.toJson())
-        prefs.edit().putString("my_sound_stickers", arr.toString()).apply()
-    }
-
-    fun removeMySoundSticker(id: String) {
-        val next = getMySoundStickers().filter { it.id != id }
-        val arr = org.json.JSONArray()
-        for (item in next) arr.put(item.toJson())
-        prefs.edit().putString("my_sound_stickers", arr.toString()).apply()
-    }
-
+    // --- Music libraries (local, per user) ---
     /** Music: favorite tracks + recently sent + recent searches. */
     fun getFavoriteTracks(): List<MusicTrack> =
         readTracks("fav_tracks")
@@ -1517,7 +1450,6 @@ class LocalStore(context: Context) {
         private const val KEY_MOOD_ENABLED = "mood_enabled"
         private const val KEY_DATA_SAVER = "data_saver"
         private const val KEY_SEEN_STATUS_OWNERS = "seen_status_owners"
-        private const val KEY_MY_GIFS = "my_gif_stickers_v1"
         private const val KEY_AVATARS = "public_avatars_v1"
         private const val KEY_AI_NAME = "ai_buddy_name"
         private const val KEY_CUSTOM_NAMES = "custom_friend_names_v1"

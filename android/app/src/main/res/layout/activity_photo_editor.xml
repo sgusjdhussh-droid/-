@@ -1,106 +1,207 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The one photo editor: Status media, outgoing photos and an already
+     sent picture all come through here. Same flow for everybody. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#FF000000"
+    android:fitsSystemWindows="true"
     android:orientation="vertical">
 
+    <!-- Top bar: back on the left, title, the real save on the right. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="#FF141414"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="10dp">
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="8dp">
 
-        <Button
+        <ImageButton
             android:id="@+id/btnCancel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="#FF262626"
-            android:text="إلغاء"
-            android:textColor="#FFFFFFFF" />
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="رجوع"
+            android:padding="10dp"
+            android:src="@drawable/ic_back" />
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="🎨 تعديل الصورة"
+            android:text="تعديل الصورة"
             android:textColor="#FFFFFFFF"
             android:textSize="16sp"
             android:textStyle="bold" />
 
-        <Button
+        <ImageButton
             android:id="@+id/btnSave"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="#FF6C4CE0"
-            android:text="✅ تم"
-            android:textColor="#FFFFFFFF" />
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="حفظ"
+            android:padding="9dp"
+            android:src="@drawable/ic_check" />
     </LinearLayout>
 
-    <com.wesal.chat.EditorCanvasView
-        android:id="@+id/canvas"
+    <!-- The picture: pinch to resize, one finger to move it. -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_weight="1"
+        android:background="#FF000000">
 
+        <com.wesal.chat.EditorCanvasView
+            android:id="@+id/canvas"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <TextView
+            android:id="@+id/tvEditorHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="14dp"
+            android:background="#99000000"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="7dp"
+            android:text="🖐️ اسحب الصورة • 🤏 قرّب بإصبعين"
+            android:textColor="#FFFFFFFF"
+            android:textSize="12sp" />
+    </FrameLayout>
+
+    <!-- The tools: one row, one place, nothing cramped. -->
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="#FF141414"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="8dp">
+
+            <ImageButton
+                android:id="@+id/btnModeMove"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_circle_brand"
+                android:contentDescription="تحريك وتكبير"
+                android:padding="12dp"
+                android:src="@drawable/ic_open_hand" />
+
+            <ImageButton
+                android:id="@+id/btnModeDraw"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="رسم"
+                android:padding="12dp"
+                android:src="@drawable/ic_edit" />
+
+            <ImageButton
+                android:id="@+id/btnModeText"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="نص"
+                android:padding="12dp"
+                android:src="@drawable/ic_text" />
+
+            <ImageButton
+                android:id="@+id/btnUndo"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="تراجع"
+                android:padding="12dp"
+                android:src="@drawable/ic_undo" />
+
+            <ImageButton
+                android:id="@+id/btnClear"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="مسح الكل"
+                android:padding="12dp"
+                android:src="@drawable/ic_delete" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- Colors: only when it makes sense. -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#FF141414"
         android:scrollbars="none">
 
         <LinearLayout
             android:id="@+id/colorsRow"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:gravity="center"
+            android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingLeft="8dp"
-            android:paddingRight="8dp" />
+            android:paddingHorizontal="10dp"
+            android:paddingBottom="8dp" />
     </HorizontalScrollView>
 
+    <!-- Brush sizes: only while drawing. -->
     <LinearLayout
         android:id="@+id/sizesRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="#FF141414"
         android:gravity="center"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingBottom="8dp">
 
-        <Button
+        <ImageButton
             android:id="@+id/btnSizeS"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="#FF262626"
-            android:text="رفيع"
-            android:textColor="#FFFFFFFF" />
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="رفيع"
+            android:src="@drawable/ic_brush_small" />
 
-        <Button
+        <ImageButton
             android:id="@+id/btnSizeM"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="8dp"
-            android:background="#FF262626"
-            android:text="وسط"
-            android:textColor="#FFFFFFFF" />
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginHorizontal="12dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="وسط"
+            android:src="@drawable/ic_brush_medium" />
 
-        <Button
+        <ImageButton
             android:id="@+id/btnSizeL"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="#FF262626"
-            android:text="تخين"
-            android:textColor="#FFFFFFFF" />
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="تخين"
+            android:src="@drawable/ic_brush_large" />
     </LinearLayout>
 
+    <!-- Text: only in the text mode. -->
     <LinearLayout
         android:id="@+id/textRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="#FF141414"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingLeft="10dp"
-        android:paddingRight="10dp"
+        android:paddingHorizontal="10dp"
+        android:paddingBottom="10dp"
         android:visibility="gone">
 
         <EditText
@@ -120,49 +221,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:background="#FF6C4CE0"
-            android:text="ثبّت ودوس"
-            android:textColor="#FFFFFFFF" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:orientation="horizontal"
-        android:padding="10dp">
-
-        <Button
-            android:id="@+id/btnModeDraw"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="#FF262626"
-            android:text="✏️ رسم"
-            android:textColor="#FFFFFFFF" />
-
-        <Button
-            android:id="@+id/btnModeText"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="8dp"
-            android:background="#FF262626"
-            android:text="✍️ نص"
-            android:textColor="#FFFFFFFF" />
-
-        <Button
-            android:id="@+id/btnUndo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="#FF262626"
-            android:text="↩️ تراجع"
-            android:textColor="#FFFFFFFF" />
-
-        <Button
-            android:id="@+id/btnClear"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:background="#FF262626"
-            android:text="🧹 مسح الكل"
+            android:text="ثبّت"
             android:textColor="#FFFFFFFF" />
     </LinearLayout>
 </LinearLayout>

@@ -138,17 +138,6 @@
     </style>
 
     <!-- The three places of the home screen: chats, statuses, groups. -->
-    <style name="Widget.Wesal.HomeTab" parent="">
-        <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">42dp</item>
-        <item name="android:layout_weight">1</item>
-        <item name="android:layout_marginHorizontal">3dp</item>
-        <item name="android:background">@drawable/bg_home_tab</item>
-        <item name="android:gravity">center</item>
-        <item name="android:textColor">@color/text_secondary</item>
-        <item name="android:textSize">13.5sp</item>
-        <item name="android:textStyle">bold</item>
-    </style>
 
     <style name="Widget.Wesal.BottomNavItem" parent="">
         <item name="android:layout_width">0dp</item>

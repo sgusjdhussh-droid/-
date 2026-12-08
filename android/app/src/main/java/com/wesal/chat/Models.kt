@@ -155,7 +155,7 @@ data class ChatMessage(
     val rev: Long,
     val clientMsgId: String,
     val senderDeviceId: String,
-    val msgType: String, // "text" | "image" | "voice" | "sticker" | "file"
+    val msgType: String, // "text" | "image" | "voice" | "file"
     val text: String = "",
     val mediaBase64: String = "",
     val mediaMime: String = "",
@@ -176,10 +176,6 @@ data class ChatMessage(
     /** Call signalling payload (JSON string of the "call" object); blank
      *  for normal messages. Signals never render as chat messages. */
     val callJson: String = "",
-    /** Sound-sticker id (built-in pack): sound regenerated on-device. */
-    val soundStickerId: String = "",
-    /** Custom sticker sound, small inline base64. */
-    val stickerSoundB64: String = "",
     /** Music track JSON for msgType == "music". */
     val musicJson: String = "",
     val reactions: Map<String, String> = emptyMap(),
@@ -201,7 +197,6 @@ data class ChatMessage(
         systemEvent == "screenshot" -> "📸 تنبيه: لقطة شاشة من المحادثة"
         isDeleted -> "🚫 رسالة محذوفة"
         decryptFailed -> "🔒 رسالة مشفّرة"
-        msgType == "sticker" -> if (mediaBase64.isNotEmpty()) "✨ استيكر" else "✨ ${text.ifBlank { "استيكر" }}"
         msgType == "image" -> if (text.isNotBlank()) "📷 $text" else "📷 صورة"
         msgType == "voice" -> "🎤 رسالة صوتية (${TimeFormatter.formatDuration(durationSec)})"
         msgType == "file" -> "📎 ${fileName.ifBlank { "ملف" }}"
@@ -238,8 +233,6 @@ data class ChatMessage(
         }
         if (reply != null) put("r", reply.toJson())
         if (threadRootId.isNotBlank()) put("th", threadRootId)
-        if (soundStickerId.isNotBlank()) put("ssi", soundStickerId)
-        if (stickerSoundB64.isNotBlank()) put("ssb", stickerSoundB64)
         if (musicJson.isNotBlank()) {
             try { put("mu", JSONObject(musicJson)) } catch (_: Throwable) {}
         }
@@ -275,8 +268,6 @@ data class ChatMessage(
         put("pollMulti", pollMulti)
         if (reply != null) put("reply", reply.toJson())
         put("threadRootId", threadRootId)
-        put("soundStickerId", soundStickerId)
-        put("stickerSoundB64", stickerSoundB64)
         put("musicJson", musicJson)
         val rxObj = JSONObject()
         reactions.forEach { (k, v) -> rxObj.put(k, v) }
@@ -311,7 +302,9 @@ data class ChatMessage(
                 rev = o.optLong("rev", 0L),
                 clientMsgId = o.optString("clientMsgId", ""),
                 senderDeviceId = o.optString("senderDeviceId", ""),
-                msgType = o.optString("msgType", "text"),
+                msgType = o.optString("msgType", "text").let {
+                    if (it == "sticker") "image" else it
+                },
                 text = o.optString("text", ""),
                 mediaBase64 = o.optString("mediaBase64", ""),
                 mediaMime = o.optString("mediaMime", ""),
@@ -331,8 +324,6 @@ data class ChatMessage(
                 },
                 reply = ReplyRef.fromJson(o.optJSONObject("reply")),
                 threadRootId = o.optString("threadRootId", ""),
-                soundStickerId = o.optString("soundStickerId", ""),
-                stickerSoundB64 = o.optString("stickerSoundB64", ""),
                 musicJson = o.optString("musicJson", ""),
                 reactions = rxMap,
                 isDeleted = o.optBoolean("isDeleted", false),

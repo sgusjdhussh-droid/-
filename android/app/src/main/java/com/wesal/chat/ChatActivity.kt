@@ -20,6 +20,7 @@ import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -213,6 +214,11 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The night mode comes from Settings and must be applied before
+        // the views inflate.
+        delegate.localNightMode =
+            if (LocalStore(this).isDarkMode()) AppCompatDelegate.MODE_NIGHT_YES
+            else AppCompatDelegate.MODE_NIGHT_NO
         setTheme(WesalTheme.themeRes(this))
         store = LocalStore(this)
         deviceId = store.getOrCreateDeviceId()
@@ -968,7 +974,6 @@ class ChatActivity : AppCompatActivity() {
             onFileClick = { msg -> handleFileClick(msg) },
             onMusicToggle = { msg -> toggleMusicMessage(msg) },
             onMusicSeek = { frac -> AudioPlayerEngine.seekToFraction(frac) },
-            onStickerSound = { msg -> toggleStickerSound(msg) }
         )
         adapter.myDeviceId = deviceId
         adapter.onThreadOpen = { msg -> openThreadFor(msg) }
@@ -977,7 +982,7 @@ class ChatActivity : AppCompatActivity() {
         VoicePlayback.listener = VoicePlayback.Listener {
             if (VoicePlayback.currentKey != null) startPlaybackTick()
         }
-        // Shared media engine (music + sticker sounds): one stream at a
+        // Shared media engine (music): one stream at a
         // time app-wide; starting it stops voice notes and vice versa.
         AudioPlayerEngine.init(this)
         AudioPlayerEngine.stopExternalAudio = { VoicePlayback.stop() }
@@ -1169,10 +1174,81 @@ class ChatActivity : AppCompatActivity() {
             onCamera = { launchAppCamera() },
             onPickImage = { uri -> handleSelectedImage(uri) },
             onPickVideo = { uri -> handleSelectedVideo(uri) },
+            onPickMany = { uris -> sendManyImages(uris) },
             onRequestPermission = {
                 galleryPermLauncher.launch(MediaGallery.requiredPermission())
             }
         )
+    }
+
+    /**
+     * More than one picture at once: every picture becomes its own
+     * message, sent one after the other.
+     */
+    private fun sendManyImages(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        Toast.makeText(this, "جاري تجهيز ${uris.size} صورة...", Toast.LENGTH_SHORT).show()
+        val replySnap = activeReply
+        lifecycleScope.launch {
+            uris.forEachIndexed { index, uri ->
+                val compressed = withContext(Dispatchers.IO) {
+                    MediaHelper.compressImageUri(this@ChatActivity, uri, applyExifRotation = true)
+                }
+                if (compressed == null) return@forEachIndexed
+                val msg = ChatMessage(
+                    id = 0L,
+                    rev = 0L,
+                    clientMsgId = UUID.randomUUID().toString(),
+                    senderDeviceId = deviceId,
+                    msgType = "image",
+                    text = if (index == 0) b.etMessage.text?.toString()?.trim().orEmpty() else "",
+                    mediaBase64 = compressed.base64,
+                    mediaMime = "image/jpeg",
+                    reply = if (index == 0) replySnap else null,
+                    createdAtMs = System.currentTimeMillis(),
+                    sendState = SendState.SENDING
+                )
+                dispatchOptimisticMessage(msg)
+            }
+            if (b.etMessage.text?.toString()?.isNotBlank() == true) {
+                b.etMessage.setText("")
+                store.setDraft(room.roomHash, "")
+            }
+            clearReply()
+        }
+    }
+
+    /** A video from the phone: it goes as a normal media message. */
+    private fun handleSelectedVideo(uri: Uri) {
+        Toast.makeText(this, "جاري تجهيز الفيديو...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val picked = withContext(Dispatchers.IO) {
+                MediaHelper.readUriBytes(this@ChatActivity, uri, MediaHelper.MAX_VIDEO_BYTES)
+            }
+            val bytes = picked?.first
+            val mime = picked?.second.orEmpty().ifBlank { "video/mp4" }
+            if (bytes == null) {
+                Toast.makeText(this@ChatActivity, "تعذر قراءة الفيديو أو حجمه كبير جداً", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val replySnap = activeReply
+            clearReply()
+            val msg = ChatMessage(
+                id = 0L,
+                rev = 0L,
+                clientMsgId = UUID.randomUUID().toString(),
+                senderDeviceId = deviceId,
+                msgType = "file",
+                text = "🎬 فيديو",
+                mediaBase64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
+                mediaMime = mime,
+                fileName = "video." + (if (mime.contains("mp4")) "mp4" else "bin"),
+                reply = replySnap,
+                createdAtMs = System.currentTimeMillis(),
+                sendState = SendState.SENDING
+            )
+            dispatchOptimisticMessage(msg)
+        }
     }
 
     /** The songs sheet (Wesal's own search — never the phone's library). */
@@ -1521,29 +1597,7 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    // ---------------- 🔊🎵 Sound stickers & music ----------------
-
-    private fun toggleStickerSound(msg: ChatMessage) {
-        val key = "stk_" + msg.clientMsgId.ifBlank { "id:${msg.id}" }
-        if (AudioPlayerEngine.isCurrent(key)) {
-            AudioPlayerEngine.stopAll()
-            return
-        }
-        when {
-            msg.soundStickerId.isNotBlank() -> {
-                val stk = StickerLibrary.builtIn(msg.soundStickerId) ?: return
-                AudioPlayerEngine.playBytes(key, SoundSynth.wavBytes(stk.synthId), "wav")
-            }
-            msg.stickerSoundB64.isNotBlank() -> {
-                val bytes = try {
-                    android.util.Base64.decode(msg.stickerSoundB64, android.util.Base64.DEFAULT)
-                } catch (_: Throwable) {
-                    null
-                }
-                if (bytes != null) AudioPlayerEngine.playBytes(key, bytes, "bin")
-            }
-        }
-    }
+    // ---------------- 🎵 Music ----------------
 
     private fun toggleMusicMessage(msg: ChatMessage) {
         val track = MusicTrack.parse(msg.musicJson) ?: return
@@ -1675,20 +1729,19 @@ class ChatActivity : AppCompatActivity() {
                 Toast.makeText(this@ChatActivity, "اختار ملف GIF صغير (لحد ~350KB) 🎬", Toast.LENGTH_LONG).show()
                 return@launch
             }
-            sendGifSticker(android.util.Base64.encodeToString(picked.first, android.util.Base64.NO_WRAP))
+            sendGifPicture(android.util.Base64.encodeToString(picked.first, android.util.Base64.NO_WRAP))
         }
     }
 
-    /** Sends an animated GIF sticker now and remembers it in "استيكراتي". */
-    private fun sendGifSticker(base64: String) {
-        store.addMyGifSticker(base64)
+    /** Sends an animated GIF as a normal picture. */
+    private fun sendGifPicture(base64: String) {
         clearReply()
         dispatchOptimisticMessage(
             ChatMessage(
                 id = 0L, rev = 0L,
                 clientMsgId = UUID.randomUUID().toString(),
                 senderDeviceId = deviceId,
-                msgType = "sticker",
+                msgType = "image",
                 mediaBase64 = base64,
                 mediaMime = "image/gif",
                 createdAtMs = System.currentTimeMillis(),
@@ -1697,7 +1750,7 @@ class ChatActivity : AppCompatActivity() {
         )
     }
 
-    /** Asks for a direct HTTPS GIF link, downloads it and sends it as an animated sticker. */
+    /** Asks for a direct HTTPS GIF link, downloads it and sends it as a picture. */
     /** Asks for a direct HTTPS audio link, downloads the clip and sends it as a voice message. */
     private fun loadGroupMembers() {
         if (!store.isPhoneRegistered()) return
@@ -2310,9 +2363,10 @@ class ChatActivity : AppCompatActivity() {
     private fun setSendProgress(clientMsgId: String, progress: Int) {
         val idx = messages.indexOfFirst { it.clientMsgId == clientMsgId }
         if (idx < 0) return
-        if (messages[idx].sendProgress == progress && progress < 95) return
+        val current = messages[idx].sendProgress
+        // The row is only re-rendered when the bar really moved.
+        if (progress < 95 && progress - current < 2) return
         messages[idx] = messages[idx].copy(sendProgress = progress)
-        // A cheap refresh of the row that changed.
         renderMessages(scrollToEnd = false)
     }
 
@@ -2331,7 +2385,7 @@ class ChatActivity : AppCompatActivity() {
     private fun uploadMessage(msg: ChatMessage) {
         val job = lifecycleScope.launch {
             uploadJobs[msg.clientMsgId] = coroutineContext[Job]
-            if (msg.msgType == "image" || msg.msgType == "sticker") {
+            if (msg.msgType == "image") {
                 setSendProgress(msg.clientMsgId, 6)
                 startSendProgress(msg.clientMsgId)
             }
@@ -3049,7 +3103,7 @@ class ChatActivity : AppCompatActivity() {
                     m.msgType == "image" -> "📷 صورة" + if (m.text.isNotBlank()) " — ${m.text}" else ""
                     m.msgType == "voice" -> "🎤 رسالة صوتية (${m.durationSec} ثانية)"
                     m.msgType == "file" -> "📎 ملف: ${m.fileName.ifBlank { "ملف" }} (${FileStorage.formatSize(m.fileSize)})"
-                    m.msgType == "sticker" -> "🏷️ ستيكر"
+
                     else -> m.text
                 }
                 val editedMark = if (m.edited) " (معدّلة)" else ""
@@ -3127,31 +3181,7 @@ class ChatActivity : AppCompatActivity() {
             toggleStar(msg)
         }
 
-        val saveableSticker = msg.msgType == "sticker" &&
-            (msg.soundStickerId.isNotBlank() || msg.stickerSoundB64.isNotBlank())
-        sb.actSaveSticker.visibility = if (saveableSticker) View.VISIBLE else View.GONE
-        sb.actSaveSticker.setOnClickListener {
-            dlg.dismiss()
-            when {
-                msg.soundStickerId.isNotBlank() -> {
-                    store.setFavoriteSticker(msg.soundStickerId, true)
-                    Toast.makeText(this, "اتحفظ في المفضلة ⭐", Toast.LENGTH_SHORT).show()
-                }
-                msg.stickerSoundB64.isNotBlank() -> {
-                    store.addMySoundSticker(
-                        SoundSticker(
-                            id = "mine_" + UUID.randomUUID().toString(),
-                            emoji = "🖼️",
-                            name = "استيكر محفوظ",
-                            category = "استيكراتي",
-                            imageB64 = msg.mediaBase64,
-                            soundB64 = msg.stickerSoundB64
-                        )
-                    )
-                    Toast.makeText(this, "اتحفظ في «استيكراتي الصوتية» 💾", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
+
         sb.actCopy.visibility = if (msg.text.isNotBlank()) View.VISIBLE else View.GONE
         sb.actCopy.setOnClickListener {
             dlg.dismiss()
@@ -3208,6 +3238,14 @@ class ChatActivity : AppCompatActivity() {
         sb.actEdit.setOnClickListener {
             dlg.dismiss()
             showEditMessageDialog(msg)
+        }
+        // The pencil on a picture I sent: the very same editor.
+        val canEditPhoto = msg.senderDeviceId == deviceId && msg.msgType == "image" &&
+            msg.mediaBase64.isNotEmpty() && msg.id > 0L
+        sb.actEditPhoto.visibility = if (canEditPhoto) View.VISIBLE else View.GONE
+        sb.actEditPhoto.setOnClickListener {
+            dlg.dismiss()
+            editSentPhoto(msg)
         }
         sb.actJourney.visibility = if (msg.senderDeviceId == deviceId && msg.id > 0L) View.VISIBLE else View.GONE
         sb.actJourney.setOnClickListener {
@@ -3849,6 +3887,72 @@ class ChatActivity : AppCompatActivity() {
             }
             .setNegativeButton("إلغاء", null)
             .show()
+    }
+
+    /**
+     * The pencil on a picture that is already sent: it opens the same
+     * editor (pinch, drag, draw, text) and saves the result back into
+     * the very same message.
+     */
+    private fun editSentPhoto(msg: ChatMessage) {
+        Toast.makeText(this, "جاري فتح الصورة للتعديل...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                try {
+                    val bytes = android.util.Base64.decode(msg.mediaBase64, android.util.Base64.DEFAULT)
+                    val f = java.io.File(cacheDir, "wesal_edit_sent_${msg.clientMsgId}.jpg")
+                    java.io.FileOutputStream(f).use { it.write(bytes) }
+                    f
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (file == null) {
+                Toast.makeText(this@ChatActivity, "تعذر فتح الصورة", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            sentPhotoEditorTarget = msg
+            sentPhotoEditorLauncher.launch(
+                Intent(this@ChatActivity, PhotoEditorActivity::class.java)
+                    .putExtra(PhotoEditorActivity.EXTRA_URI, android.net.Uri.fromFile(file).toString())
+            )
+        }
+    }
+
+    /** The picture that is being edited right now (null = not editing). */
+    private var sentPhotoEditorTarget: ChatMessage? = null
+
+    private val sentPhotoEditorLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val target = sentPhotoEditorTarget
+        sentPhotoEditorTarget = null
+        if (res.resultCode != RESULT_OK || target == null) return@registerForActivityResult
+        val path = res.data?.getStringExtra(PhotoEditorActivity.EXTRA_RESULT_PATH)
+        if (path.isNullOrBlank()) return@registerForActivityResult
+        lifecycleScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                android.graphics.BitmapFactory.decodeFile(path)
+            } ?: return@launch
+            val out = java.io.ByteArrayOutputStream()
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+            val newB64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+            val updated = target.copy(mediaBase64 = newB64, edited = true)
+            val enc = withContext(Dispatchers.Default) {
+                CryptoManager.encryptString(updated.toPayloadJson(), getOrDeriveKey())
+            }
+            when (SupabaseApi.editMessage(room.roomHash, deviceId, target.id, enc)) {
+                is ApiResult.Success -> {
+                    val idx = messages.indexOfFirst { it.clientMsgId == target.clientMsgId }
+                    if (idx >= 0) messages[idx] = updated
+                    persistCache()
+                    renderMessages(scrollToEnd = false)
+                    Toast.makeText(this@ChatActivity, "اتعدّلت الصورة ✏️", Toast.LENGTH_SHORT).show()
+                }
+                is ApiResult.Error ->
+                    Toast.makeText(this@ChatActivity, "تعذر تعديل الصورة", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     /** Message Journey: a visual timeline of this message's life. */
@@ -4991,7 +5095,7 @@ class ChatActivity : AppCompatActivity() {
                 m.msgType == "voice" -> "🎤 رسالة صوتية"
                 m.msgType == "image" -> "📷 صورة"
                 m.msgType == "file" -> "📎 ${m.fileName.ifBlank { "ملف" }}"
-                m.msgType == "sticker" -> "✨ استيكر"
+        
                 else -> "رسالة"
             }
             (if (m.senderDeviceId == deviceId) "أنت: " else "") + body

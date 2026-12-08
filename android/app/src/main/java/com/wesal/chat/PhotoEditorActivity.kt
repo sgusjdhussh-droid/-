@@ -45,7 +45,6 @@ class PhotoEditorActivity : AppCompatActivity() {
         setContentView(b.root)
         Motion.pressAll(b.root)
         standalone = intent.getBooleanExtra(EXTRA_STANDALONE, false)
-        b.btnSave.text = if (standalone) "💾 حفظ في المعرض" else "✅ تم"
 
         val uriStr = intent.getStringExtra(EXTRA_URI).orEmpty()
         if (uriStr.isBlank()) {
@@ -61,10 +60,13 @@ class PhotoEditorActivity : AppCompatActivity() {
         b.canvas.setBitmap(bmp)
 
         buildColorRow()
-        selectMode(EditorCanvasView.Mode.DRAW)
+        // The editor opens in the move mode: the picture can be dragged
+        // and pinched right away, like every photo app.
+        selectMode(EditorCanvasView.Mode.MOVE)
 
         b.btnCancel.setOnClickListener { finish() }
         b.btnSave.setOnClickListener { save() }
+        b.btnModeMove.setOnClickListener { selectMode(EditorCanvasView.Mode.MOVE) }
         b.btnModeDraw.setOnClickListener { selectMode(EditorCanvasView.Mode.DRAW) }
         b.btnModeText.setOnClickListener { selectMode(EditorCanvasView.Mode.TEXT) }
         b.btnUndo.setOnClickListener { b.canvas.undo() }
@@ -114,10 +116,18 @@ class PhotoEditorActivity : AppCompatActivity() {
     private fun selectMode(mode: EditorCanvasView.Mode) {
         b.canvas.mode = mode
         val draw = mode == EditorCanvasView.Mode.DRAW
-        b.btnModeDraw.alpha = if (draw) 1f else 0.45f
-        b.btnModeText.alpha = if (draw) 0.45f else 1f
+        val text = mode == EditorCanvasView.Mode.TEXT
+        b.btnModeMove.alpha = if (mode == EditorCanvasView.Mode.MOVE) 1f else 0.55f
+        b.btnModeDraw.alpha = if (draw) 1f else 0.55f
+        b.btnModeText.alpha = if (text) 1f else 0.55f
         b.sizesRow.visibility = if (draw) View.VISIBLE else View.GONE
-        b.textRow.visibility = if (draw) View.GONE else View.VISIBLE
+        b.textRow.visibility = if (text) View.VISIBLE else View.GONE
+        b.colorsRow.visibility = if (mode == EditorCanvasView.Mode.MOVE) View.GONE else View.VISIBLE
+        b.tvEditorHint.text = when (mode) {
+            EditorCanvasView.Mode.MOVE -> "🖐️ اسحب الصورة • 🤏 قرّب بإصبعين"
+            EditorCanvasView.Mode.DRAW -> "✏️ ارسم على الصورة"
+            EditorCanvasView.Mode.TEXT -> "✍️ دوس على الصورة عشان تكتب عليها"
+        }
     }
 
     private fun decodeDownsampled(uri: Uri): Bitmap? = try {

@@ -66,7 +66,6 @@ class MessagesAdapter(
     private val onFileClick: (ChatMessage) -> Unit = {},
     private val onMusicToggle: (ChatMessage) -> Unit = {},
     private val onMusicSeek: (Float) -> Unit = {},
-    private val onStickerSound: (ChatMessage) -> Unit = {}
 ) : ListAdapter<ChatRow, RecyclerView.ViewHolder>(RowDiff) {
 
     /** AiNote ids whose entrance/typewriter animation already played. */
@@ -283,7 +282,6 @@ class MessagesAdapter(
                 tvFileName = b.tvFileName,
                 tvFileMeta = b.tvFileMeta,
                 tvFileAction = b.tvFileAction,
-                tvStickerSound = b.tvStickerSound,
                 sbMusic = b.sbMusic,
                 tvBody = b.tvBody,
                 tvExpand = b.tvExpand,
@@ -300,7 +298,7 @@ class MessagesAdapter(
 
             // per-chat bubble gradient + favorite star
             val oc = outBubbleColors
-            if (oc != null && m.msgType != "sticker") {
+            if (oc != null) {
                 b.bubble.background = android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                     intArrayOf(oc.first, oc.second)
@@ -390,7 +388,6 @@ class MessagesAdapter(
                 tvFileName = b.tvFileName,
                 tvFileMeta = b.tvFileMeta,
                 tvFileAction = b.tvFileAction,
-                tvStickerSound = b.tvStickerSound,
                 sbMusic = b.sbMusic,
                 tvBody = b.tvBody,
                 tvExpand = b.tvExpand,
@@ -433,7 +430,6 @@ class MessagesAdapter(
         tvFileName: TextView,
         tvFileMeta: TextView,
         tvFileAction: TextView,
-        tvStickerSound: TextView,
         sbMusic: android.widget.SeekBar,
         tvBody: TextView,
         tvExpand: TextView,
@@ -550,19 +546,18 @@ class MessagesAdapter(
             replyBox.setOnClickListener(null)
         }
 
-        // Image / photo sticker
-        if ((m.msgType == "image" || m.msgType == "sticker") && m.mediaBase64.isNotEmpty()) {
+        // Image attachment
+        if (m.msgType == "image" && m.mediaBase64.isNotEmpty()) {
             ivPhoto.visibility = View.VISIBLE
             // Soft themed placeholder while decoding (and behind the
             // photo): never a dark slab on the bubble's side.
             ivPhoto.setBackgroundColor(
                 ContextCompat.getColor(ctx, R.color.bg_surface_elevated)
             )
-            val isStickerImg = m.msgType == "sticker"
             if (photoBox != null) {
                 photoBox.layoutParams = photoBox.layoutParams.apply {
-                    width = ((if (isStickerImg) 188 else 230) * density).toInt()
-                    height = if (isStickerImg) (188 * density).toInt() else ViewGroup.LayoutParams.WRAP_CONTENT
+                    width = (230 * density).toInt()
+                    height = ViewGroup.LayoutParams.WRAP_CONTENT
                 }
                 ivPhoto.layoutParams = ivPhoto.layoutParams.apply {
                     width = ViewGroup.LayoutParams.MATCH_PARENT
@@ -570,14 +565,9 @@ class MessagesAdapter(
                 }
             } else {
                 ivPhoto.layoutParams = ivPhoto.layoutParams.apply {
-                    width = ((if (isStickerImg) 188 else 230) * density).toInt()
-                    height = if (isStickerImg) (188 * density).toInt() else ViewGroup.LayoutParams.WRAP_CONTENT
+                    width = (230 * density).toInt()
+                    height = ViewGroup.LayoutParams.WRAP_CONTENT
                 }
-            }
-            if (isStickerImg) {
-                bubble.background = null
-                bubble.minimumWidth = 0
-                bubble.setPadding(0, 0, 0, 0)
             }
             val key = m.clientMsgId.ifEmpty { "id_${m.id}" }
             ivPhoto.tag = key
@@ -794,47 +784,14 @@ class MessagesAdapter(
             fileBox.setOnLongClickListener(null)
         }
 
-        // Sound-sticker speaker pill (built-in synth or custom sound).
-        val hasStickerSound = m.msgType == "sticker" &&
-            (m.soundStickerId.isNotBlank() || m.stickerSoundB64.isNotBlank())
-        if (hasStickerSound) {
-            tvStickerSound.visibility = View.VISIBLE
-            val sndKey = "stk_" + m.clientMsgId.ifBlank { "id:${m.id}" }
-            val sndPlaying = liveMusicKey == sndKey && liveMusicPlaying
-            tvStickerSound.text = if (sndPlaying) "⏸️ الصوت شغال…" else "🔊 شغّل الصوت"
-            tvStickerSound.setOnClickListener { onStickerSound(m) }
-            Motion.pressable(tvStickerSound)
-        } else {
-            tvStickerSound.visibility = View.GONE
-            tvStickerSound.setOnClickListener(null)
-        }
-
         // Text body
         if (m.text.isNotEmpty() && m.pollQuestion.isBlank()) {
             tvBody.visibility = View.VISIBLE
             tvBody.setTypeface(null, Typeface.NORMAL)
             tvBody.setTextColor(normalTextColor)
-            val isPhraseSticker = m.msgType == "sticker" && m.mediaBase64.isEmpty() && m.text.trim().length > 2
-            tvBody.textSize = when {
-                isPhraseSticker -> 20f
-                m.msgType == "sticker" && m.mediaBase64.isEmpty() -> 58f
-                m.msgType == "text" && m.reply == null && isShortEmojiOnly(m.text) -> 32f
-                else -> 15.5f
-            }
-            if (isPhraseSticker) {
-                bubble.setBackgroundResource(R.drawable.bg_sticker_phrase)
-                bubble.setPadding((18 * density).toInt(), (12 * density).toInt(), (18 * density).toInt(), (10 * density).toInt())
-                tvBody.setTypeface(null, Typeface.BOLD)
-                tvBody.setTextColor(0xFFFFFFFF.toInt())
-                tvTime.setTextColor(0xFFE9E2FF.toInt())
-            } else {
-                tvTime.setTextColor(metaTextColor)
-            }
-            if (m.msgType == "sticker" && m.mediaBase64.isEmpty() && !isPhraseSticker) {
-                bubble.background = null
-                bubble.minimumWidth = 0
-                bubble.setPadding(0, 0, 0, 0)
-            }
+            // No giant emoji: every message uses the normal text size.
+            tvBody.textSize = 15.5f
+            tvTime.setTextColor(metaTextColor)
             if (row.searchQuery.isNotBlank()) {
                 tvBody.text = highlightQuery(m.text, row.searchQuery)
             } else {

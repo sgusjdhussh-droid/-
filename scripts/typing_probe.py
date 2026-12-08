@@ -81,9 +81,17 @@ JOIN_PAYLOAD = {
 }
 
 
-async def drain(ws, seconds: float) -> list[str]:
-    """Read frames for a while, tolerating silence."""
-    out: list[str] = []
+async def drain(ws, seconds: float) -> list[dict]:
+    """Read frames for a while, tolerating silence.
+
+    Every frame is decoded into {"event":…, "payload":…}. The server
+    sends broadcasts in the BINARY "fastlane" format, so a probe that
+    only parses text JSON sees nothing at all:
+
+        [4, topic_size, event_size, metadata_size, encoding,
+         topic, event, metadata, payload]
+    """
+    out: list[dict] = []
     deadline = time.time() + seconds
     while time.time() < deadline:
         try:
@@ -93,28 +101,56 @@ async def drain(ws, seconds: float) -> list[str]:
         except Exception as exc:  # noqa: BLE001
             note(f"[ws] recv error: {type(exc).__name__}: {exc}")
             break
-        text = raw if isinstance(raw, str) else raw.decode("utf-8", "replace")
-        note(f"[ws<-] {text}")
-        out.append(text)
+        event, payload = decode_frame(raw)
+        if isinstance(raw, str):
+            note(f"[ws<-] {raw}")
+        else:
+            note(f"[ws<-] binary event={event} payload={payload}")
+        out.append({"event": event, "payload": payload})
     return out
 
 
-def typing_payloads(frames: list[str]) -> list[dict]:
-    """Extracts the payloads of the typing events out of the raw frames."""
-    found: list[dict] = []
-    for frame in frames:
+def decode_frame(raw):
+    """Returns (event name, payload dict) for a Realtime frame."""
+    if isinstance(raw, str):
         try:
-            msg = json.loads(frame)
+            msg = json.loads(raw)
         except Exception:
-            continue
-        if not isinstance(msg, list) or len(msg) < 5:
-            continue
-        if msg[3] != "typing":
-            continue
-        payload = msg[4]
-        if isinstance(payload, dict):
-            found.append(payload)
-    return found
+            return None, None
+        if isinstance(msg, list) and len(msg) >= 5:
+            payload = msg[4] if isinstance(msg[4], dict) else None
+            return msg[3], payload
+        return None, None
+    if len(raw) < 5:
+        return None, None
+    tag = raw[0]
+    if tag != 4:
+        return None, None
+    offset = 1
+    topic_size = raw[offset]
+    offset += 1
+    event_size = raw[offset]
+    offset += 1
+    metadata_size = raw[offset]
+    offset += 1
+    offset += 1  # encoding
+    offset += topic_size
+    event = raw[offset:offset + event_size].decode("utf-8", "replace")
+    offset += event_size
+    offset += metadata_size
+    payload_text = raw[offset:].decode("utf-8", "replace")
+    try:
+        return event, json.loads(payload_text)
+    except Exception:
+        return event, None
+
+
+def typing_payloads(frames: list[dict]) -> list[dict]:
+    """Extracts the payloads of the typing events out of the frames."""
+    return [
+        f["payload"] for f in frames
+        if f.get("event") == "typing" and isinstance(f.get("payload"), dict)
+    ]
 
 
 async def run() -> None:
@@ -150,9 +186,7 @@ async def run() -> None:
         note(f"[ws->] {raw_join}")
         await ws.send(raw_join)
         frames = await drain(ws, 5.0)
-        joined = any(
-            f.startswith("[") and '"phx_reply"' in f and topic in f for f in frames
-        )
+        joined = any(f.get("event") == "phx_reply" for f in frames)
         note(f"[ws] joined {topic} -> {'OK' if joined else 'NO REPLY'}")
         assert joined, "join reply missing"
 
@@ -161,14 +195,17 @@ async def run() -> None:
         assert r.get("ok") is True, f"set_typing failed: {r}"
         note(f"[setup] typing started ✅ seq={r.get('seq')} broadcasted={r.get('broadcasted')}")
 
-        seen: list[dict] = []
+        # Every typing event that arrives is kept — the frames of the
+        # second and the third call can land in the same batch, so the
+        # list is never reset.
+        events: list[dict] = []
         deadline = time.time() + 20
-        while time.time() < deadline and not seen:
-            seen = typing_payloads(await drain(ws, 3.0))
-        if not seen:
+        while time.time() < deadline and not events:
+            events.extend(typing_payloads(await drain(ws, 3.0)))
+        if not events:
             emit_annotation("Typing probe FAILED", "no typing event arrived\n" + "\n".join(FRAMES[-8:]))
             raise AssertionError("no typing event arrived")
-        first = seen[0]
+        first = events[0]
         note(f"[ws] typing event ✅ {first}")
 
         # The event must be content free.
@@ -189,10 +226,11 @@ async def run() -> None:
         assert r3.get("seq") > r2.get("seq"), "the sequence did not grow"
 
         # --- 3) the "stopped typing" event -------------------------------
-        stopped: list[dict] = []
+        before = len(events)
         deadline = time.time() + 20
-        while time.time() < deadline and not stopped:
-            stopped = [p for p in typing_payloads(await drain(ws, 3.0)) if p.get("typing") is False]
+        while time.time() < deadline and len(events) <= before:
+            events.extend(typing_payloads(await drain(ws, 3.0)))
+        stopped = [p for p in events if p.get("typing") is False]
         if not stopped:
             emit_annotation("Typing probe FAILED", "no stop event arrived\n" + "\n".join(FRAMES[-8:]))
             raise AssertionError("no stop event arrived")

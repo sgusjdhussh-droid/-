@@ -15,6 +15,7 @@ on:
       - 'scripts/realtime_probe.mjs'
       - 'scripts/realtime_raw_probe.py'
       - 'scripts/realtime_handshake_matrix.py'
+      - 'scripts/typing_probe.py'
       - 'supabase/migrations/**'
       - '.github/workflows/realtime-probe.yml'
 
@@ -48,3 +49,6 @@ jobs:
 
       - name: Live Realtime probe with the raw protocol (same chain, no library)
         run: python3 scripts/realtime_raw_probe.py
+
+      - name: Live typing-signal probe (content-free event, ordering, expiry)
+        run: python3 scripts/typing_probe.py

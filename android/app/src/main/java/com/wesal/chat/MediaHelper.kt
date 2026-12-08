@@ -142,6 +142,140 @@ object MediaHelper {
     const val MAX_VIDEO_BYTES: Int = 2_500_000
 
     /** Reads raw bytes of a picked URI (blocking — call on IO). Returns bytes + MIME, or null if too large. */
+    /**
+     * How long a video is, in milliseconds (0 when it cannot be read).
+     */
+    fun videoDurationMs(file: File): Long = try {
+        val mm = android.media.MediaMetadataRetriever()
+        try {
+            mm.setDataSource(file.absolutePath)
+            mm.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } finally {
+            try { mm.release() } catch (_: Throwable) { }
+        }
+    } catch (_: Throwable) {
+        0L
+    }
+
+    /**
+     * The frames of a video, evenly spread over its length.
+     * They are the pictures of the trimming strip.
+     */
+    fun videoFrames(file: File, count: Int, maxPx: Int = 240): List<android.graphics.Bitmap> {
+        val frames = ArrayList<android.graphics.Bitmap>()
+        val duration = videoDurationMs(file)
+        if (duration <= 0L) return frames
+        val mm = android.media.MediaMetadataRetriever()
+        try {
+            mm.setDataSource(file.absolutePath)
+            for (i in 0 until count) {
+                val at = (duration * i / count.coerceAtLeast(1)).coerceAtLeast(0L)
+                val bmp = mm.getFrameAtTime(
+                    at * 1000L,
+                    android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                ) ?: continue
+                val small = scaleDown(bmp, maxPx)
+                frames.add(small)
+                if (small !== bmp) bmp.recycle()
+            }
+        } catch (_: Throwable) {
+        } finally {
+            try { mm.release() } catch (_: Throwable) { }
+        }
+        return frames
+    }
+
+    /**
+     * Cuts a video down to the part the user chose.
+     *
+     * The clip is not re-encoded: the samples are copied into a new
+     * file with new time stamps, so the video keeps its quality and
+     * the phone does not have to work for it.
+     *
+     * @param startMs where the clip begins.
+     * @param endMs where the clip ends.
+     */
+    fun trimVideo(source: File, startMs: Long, endMs: Long, out: File): Boolean {
+        if (!source.exists() || source.length() <= 0L) return false
+        if (endMs <= startMs) return false
+        val extractor = android.media.MediaExtractor()
+        var muxer: android.media.MediaMuxer? = null
+        return try {
+            extractor.setDataSource(source.absolutePath)
+
+            // The tracks we keep: the picture and the sound.
+            val tracks = ArrayList<Int>()
+            var videoTrack = -1
+            var audioTrack = -1
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(android.media.MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("video/") && videoTrack < 0) {
+                    videoTrack = i
+                    tracks.add(i)
+                } else if (mime.startsWith("audio/") && audioTrack < 0) {
+                    audioTrack = i
+                    tracks.add(i)
+                }
+            }
+            if (tracks.isEmpty()) return false
+
+            for (t in tracks) extractor.selectTrack(t)
+
+            val startUs = startMs * 1000L
+            val endUs = endMs * 1000L
+            extractor.seekTo(startUs, android.media.MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+
+            muxer = android.media.MediaMuxer(
+                out.absolutePath,
+                android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+            )
+            // Every track has to be added before the muxer starts.
+            val muxerTracks = HashMap<Int, Int>()
+            for (t in tracks) {
+                val index = muxer.addTrack(extractor.getTrackFormat(t))
+                muxerTracks[t] = index
+            }
+            muxer.start()
+
+            val size = (source.length() + 1024L * 1024L).coerceIn(1024L * 1024L, 48L * 1024L * 1024L)
+            val buffer = java.nio.ByteBuffer.allocateDirect(size.toInt())
+            val info = android.media.MediaCodec.BufferInfo()
+            var written = 0
+            while (true) {
+                val sampleSize = extractor.readSampleData(buffer, 0)
+                if (sampleSize < 0) break
+                val timeUs = extractor.sampleTime
+                if (timeUs < 0) break
+                if (timeUs >= endUs) break
+                val sourceTrack = extractor.sampleTrackIndex
+                val target = muxerTracks[sourceTrack]
+                if (target == null) {
+                    extractor.advance()
+                    continue
+                }
+                info.offset = 0
+                info.size = sampleSize
+                info.presentationTimeUs = (timeUs - startUs).coerceAtLeast(0L)
+                info.flags = extractor.sampleFlags
+                muxer.writeSampleData(target, buffer, info)
+                written++
+                extractor.advance()
+            }
+            muxer.stop()
+            muxer.release()
+            muxer = null
+            written > 0 && out.exists() && out.length() > 0L
+        } catch (_: Throwable) {
+            try { muxer?.stop() } catch (_: Throwable) { }
+            try { muxer?.release() } catch (_: Throwable) { }
+            out.delete()
+            false
+        } finally {
+            try { extractor.release() } catch (_: Throwable) { }
+        }
+    }
+
     fun readUriBytes(context: Context, uri: Uri, maxBytes: Int): Pair<ByteArray, String?>? {
         return try {
             val mime = context.contentResolver.getType(uri)
@@ -525,20 +659,39 @@ object MediaHelper {
      * message: it is what the chat shows before the video is played.
      */
     fun videoThumbnail(context: Context, uri: Uri, maxPx: Int = 480): CompressedImage? = try {
-        val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            context.contentResolver.loadThumbnail(uri, android.util.Size(maxPx, maxPx), null)
-        } else {
-            val mm = android.media.MediaMetadataRetriever()
-            try {
-                mm.setDataSource(context, uri)
-                mm.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            } finally {
-                try { mm.release() } catch (_: Throwable) { }
-            }
-        }
+        val bmp = thumbnailOf(context, uri, maxPx)
         if (bmp == null) null else compressBitmap(context, bmp, maxPx)
     } catch (_: Throwable) {
         null
+    }
+
+    /**
+     * The first frame of a video.
+     *
+     * The system's own thumbnail only works for the pictures the media
+     * store knows about, so a video that comes from the app itself (a
+     * shared status, a trimmed clip) has to be read with the
+     * retriever — otherwise there is no picture to show in the chat.
+     */
+    fun thumbnailOf(context: Context, uri: Uri, maxPx: Int = 480): android.graphics.Bitmap? {
+        var bmp: android.graphics.Bitmap? = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                bmp = context.contentResolver.loadThumbnail(uri, android.util.Size(maxPx, maxPx), null)
+            } catch (_: Throwable) {
+                bmp = null
+            }
+        }
+        if (bmp != null) return bmp
+        val mm = android.media.MediaMetadataRetriever()
+        return try {
+            mm.setDataSource(context, uri)
+            mm.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { mm.release() } catch (_: Throwable) { }
+        }
     }
 
     /**

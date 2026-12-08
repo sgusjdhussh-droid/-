@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The trimming screen: the video on top, the strip with the two
+     handles underneath, and the length of the clip in the middle. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/reschemas/android"
+    android:id="@+id/trimRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF0B0B0B"
+    android:orientation="vertical">
+
+    <!-- Top bar -->
+    <LinearLayout
+        android:id="@+id/trimTopBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#FF141414"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="8dp">
+
+        <ImageButton
+            android:id="@+id/btnTrimBack"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="رجوع"
+            android:padding="10dp"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="قص الفيديو ✂️"
+            android:textColor="#FFFFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnTrimSave"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="حفظ"
+            android:padding="9dp"
+            android:src="@drawable/ic_check" />
+    </LinearLayout>
+
+    <!-- The video -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="#FF000000">
+
+        <VideoView
+            android:id="@+id/trimVideo"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center" />
+
+        <ImageButton
+            android:id="@+id/btnTrimPlay"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_icon_circle_dark"
+            android:contentDescription="تشغيل"
+            android:padding="16dp"
+            android:src="@drawable/ic_play" />
+
+        <ProgressBar
+            android:id="@+id/trimProgress"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_gravity="center"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- The strip with the two handles -->
+    <TextView
+        android:id="@+id/tvTrimInfo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#FF141414"
+        android:gravity="center"
+        android:paddingVertical="8dp"
+        android:text="اسحب المقبضين عشان تختار الجزء اللي هيفضل"
+        android:textColor="#FFFFFFFF"
+        android:textSize="13sp" />
+
+    <com.wesal.chat.TrimBarView
+        android:id="@+id/trimBar"
+        android:layout_width="match_parent"
+        android:layout_height="78dp"
+        android:background="#FF1A1A1A" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#FF141414"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingBottom="12dp"
+        android:paddingTop="10dp">
+
+        <Button
+            android:id="@+id/btnTrimStart"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_marginHorizontal="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_card"
+            android:text="▶ من البداية"
+            android:textColor="#FFFFFFFF"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnTrimPlayClip"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_marginHorizontal="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_card"
+            android:text="🔁 جرب الجزء"
+            android:textColor="#FFFFFFFF"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnTrimEnd"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_marginHorizontal="5dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_card"
+            android:text="⏹ للآخر"
+            android:textColor="#FFFFFFFF"
+            android:textSize="13sp" />
+    </LinearLayout>
+</LinearLayout>

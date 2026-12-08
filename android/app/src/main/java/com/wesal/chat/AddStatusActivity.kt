@@ -271,13 +271,25 @@ class AddStatusActivity : AppCompatActivity() {
             if (picked == null || !mime.startsWith("video/")) {
                 Toast.makeText(this@AddStatusActivity, "اختار فيديو قصير وخفيف (لحد ~2.5MB)", Toast.LENGTH_LONG).show()
             } else {
+                // The video travels as a FILE: a video is bigger than an
+                // intent may ever be, and as a file it can be trimmed.
+                val file = withContext(Dispatchers.IO) {
+                    try {
+                        val f = File(cacheDir, "wesal_status_video_${System.currentTimeMillis()}.mp4")
+                        f.writeBytes(picked.first)
+                        f
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+                if (file == null) {
+                    Toast.makeText(this@AddStatusActivity, "تعذر تجهيز الفيديو", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
                 startActivity(
                     Intent(this@AddStatusActivity, StatusEditorActivity::class.java)
                         .putExtra(StatusEditorActivity.EXTRA_MEDIA_KIND, "video")
-                        .putExtra(
-                            StatusEditorActivity.EXTRA_MEDIA_BASE64,
-                            android.util.Base64.encodeToString(picked.first, android.util.Base64.NO_WRAP)
-                        )
+                        .putExtra(StatusEditorActivity.EXTRA_MEDIA_FILE, file.absolutePath)
                         .putExtra(StatusEditorActivity.EXTRA_MEDIA_MIME, mime)
                 )
             }

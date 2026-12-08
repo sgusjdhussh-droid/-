@@ -218,12 +218,10 @@ object StatusTools {
         }
     }
 
-    /** The shared publish path: audience → lifetime → encrypted upload. */
+    /** The shared publish path: audience → encrypted upload. */
     fun publish(activity: AppCompatActivity, store: LocalStore, content: StatusContent) {
         StatusPublisher.askAudience(activity, store, content) { c ->
-            StatusPublisher.askDuration(activity, c) { cc, hours ->
-                StatusPublisher.publish(activity, store, cc, hours)
-            }
+            StatusPublisher.publish(activity, store, c)
         }
     }
 

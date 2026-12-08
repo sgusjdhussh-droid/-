@@ -158,6 +158,18 @@
             android:exported="false"
             android:theme="@style/Theme.Wesal.Fullscreen" />
 
+        <!-- The professional crop (a picture for a status or a chat). -->
+        <activity
+            android:name=".CropActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- The trimming of a video, with the strip and the two handles. -->
+        <activity
+            android:name=".VideoTrimActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <!-- The push channel: it wakes the app when a message lands, so
              the phone can sleep until then. -->
         <service

@@ -175,10 +175,8 @@ class VoiceStatusActivity : AppCompatActivity() {
             durationSec = seconds
         )
         StatusPublisher.askAudience(this, store, content) { c ->
-            StatusPublisher.askDuration(this, c) { cc, hours ->
-                StatusPublisher.publish(this, store, cc, hours) { ok ->
-                    if (ok) finish()
-                }
+            StatusPublisher.publish(this, store, c) { ok ->
+                if (ok) finish()
             }
         }
     }

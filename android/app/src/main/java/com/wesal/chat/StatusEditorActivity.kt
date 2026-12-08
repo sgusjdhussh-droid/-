@@ -42,6 +42,15 @@ class StatusEditorActivity : AppCompatActivity() {
 
         /** A video: the raw bytes, already read by the caller. */
         const val EXTRA_MEDIA_BASE64 = "status_editor_base64"
+
+        /**
+         * A video (or a picture) as a FILE.
+         *
+         * A video is bigger than an intent may ever be, so it travels
+         * as a path — and that is also what makes the trimming
+         * possible.
+         */
+        const val EXTRA_MEDIA_FILE = "status_editor_file"
         const val EXTRA_MEDIA_MIME = "status_editor_mime"
         const val EXTRA_MEDIA_KIND = "status_editor_kind"
     }
@@ -53,6 +62,9 @@ class StatusEditorActivity : AppCompatActivity() {
     private var photoUri: String = ""
     private var videoBase64: String = ""
     private var videoMime: String = "video/mp4"
+
+    /** The video as a file: bigger than an intent, and trimmable. */
+    private var videoFilePath: String = ""
     private var track: MusicTrack? = null
     private var previewing = false
 
@@ -65,6 +77,30 @@ class StatusEditorActivity : AppCompatActivity() {
     private val multiPicker = registerForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(4)
     ) { uris -> if (uris.isNotEmpty()) buildCollage(uris) }
+
+    /** The cropped picture of the status. */
+    private val cropLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val path = result.data?.getStringExtra(CropActivity.EXTRA_RESULT_PATH)
+        if (result.resultCode == RESULT_OK && !path.isNullOrBlank()) {
+            photoUri = Uri.fromFile(File(path)).toString()
+            loadPhoto()
+            toast("✂️ اتقصت الصورة")
+        }
+    }
+
+    /** The trimmed video of the status. */
+    private val trimLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val path = result.data?.getStringExtra(VideoTrimActivity.EXTRA_RESULT_PATH)
+        if (result.resultCode == RESULT_OK && !path.isNullOrBlank()) {
+            videoFilePath = path
+            loadVideo()
+            toast("✂️ اتقص الفيديو")
+        }
+    }
 
     private val drawLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -97,9 +133,10 @@ class StatusEditorActivity : AppCompatActivity() {
         photoUri = intent.getStringExtra(EXTRA_MEDIA_URI).orEmpty()
         videoBase64 = intent.getStringExtra(EXTRA_MEDIA_BASE64).orEmpty()
         videoMime = intent.getStringExtra(EXTRA_MEDIA_MIME).orEmpty().ifBlank { "video/mp4" }
+        videoFilePath = intent.getStringExtra(EXTRA_MEDIA_FILE).orEmpty()
 
         if ((mediaKind == "photo" && photoUri.isBlank()) ||
-            (mediaKind == "video" && videoBase64.isBlank())
+            (mediaKind == "video" && videoBase64.isBlank() && videoFilePath.isBlank())
         ) {
             finish()
             return
@@ -116,6 +153,9 @@ class StatusEditorActivity : AppCompatActivity() {
         }
 
         b.btnEditorClose.setOnClickListener { finish() }
+        b.btnEditorCrop.setOnClickListener {
+            if (mediaKind == "video") openVideoTrim() else openCrop()
+        }
         b.btnEditorMusic.setOnClickListener {
             StatusMusicPicker.show(this) { picked -> applyTrack(picked) }
         }
@@ -161,10 +201,15 @@ class StatusEditorActivity : AppCompatActivity() {
         b.ivEditorMedia.visibility = View.GONE
         b.vvEditorMedia.visibility = View.VISIBLE
         try {
-            val bytes = android.util.Base64.decode(videoBase64, android.util.Base64.DEFAULT)
-            val tmp = File.createTempFile("wesal_status_edit", ".mp4", cacheDir)
-            tmp.writeBytes(bytes)
-            b.vvEditorMedia.setVideoPath(tmp.absolutePath)
+            val path = if (videoFilePath.isNotBlank() && File(videoFilePath).exists()) {
+                videoFilePath
+            } else {
+                val bytes = android.util.Base64.decode(videoBase64, android.util.Base64.DEFAULT)
+                val tmp = File.createTempFile("wesal_status_edit", ".mp4", cacheDir)
+                tmp.writeBytes(bytes)
+                tmp.absolutePath
+            }
+            b.vvEditorMedia.setVideoPath(path)
             b.vvEditorMedia.setOnPreparedListener { mp ->
                 mp.isLooping = true
                 b.vvEditorMedia.start()
@@ -172,6 +217,41 @@ class StatusEditorActivity : AppCompatActivity() {
         } catch (_: Throwable) {
             toast("تعذر تشغيل الفيديو")
         }
+    }
+
+    /**
+     * The professional crop of the picture of the status.
+     *
+     * The circle is one of the shapes in there, so a picture can
+     * become a round one — exactly like the ring around an avatar.
+     */
+    private fun openCrop() {
+        if (photoUri.isBlank()) {
+            toast("مفيش صورة تقصها")
+            return
+        }
+        cropLauncher.launch(
+            Intent(this, CropActivity::class.java)
+                .putExtra(CropActivity.EXTRA_URI, photoUri)
+        )
+    }
+
+    /**
+     * The trimming of the video of the status.
+     *
+     * A long video is cut here, before it is published — the strip
+     * with the two handles says exactly which part stays.
+     */
+    private fun openVideoTrim() {
+        val file = if (videoFilePath.isNotBlank()) File(videoFilePath) else null
+        if (file == null || !file.exists()) {
+            toast("مفيش فيديو تقصه")
+            return
+        }
+        trimLauncher.launch(
+            Intent(this, VideoTrimActivity::class.java)
+                .putExtra(VideoTrimActivity.EXTRA_FILE_PATH, file.absolutePath)
+        )
     }
 
     /**
@@ -523,11 +603,11 @@ class StatusEditorActivity : AppCompatActivity() {
                 musicUrl = track?.previewUrl.orEmpty(),
                 music = track
             )
-            StatusPublisher.askDuration(this@StatusEditorActivity, content) { c, hours ->
-                StatusPublisher.publish(this@StatusEditorActivity, store, c, hours) { ok ->
-                    if (ok) finish()
-                    else b.btnEditorSend.isEnabled = true
-                }
+            // No lifetime question: the status lives 12 hours and the
+            // server takes it away by itself.
+            StatusPublisher.publish(this@StatusEditorActivity, store, content) { ok ->
+                if (ok) finish()
+                else b.btnEditorSend.isEnabled = true
             }
         }
     }
@@ -573,7 +653,14 @@ class StatusEditorActivity : AppCompatActivity() {
     /** (base64, mime) of the media that will travel inside the status. */
     private fun prepareMedia(rendered: android.graphics.Bitmap?): Pair<String, String>? = try {
         if (mediaKind == "video") {
-            videoBase64 to videoMime
+            // The video travels as its bytes: the trimmed file first,
+            // the old inline bytes only when there is no file.
+            val bytes = if (videoFilePath.isNotBlank() && File(videoFilePath).exists()) {
+                File(videoFilePath).readBytes()
+            } else {
+                android.util.Base64.decode(videoBase64, android.util.Base64.DEFAULT)
+            }
+            android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP) to videoMime
         } else if (rendered != null) {
             val img = MediaHelper.compressBitmap(this, rendered)
             if (img == null) null else img.base64 to img.mime

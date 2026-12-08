@@ -44,11 +44,15 @@ object StatusMusicPicker {
             setSingleLine(true)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        // There is no "search" button any more: the search starts the
+        // moment the first letter is typed.
         val goBtn = MaterialButton(activity).apply {
-            text = "بحث"
+            text = "🎧 بحث Wesal"
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { marginStart = dp(8) }
+            isEnabled = false
+            alpha = 0.5f
         }
         searchRow.addView(input)
         searchRow.addView(goBtn)
@@ -264,15 +268,23 @@ object StatusMusicPicker {
 
         refreshSaved = { showSaved() }
 
+        // The search runs on every keystroke — but only the LAST one
+        // counts: an older answer that arrives late is thrown away.
+        var searchToken = 0
+        var debounce: android.os.Handler? = null
+
         fun load() {
             val q = input.text?.toString()?.trim().orEmpty()
             if (q.isBlank()) {
                 showMessage("اكتب اسم الأغنية أو المطرب الأول")
                 return
             }
+            val token = ++searchToken
             showMessage("بيبحث... 🎧")
             activity.lifecycleScope.launch {
                 val tracks = withContext(Dispatchers.IO) { MusicApi.search(q) }
+                // A newer search has already started: this answer is old.
+                if (token != searchToken) return@launch
                 if (tracks.isEmpty()) {
                     showMessage("مفيش نتائج — جرّب كلمة تانية")
                 } else {
@@ -282,6 +294,28 @@ object StatusMusicPicker {
             }
         }
 
+        // Typing is enough: the search starts by itself, and it waits a
+        // moment so a fast typist does not fire ten searches.
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val hasText = !s?.toString()?.trim().isNullOrEmpty()
+                goBtn.isEnabled = hasText
+                goBtn.alpha = if (hasText) 1f else 0.5f
+                debounce?.removeCallbacksAndMessages(null)
+                if (!hasText) {
+                    searchToken++
+                    showMessage("اكتب اسم الأغنية أو المطرب — والبحث هيلاقيها لوحده 🎧")
+                    return
+                }
+                val handler = debounce ?: android.os.Handler(activity.mainLooper).also { debounce = it }
+                handler.postDelayed({ load() }, 320L)
+            }
+        })
+
+        // The button is only a second way in — the search does not wait
+        // for it.
         goBtn.setOnClickListener { load() }
         input.setOnEditorActionListener { _, _, _ -> load(); true }
         sheet.setOnDismissListener { AudioPlayerEngine.stopAll() }

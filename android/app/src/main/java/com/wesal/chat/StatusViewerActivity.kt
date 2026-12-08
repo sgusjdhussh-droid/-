@@ -242,7 +242,9 @@ class StatusViewerActivity : AppCompatActivity() {
         applySocial(bundle)
         recordView(bundle)
 
-        b.tvViewerTime.text = "⏳ بتنتهي ${TimeFormatter.formatRoomListTime(bundle.post.expiresAtMs)} • ${TimeFormatter.formatRoomListTime(bundle.post.createdAtMs)}"
+        // Only WHEN it was posted — the lifetime is the server's
+        // business, the user does not need a countdown.
+        b.tvViewerTime.text = "📅 ${TimeFormatter.formatRoomListTime(bundle.post.createdAtMs)}"
         // The song of this status (if any) rides with the media.
         musicPanel.bind(content, "status_" + bundle.post.id)
 
@@ -495,6 +497,43 @@ class StatusViewerActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Hands the status (with its song) over to a person: it lands in
+     * the chat as the message it really is.
+     */
+    private fun shareStatusToPerson() {
+        val current = owner ?: return
+        val bundle = current.items.getOrNull(index) ?: return
+        val content = bundle.content
+        StatusShare.pickPerson(this) { user ->
+            lifecycleScope.launch {
+                val file = StatusShare.writePayload(this@StatusViewerActivity, content)
+                if (file == null) {
+                    Toast.makeText(
+                        this@StatusViewerActivity,
+                        "تعذر تجهيز الحالة للإرسال",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@launch
+                }
+                val roomHash = DmLauncher.ensureDmRoom(store, user, user.displayName)
+                if (roomHash == null) {
+                    Toast.makeText(
+                        this@StatusViewerActivity,
+                        "تعذر فتح المحادثة — اتأكد من الإنترنت",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                startActivity(
+                    Intent(this@StatusViewerActivity, ChatActivity::class.java)
+                        .putExtra(ChatActivity.EXTRA_ROOM_HASH, roomHash)
+                        .putExtra(ChatActivity.EXTRA_SHARE_STATUS_PATH, file.absolutePath)
+                )
+            }
+        }
+    }
+
     private fun showViewers() {
         val current = owner ?: return
         val bundle = current.items.getOrNull(index) ?: return
@@ -588,10 +627,12 @@ class StatusViewerActivity : AppCompatActivity() {
         val popup = android.widget.PopupMenu(this, b.btnStatusMenu)
         if (current.mine) {
             popup.menu.add(0, 1, 0, "👁 مين شاف حالتي واللايكات")
-            popup.menu.add(0, 2, 1, "🗑 حذف الحالة")
+            popup.menu.add(0, 5, 1, "📤 ابعت الحالة لصاحب")
+            popup.menu.add(0, 2, 2, "🗑 حذف الحالة")
         } else {
             popup.menu.add(0, 3, 0, "❤️ لايك")
             popup.menu.add(0, 4, 1, "💬 رد على الحالة")
+            popup.menu.add(0, 5, 2, "📤 ابعت الحالة لصاحب")
         }
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -599,6 +640,7 @@ class StatusViewerActivity : AppCompatActivity() {
                 2 -> deleteCurrent()
                 3 -> toggleLike()
                 4 -> replyToStatus()
+                5 -> shareStatusToPerson()
             }
             true
         }

@@ -21,21 +21,22 @@
     android:paddingVertical="9dp">
 
     <FrameLayout
-        android:layout_width="52dp"
-        android:layout_height="52dp">
+        android:layout_width="60dp"
+        android:layout_height="60dp">
 
-        <!-- The ring: only drawn when there is a status to look at. -->
+        <!-- The ring: only drawn when there is a status to look at.
+             It is bigger than the picture so the glow has room. -->
         <View
             android:id="@+id/viewStatusRing"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
+            android:layout_width="60dp"
+            android:layout_height="60dp"
             android:layout_gravity="center"
             android:background="@drawable/bg_status_ring" />
 
         <TextView
             android:id="@+id/tvStatusAvatar"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
             android:layout_gravity="center"
             android:background="@drawable/bg_avatar_circle"
             android:gravity="center"
@@ -46,8 +47,8 @@
 
         <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/imgStatusAvatar"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
             android:layout_gravity="center"
             android:contentDescription="الصورة الشخصية"
             android:scaleType="centerCrop"

@@ -195,10 +195,9 @@ class StatusesActivity : AppCompatActivity() {
                 }
 
                 // The ring only means something when there IS a status.
+                // A new one glows; a watched one is quiet.
                 b.viewStatusRing.visibility = if (row.hasStatus) View.VISIBLE else View.GONE
-                b.viewStatusRing.setBackgroundResource(
-                    if (row.seen) R.drawable.bg_status_ring_seen else R.drawable.bg_status_ring
-                )
+                b.viewStatusRing.background = StatusRingDrawable(bright = !row.seen)
 
                 b.tvStatusHint.text = when {
                     row.mine && !row.hasStatus -> "اضغط لنشر حالة جديدة"

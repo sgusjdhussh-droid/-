@@ -113,27 +113,22 @@ object StatusPublisher {
         }
     }
 
-    /** How long the status should live. */
-    fun askDuration(
-        activity: AppCompatActivity,
-        content: StatusContent,
-        onReady: (StatusContent, Int) -> Unit
-    ) {
-        val labels = arrayOf("12 ساعة ⏳", "24 ساعة ⏳", "48 ساعة ⏳")
-        val hours = intArrayOf(12, 24, 48)
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("الحالة هتفضل قد إيه؟")
-            .setItems(labels) { _, which -> onReady(content, hours[which]) }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
+    /**
+     * How long a status lives: exactly [STATUS_LIFETIME_HOURS] hours.
+     *
+     * The user is NOT asked — the question was noise, and the answer was
+     * always the same. The server keeps the same number and removes the
+     * expired statuses by itself, so nothing has to be cleaned up by
+     * hand and nobody has to think about it.
+     */
+    const val STATUS_LIFETIME_HOURS: Int = 12
 
     /** Encrypts and uploads the status for the chosen audience only. */
     fun publish(
         activity: AppCompatActivity,
         store: LocalStore,
         content: StatusContent,
-        hours: Int,
+        hours: Int = STATUS_LIFETIME_HOURS,
         onDone: (Boolean) -> Unit = {}
     ) {
         val myHash = store.getMyPhoneHash()
@@ -215,11 +210,7 @@ object StatusPublisher {
                 withContext(Dispatchers.Main) {
                     if (res is ApiResult.Success) {
                         store.addStatusArchive(content.kind, content.text, System.currentTimeMillis())
-                        Toast.makeText(
-                            activity,
-                            "تم نشر حالتك ✓ هتختفي بعد $hours ساعة",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        Toast.makeText(activity, "تم نشر حالتك ✓", Toast.LENGTH_SHORT).show()
                         onDone(true)
                     } else {
                         Toast.makeText(activity, "تعذر نشر الحالة", Toast.LENGTH_SHORT).show()

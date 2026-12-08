@@ -175,6 +175,31 @@ class ChatActivity : AppCompatActivity() {
         else Toast.makeText(this, "يجب السماح بصلاحية الميكروفون لتسجيل رسالة صوتية", Toast.LENGTH_SHORT).show()
     }
 
+    /** The cropped picture of an outgoing message. */
+    private val cropLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val path = res.data?.getStringExtra(CropActivity.EXTRA_RESULT_PATH)
+            if (!path.isNullOrBlank()) {
+                editorOverrideBmp = android.graphics.BitmapFactory.decodeFile(path)
+                sheetPreviewRefresh?.invoke()
+            }
+        }
+    }
+
+    /** The trimmed video of an outgoing message. */
+    private val trimLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val path = res.data?.getStringExtra(VideoTrimActivity.EXTRA_RESULT_PATH)
+            if (!path.isNullOrBlank()) {
+                sendVideo(android.net.Uri.fromFile(java.io.File(path)), showToast = false)
+            }
+        }
+    }
+
     /** The attachment sheet shows the phone's photos — this asks for them. */
     private val galleryPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -290,6 +315,14 @@ class ChatActivity : AppCompatActivity() {
             b.etMessage.setText(draft)
             b.etMessage.setSelection(draft.length)
             updateSendOrMicIcon()
+        }
+
+        // A status that was handed over to this person: it leaves as a
+        // normal message (the picture, the song, the caption).
+        val sharedPath = intent.getStringExtra(EXTRA_SHARE_STATUS_PATH)
+        if (!sharedPath.isNullOrBlank()) {
+            intent.removeExtra(EXTRA_SHARE_STATUS_PATH)
+            sendSharedStatus(sharedPath)
         }
 
         lastRev = store.getLastRev(room.roomHash)
@@ -1243,15 +1276,57 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    /** A video from the phone: it goes as a file with its first frame. */
-    private fun handleSelectedVideo(uri: Uri) = sendVideo(uri, showToast = true)
+    /**
+     * A video from the phone: it goes as a file with its first frame.
+     *
+     * The user is asked first: a long video can be cut with the strip
+     * and the two handles before it goes.
+     */
+    private fun handleSelectedVideo(uri: Uri) {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("🎬 الفيديو")
+            .setMessage("عايز تقص الفيديو الأول؟")
+            .setPositiveButton("✂️ قص الفيديو") { _, _ -> openTrimForVideo(uri) }
+            .setNegativeButton("إرسال زي ما هو") { _, _ -> sendVideo(uri, showToast = true) }
+            .show()
+    }
+
+    /** Copies the picked video into the cache and opens the trimmer. */
+    private fun openTrimForVideo(uri: Uri) {
+        Toast.makeText(this, "جاري تجهيز الفيديو... ✂️", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                try {
+                    val picked = MediaHelper.readUriBytes(
+                        this@ChatActivity, uri, MediaHelper.MAX_VIDEO_BYTES
+                    ) ?: return@withContext null
+                    val f = java.io.File(
+                        cacheDir,
+                        "wesal_chat_video_${System.currentTimeMillis()}.mp4"
+                    )
+                    f.writeBytes(picked.first)
+                    f
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (file == null) {
+                Toast.makeText(this@ChatActivity, "تعذر تجهيز الفيديو للقص", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            trimLauncher.launch(
+                android.content.Intent(this@ChatActivity, VideoTrimActivity::class.java)
+                    .putExtra(VideoTrimActivity.EXTRA_FILE_PATH, file.absolutePath)
+            )
+        }
+    }
 
     /**
      * The video itself goes up in the file chunks, and its first frame
      * travels inside the message: the chat shows the frame, the same
      * progress bar as the pictures and the same X that stops the upload.
      */
-    private fun sendVideo(uri: Uri, showToast: Boolean) {
+    private fun sendVideo(uri: Uri, showToast: Boolean, caption: String = "") {
         if (showToast) Toast.makeText(this, "جاري تجهيز الفيديو...", Toast.LENGTH_SHORT).show()
         // The permission has to outlive this screen: the upload may be
         // retried later (a weak network, a restart).
@@ -1317,7 +1392,7 @@ class ChatActivity : AppCompatActivity() {
                 // the file chunks, and the first frame travels inside the
                 // message so the chat can show it right away.
                 msgType = "file",
-                text = "",
+                text = caption,
                 // The first frame travels with the message: the chat can
                 // show the video before it is downloaded.
                 mediaBase64 = thumb.base64,
@@ -1980,6 +2055,34 @@ class ChatActivity : AppCompatActivity() {
                 }
             }
             root.addView(btnEditPhoto)
+
+            // The professional crop: the frame is dragged and resized,
+            // and the circle is one of the shapes.
+            val btnCropPhoto = com.google.android.material.button.MaterialButton(this).apply {
+                text = "✂️ قص الصورة — مقاس ودائرة"
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(8) }
+                setOnClickListener {
+                    lifecycleScope.launch {
+                        val file = withContext(Dispatchers.IO) {
+                            MediaHelper.copyUriToCacheFile(this@ChatActivity, uri, "wesal_crop_src")
+                        }
+                        if (file == null) {
+                            Toast.makeText(this@ChatActivity, "تعذر تجهيز الصورة للقص", Toast.LENGTH_SHORT).show()
+                        } else {
+                            cropLauncher.launch(
+                                android.content.Intent(this@ChatActivity, CropActivity::class.java)
+                                    .putExtra(
+                                        CropActivity.EXTRA_URI,
+                                        android.net.Uri.fromFile(file).toString()
+                                    )
+                            )
+                        }
+                    }
+                }
+            }
+            root.addView(btnCropPhoto)
         }
         val etOverlay = android.widget.EditText(this).apply {
             hint = "✍️ اكتب كلام على الصورة نفسها (اختياري)"
@@ -2366,6 +2469,107 @@ class ChatActivity : AppCompatActivity() {
                 sendState = SendState.SENDING
             )
             dispatchOptimisticMessage(msg)
+        }
+    }
+
+    /**
+     * Sends a status that was shared with this person.
+     *
+     * The status becomes the message it really is: the song goes as a
+     * song, the picture as a picture, the video as a video and the
+     * voice clip as a voice note. The caption travels with it.
+     */
+    private fun sendSharedStatus(path: String) {
+        val file = java.io.File(path)
+        if (!file.exists()) return
+        val content = StatusShare.readPayload(file) ?: return
+        val caption = content.text.trim()
+        lifecycleScope.launch {
+            // The song of the status rides with it — the same way it
+            // played in the status itself.
+            val track = content.music
+            if (track != null) {
+                store.addRecentTrack(track)
+                dispatchOptimisticMessage(
+                    ChatMessage(
+                        id = 0L, rev = 0L,
+                        clientMsgId = UUID.randomUUID().toString(),
+                        senderDeviceId = deviceId,
+                        msgType = "music",
+                        musicJson = track.toJson().toString(),
+                        createdAtMs = System.currentTimeMillis(),
+                        sendState = SendState.SENDING
+                    )
+                )
+            }
+            when (content.kind) {
+                "photo" -> {
+                    if (content.mediaBase64.isBlank()) {
+                        if (caption.isNotBlank()) sendTextMessage(caption)
+                        return@launch
+                    }
+                    dispatchOptimisticMessage(
+                        ChatMessage(
+                            id = 0L, rev = 0L,
+                            clientMsgId = UUID.randomUUID().toString(),
+                            senderDeviceId = deviceId,
+                            msgType = "image",
+                            text = caption,
+                            mediaBase64 = content.mediaBase64,
+                            mediaMime = content.mediaMime.ifBlank { "image/jpeg" },
+                            createdAtMs = System.currentTimeMillis(),
+                            sendState = SendState.SENDING
+                        )
+                    )
+                }
+                "video" -> {
+                    if (content.mediaBase64.isBlank()) {
+                        if (caption.isNotBlank()) sendTextMessage(caption)
+                        return@launch
+                    }
+                    val bytes = withContext(Dispatchers.Default) {
+                        CryptoManager.decodeBase64(content.mediaBase64)
+                    }
+                    val tmp = withContext(Dispatchers.IO) {
+                        try {
+                            val f = File.createTempFile("wesal_shared_video", ".mp4", cacheDir)
+                            f.writeBytes(bytes)
+                            f
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                    if (tmp == null) {
+                        if (caption.isNotBlank()) sendTextMessage(caption)
+                        return@launch
+                    }
+                    // The video goes up as a file with its first frame —
+                    // exactly like a video picked from the phone.
+                    sendVideo(android.net.Uri.fromFile(tmp), showToast = false, caption = caption)
+                }
+                "voice" -> {
+                    if (content.mediaBase64.isBlank()) {
+                        if (caption.isNotBlank()) sendTextMessage(caption)
+                        return@launch
+                    }
+                    dispatchOptimisticMessage(
+                        ChatMessage(
+                            id = 0L, rev = 0L,
+                            clientMsgId = UUID.randomUUID().toString(),
+                            senderDeviceId = deviceId,
+                            msgType = "voice",
+                            mediaBase64 = content.mediaBase64,
+                            mediaMime = content.mediaMime.ifBlank { "audio/mp4" },
+                            durationSec = content.durationSec,
+                            createdAtMs = System.currentTimeMillis(),
+                            sendState = SendState.SENDING
+                        )
+                    )
+                }
+                else -> {
+                    if (caption.isNotBlank()) sendTextMessage(caption)
+                }
+            }
         }
     }
 
@@ -5800,6 +6004,8 @@ class ChatActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ROOM_HASH = "extra_room_hash"
+        /** The file with a status that is sent onward to this person. */
+        const val EXTRA_SHARE_STATUS_PATH = "extra_share_status_path"
         const val EXTRA_HIGHLIGHT_MSG_ID = "extra_highlight_msg_id"
         const val EXTRA_DRAFT_TEXT = "extra_draft_text"
     }

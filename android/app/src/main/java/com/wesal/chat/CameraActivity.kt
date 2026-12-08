@@ -85,6 +85,8 @@ class CameraActivity : AppCompatActivity() {
     }
 
     private fun startCamera() {
+        b.tvCamLoading.visibility = View.VISIBLE
+        b.tvCamLoading.text = "جاري تشغيل الكاميرا… 📸"
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
             try {
@@ -100,9 +102,20 @@ class CameraActivity : AppCompatActivity() {
                 val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
                 provider.unbindAll()
                 provider.bindToLifecycle(this, selector, preview, imageCapture)
+                // The first frames arrive a moment later: the hint goes
+                // away as soon as the picture is really on screen.
+                b.cameraPreview.postDelayed({ b.tvCamLoading.visibility = View.GONE }, 600)
             } catch (_: Throwable) {
-                Toast.makeText(this, "تعذر تشغيل الكاميرا", Toast.LENGTH_SHORT).show()
-                finish()
+                // Another app may be holding the camera: try the other
+                // lens before giving up.
+                if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                    lensFacing = CameraSelector.LENS_FACING_FRONT
+                    b.tvCamLoading.text = "بجرّب الكاميرا الأمامية…"
+                    startCamera()
+                } else {
+                    b.tvCamLoading.text = "تعذر تشغيل الكاميرا — جرّب من جديد"
+                    Toast.makeText(this, "تعذر تشغيل الكاميرا", Toast.LENGTH_SHORT).show()
+                }
             }
         }, ContextCompat.getMainExecutor(this))
     }

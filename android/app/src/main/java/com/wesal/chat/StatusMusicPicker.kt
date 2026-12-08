@@ -76,6 +76,14 @@ object StatusMusicPicker {
         }
         root.addView(scroller)
 
+        val savedBox = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        root.addView(savedBox, 1)
+
         sheet.setContentView(root)
         Motion.pressAll(root)
 
@@ -167,6 +175,70 @@ object StatusMusicPicker {
             results.addView(row)
         }
 
+        fun savedRow(track: MusicTrack, tag: String) {
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2), dp(4), dp(2), dp(4))
+            }
+            val art = ImageView(activity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundResource(R.drawable.bg_music_art_circle)
+                contentDescription = "صورة الأغنية"
+            }
+            row.addView(art)
+            if (track.artworkUrl.isNotBlank()) {
+                RemoteImageLoader.load(activity.lifecycleScope, track.artworkUrl, art)
+            } else {
+                art.setImageResource(R.drawable.ic_music_note_brand)
+            }
+            val label = if (track.artist.isBlank()) track.title else "${track.title} — ${track.artist}"
+            row.addView(TextView(activity).apply {
+                text = label
+                textSize = 13.5f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(androidx.core.content.ContextCompat.getColor(activity, R.color.text_primary))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { marginStart = dp(10) }
+            })
+            Motion.ripple(row)
+            row.setOnClickListener {
+                AudioPlayerEngine.stopAll()
+                sheet.dismiss()
+                onPicked(track)
+            }
+            savedBox.addView(row)
+        }
+
+        /** The songs the user already saved (favourites first). */
+        fun showSaved() {
+            savedBox.removeAllViews()
+            val store = try { LocalStore(activity) } catch (_: Throwable) { null }
+            val favorites = try { store?.getFavoriteTracks().orEmpty() } catch (_: Throwable) { emptyList() }
+            val recent = try { store?.getRecentTracks().orEmpty() } catch (_: Throwable) { emptyList() }
+            if (favorites.isEmpty() && recent.isEmpty()) return
+            if (favorites.isNotEmpty()) {
+                savedBox.addView(TextView(activity).apply {
+                    text = "⭐ المفضلة"
+                    textSize = 12.5f
+                    setTextColor(androidx.core.content.ContextCompat.getColor(activity, R.color.brand_primary))
+                    setPadding(dp(2), dp(2), dp(2), dp(2))
+                })
+                favorites.forEach { savedRow(it, "fav") }
+            }
+            if (recent.isNotEmpty()) {
+                savedBox.addView(TextView(activity).apply {
+                    text = "🕘 آخر الأغاني"
+                    textSize = 12.5f
+                    setTextColor(androidx.core.content.ContextCompat.getColor(activity, R.color.brand_primary))
+                    setPadding(dp(2), dp(8), dp(2), dp(2))
+                })
+                recent.forEach { savedRow(it, "recent") }
+            }
+        }
+
         fun load() {
             val q = input.text?.toString()?.trim().orEmpty()
             if (q.isBlank()) {
@@ -189,6 +261,13 @@ object StatusMusicPicker {
         input.setOnEditorActionListener { _, _, _ -> load(); true }
         sheet.setOnDismissListener { AudioPlayerEngine.stopAll() }
         sheet.show()
+        // Half of the screen: the song list is big enough to browse.
+        sheet.behavior?.apply {
+            peekHeight = (activity.resources.displayMetrics.heightPixels * 0.62).toInt()
+            isFitToContents = false
+            state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        }
+        showSaved()
         showMessage("اكتب اسم الأغنية أو المطرب وبنجيبلك preview رسمي 🎧")
     }
 }

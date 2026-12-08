@@ -598,13 +598,13 @@
                     android:textSize="15.5sp" />
 
                 <ImageButton
-                    android:id="@+id/btnSticker"
-                    android:layout_width="48dp"
+                    android:id="@+id/btnMusic"
+                    android:layout_width="44dp"
                     android:layout_height="48dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="استيكرات"
-                    android:padding="8dp"
-                    android:src="@drawable/ic_sticker" />
+                    android:contentDescription="أغنية من بحث Wesal"
+                    android:padding="9dp"
+                    android:src="@drawable/ic_music_note" />
 
                 <ImageButton
                     android:id="@+id/btnAttachImage"

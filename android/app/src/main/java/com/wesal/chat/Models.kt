@@ -191,7 +191,9 @@ data class ChatMessage(
     val locLng: Double = 0.0,
     val createdAtMs: Long = System.currentTimeMillis(),
     val sendState: SendState = SendState.SENT,
-    val decryptFailed: Boolean = false
+    val decryptFailed: Boolean = false,
+    /** Local only: how far the picture got on its way up (0..100). */
+    val sendProgress: Int = 0
 ) {
     fun summaryPreview(): String = when {
         callJson.isNotBlank() -> "📞 مكالمة صوتية"

@@ -11,9 +11,11 @@ import android.util.LruCache
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
@@ -55,6 +57,8 @@ class MessagesAdapter(
     private val onVoiceSpeed: (ChatMessage) -> Unit = {},
     private val onReplyClick: (Long) -> Unit,
     private val onRetryClick: (ChatMessage) -> Unit,
+    /** The X on a picture that is still on its way. */
+    private val onCancelSend: (ChatMessage) -> Unit = {},
     private val onSwipeReply: (ChatMessage) -> Unit = {},
     private val onPollVote: (ChatMessage, String) -> Unit = { _, _ -> },
     private val onDoubleTapReact: (ChatMessage) -> Unit = {},
@@ -264,6 +268,10 @@ class MessagesAdapter(
                 tvReplyAuthor = b.tvReplyAuthor,
                 tvReplyText = b.tvReplyText,
                 ivPhoto = b.ivPhoto,
+                photoBox = b.photoBox,
+                sendOverlay = b.sendOverlay,
+                pbSend = b.pbSend,
+                btnCancelSend = b.btnCancelSend,
                 voiceBox = b.voiceBox,
                 btnPlayVoice = b.btnPlayVoice,
                 pbVoice = b.pbVoice,
@@ -367,6 +375,10 @@ class MessagesAdapter(
                 tvReplyAuthor = b.tvReplyAuthor,
                 tvReplyText = b.tvReplyText,
                 ivPhoto = b.ivPhoto,
+                photoBox = null,
+                sendOverlay = null,
+                pbSend = null,
+                btnCancelSend = null,
                 voiceBox = b.voiceBox,
                 btnPlayVoice = b.btnPlayVoice,
                 pbVoice = b.pbVoice,
@@ -406,6 +418,10 @@ class MessagesAdapter(
         tvReplyAuthor: TextView,
         tvReplyText: TextView,
         ivPhoto: ImageView,
+        photoBox: FrameLayout?,
+        sendOverlay: View?,
+        pbSend: ProgressBar?,
+        btnCancelSend: View?,
         voiceBox: LinearLayout,
         btnPlayVoice: ImageButton,
         pbVoice: WaveformView,
@@ -543,9 +559,20 @@ class MessagesAdapter(
                 ContextCompat.getColor(ctx, R.color.bg_surface_elevated)
             )
             val isStickerImg = m.msgType == "sticker"
-            ivPhoto.layoutParams = ivPhoto.layoutParams.apply {
-                width = ((if (isStickerImg) 188 else 230) * density).toInt()
-                height = if (isStickerImg) (188 * density).toInt() else ViewGroup.LayoutParams.WRAP_CONTENT
+            if (photoBox != null) {
+                photoBox.layoutParams = photoBox.layoutParams.apply {
+                    width = ((if (isStickerImg) 188 else 230) * density).toInt()
+                    height = if (isStickerImg) (188 * density).toInt() else ViewGroup.LayoutParams.WRAP_CONTENT
+                }
+                ivPhoto.layoutParams = ivPhoto.layoutParams.apply {
+                    width = ViewGroup.LayoutParams.MATCH_PARENT
+                    height = ViewGroup.LayoutParams.WRAP_CONTENT
+                }
+            } else {
+                ivPhoto.layoutParams = ivPhoto.layoutParams.apply {
+                    width = ((if (isStickerImg) 188 else 230) * density).toInt()
+                    height = if (isStickerImg) (188 * density).toInt() else ViewGroup.LayoutParams.WRAP_CONTENT
+                }
             }
             if (isStickerImg) {
                 bubble.background = null
@@ -609,6 +636,19 @@ class MessagesAdapter(
             ivPhoto.visibility = View.GONE
             ivPhoto.setImageDrawable(null)
             ivPhoto.setOnClickListener(null)
+        }
+
+        // The sending bar: it is on top of my own picture while it is
+        // still going up, and the X stops it right there.
+        val sending = m.sendState == SendState.SENDING && m.sendProgress < 100
+        if (sending && photoBox != null && sendOverlay != null && pbSend != null && btnCancelSend != null) {
+            photoBox.visibility = View.VISIBLE
+            sendOverlay.visibility = View.VISIBLE
+            pbSend.progress = m.sendProgress.coerceIn(0, 100)
+            btnCancelSend.setOnClickListener { onCancelSend(m) }
+        } else {
+            sendOverlay?.visibility = View.GONE
+            btnCancelSend?.setOnClickListener(null)
         }
 
         // Voice note

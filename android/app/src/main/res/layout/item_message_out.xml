@@ -69,18 +69,60 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Image attachment -->
-        <com.google.android.material.imageview.ShapeableImageView
-            android:id="@+id/ivPhoto"
+        <!-- Image attachment (with the sending bar on top of it) -->
+        <FrameLayout
+            android:id="@+id/photoBox"
             android:layout_width="230dp"
             android:layout_height="wrap_content"
             android:layout_marginBottom="4dp"
-            android:adjustViewBounds="true"
-            android:contentDescription="صورة"
-            android:maxHeight="290dp"
-            android:scaleType="centerCrop"
-            android:visibility="gone"
-            app:shapeAppearanceOverlay="@style/Shape.Wesal.ChatImage" />
+            android:visibility="gone">
+
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/ivPhoto"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:adjustViewBounds="true"
+                android:contentDescription="صورة"
+                android:maxHeight="290dp"
+                android:scaleType="centerCrop"
+                android:visibility="gone"
+                app:shapeAppearanceOverlay="@style/Shape.Wesal.ChatImage" />
+
+            <!-- While the picture is on its way: a bar that follows the
+                 real upload, and an X that stops it. -->
+            <LinearLayout
+                android:id="@+id/sendOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#5C000000"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <ProgressBar
+                    android:id="@+id/pbSend"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="130dp"
+                    android:layout_height="6dp"
+                    android:max="100"
+                    android:progress="0"
+                    android:progressBackgroundTint="#66FFFFFF"
+                    android:progressTint="#FFFFFF" />
+
+                <TextView
+                    android:id="@+id/btnCancelSend"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_circle_brand"
+                    android:contentDescription="إلغاء الإرسال"
+                    android:gravity="center"
+                    android:text="✕"
+                    android:textColor="#FFFFFF"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </FrameLayout>
             <TextView
                 android:id="@+id/tvStickerSound"
                 android:layout_width="wrap_content"

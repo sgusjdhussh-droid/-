@@ -4018,7 +4018,7 @@ class ChatActivity : AppCompatActivity() {
     private fun editSentPhoto(msg: ChatMessage) {
         Toast.makeText(this, "جاري فتح الصورة للتعديل...", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) {
+            val file = withContext<java.io.File?>(Dispatchers.IO) {
                 try {
                     val bytes = mediaBytesOf(msg) ?: ByteArray(0)
                     if (bytes.isEmpty()) {
@@ -4756,7 +4756,7 @@ class ChatActivity : AppCompatActivity() {
     private fun openImageViewer(msg: ChatMessage) {
         if (msg.mediaBase64.isEmpty() && msg.mediaFile.isBlank()) return
         lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) {
+            val file = withContext<File?>(Dispatchers.IO) {
                 try {
                     // The picture is either in memory or in its cached
                     // media file.
@@ -4819,6 +4819,8 @@ class ChatActivity : AppCompatActivity() {
                 val bytes = store.cachedMediaBytes(room.roomHash, m.mediaFile)
                 if (bytes != null) {
                     MediaHelper.writeTempAudioBytes(this, k, bytes, m.mediaMime)
+                } else {
+                    null
                 }
             }
         }

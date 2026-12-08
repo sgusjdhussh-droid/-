@@ -26,6 +26,71 @@ object MediaHelper {
     data class CompressedImage(val base64: String, val mime: String, val byteSize: Int)
 
     /**
+     * Puts a captured photo the way the camera showed it.
+     *
+     * The camera hands the picture over in the sensor's own direction
+     * and writes "how do I turn this" into the EXIF data. Plenty of
+     * readers ignore that data — so the picture comes out sideways,
+     * which is exactly what the camera screen looked broken. The file
+     * is therefore turned HERE, once, and saved straight: everybody
+     * who opens it later (the editor, the chat, the status) sees the
+     * picture the user actually took.
+     *
+     * @param mirror true for the front camera: the preview is a mirror,
+     *   so the picture has to be one too.
+     */
+    fun straightenPhoto(file: File, mirror: Boolean): Boolean {
+        return try {
+            val exif = ExifInterface(file.absolutePath)
+            val orientation = exif.getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+            if (orientation == ExifInterface.ORIENTATION_NORMAL && !mirror) return true
+
+            val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return false
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    matrix.postRotate(90f)
+                    matrix.postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    matrix.postRotate(270f)
+                    matrix.postScale(-1f, 1f)
+                }
+                else -> Unit
+            }
+            // The front camera shows a mirror, so the picture is one too.
+            if (mirror) matrix.postScale(-1f, 1f)
+
+            val turned = if (matrix.isIdentity) bitmap
+            else Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            FileOutputStream(file).use { out ->
+                turned.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+            if (turned !== bitmap) bitmap.recycle()
+            // The picture is straight now — the old hint would turn it twice.
+            runCatching {
+                val fixed = ExifInterface(file.absolutePath)
+                fixed.setAttribute(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL.toString()
+                )
+                fixed.saveAttributes()
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
      * Copies a picked content:// URI into a private cache file and
      * returns it. Handing a File (not the picker URI) to other
      * activities avoids read-grant losses between screens.

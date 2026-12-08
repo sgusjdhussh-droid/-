@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
+import android.view.OrientationEventListener
+import android.view.Surface
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -31,11 +33,23 @@ class CameraActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityCameraBinding
     private var imageCapture: ImageCapture? = null
+    private var preview: Preview? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private var lensFacing: Int = CameraSelector.LENS_FACING_BACK
     private var flashOn: Boolean = false
     private var capturedFile: File? = null
     private lateinit var cameraExecutor: ExecutorService
+
+    /**
+     * The way the phone is held right now.
+     *
+     * The camera and the picture have to follow it: without this the
+     * preview can end up sideways (it happened after flipping the
+     * camera), and the picture was saved turned while the screen
+     * showed it straight.
+     */
+    private var targetRotation = Surface.ROTATION_0
+    private var orientationListener: OrientationEventListener? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,6 +103,8 @@ class CameraActivity : AppCompatActivity() {
             insets
         }
 
+        watchOrientation()
+
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
         } else {
@@ -139,16 +155,27 @@ class CameraActivity : AppCompatActivity() {
             try {
                 val provider = providerFuture.get()
                 cameraProvider = provider
-                val preview = Preview.Builder().build().also {
-                    it.surfaceProvider = b.cameraPreview.surfaceProvider
-                }
+                // The direction the phone is held in: the preview AND
+                // the picture follow it, so the photo is the picture the
+                // user saw.
+                targetRotation = b.cameraPreview.display?.rotation ?: Surface.ROTATION_0
+                val previewUseCase = Preview.Builder()
+                    .setTargetRotation(targetRotation)
+                    .build().also {
+                        it.surfaceProvider = b.cameraPreview.surfaceProvider
+                        // The selfie preview is a mirror — the photo
+                        // becomes one as well, so they are the same.
+                        it.setMirrorMode(androidx.camera.core.MirrorMode.MIRROR_MODE_ON_FRONT_ONLY)
+                    }
                 imageCapture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .setTargetRotation(targetRotation)
                     .setFlashMode(if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
                     .build()
                 val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
                 provider.unbindAll()
-                provider.bindToLifecycle(this, selector, preview, imageCapture)
+                provider.bindToLifecycle(this, selector, previewUseCase, imageCapture)
+                preview = previewUseCase
                 // The hint goes away the moment the picture is really
                 // on the screen (not after a fixed delay).
                 waitForFirstFrame()
@@ -204,6 +231,12 @@ class CameraActivity : AppCompatActivity() {
         val options = ImageCapture.OutputFileOptions.Builder(file).build()
         capture.takePicture(options, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                // The picture is put the right way up before anybody
+                // sees it: what the camera showed is what gets saved.
+                MediaHelper.straightenPhoto(
+                    file,
+                    mirror = lensFacing == CameraSelector.LENS_FACING_FRONT
+                )
                 capturedFile = file
                 runOnUiThread { showConfirmMode(file) }
             }
@@ -233,8 +266,44 @@ class CameraActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        orientationListener?.let {
+            try {
+                it.disable()
+            } catch (_: Throwable) {
+            }
+        }
+        orientationListener = null
         super.onDestroy()
         if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
+    }
+
+    /**
+     * Follows the way the phone is held: the camera turns with it, and
+     * the picture is never sideways.
+     */
+    private fun watchOrientation() {
+        if (orientationListener != null) return
+        val listener = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (orientation == ORIENTATION_UNKNOWN) return
+                val rotation = when (orientation) {
+                    in 45..134 -> Surface.ROTATION_270
+                    in 135..224 -> Surface.ROTATION_180
+                    in 225..314 -> Surface.ROTATION_90
+                    else -> Surface.ROTATION_0
+                }
+                if (rotation == targetRotation) return
+                targetRotation = rotation
+                // Both follow the phone right now — no need to rebind.
+                imageCapture?.setTargetRotation(rotation)
+                preview?.setTargetRotation(rotation)
+            }
+        }
+        orientationListener = listener
+        try {
+            listener.enable()
+        } catch (_: Throwable) {
+        }
     }
 
     companion object {

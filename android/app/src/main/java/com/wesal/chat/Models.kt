@@ -155,7 +155,7 @@ data class ChatMessage(
     val rev: Long,
     val clientMsgId: String,
     val senderDeviceId: String,
-    val msgType: String, // "text" | "image" | "voice" | "file"
+    val msgType: String, // "text" | "image" | "video" | "voice" | "file"
     val text: String = "",
     val mediaBase64: String = "",
     val mediaMime: String = "",
@@ -198,6 +198,7 @@ data class ChatMessage(
         isDeleted -> "🚫 رسالة محذوفة"
         decryptFailed -> "🔒 رسالة مشفّرة"
         msgType == "image" -> if (text.isNotBlank()) "📷 $text" else "📷 صورة"
+        msgType == "video" -> "🎬 فيديو"
         msgType == "voice" -> "🎤 رسالة صوتية (${TimeFormatter.formatDuration(durationSec)})"
         msgType == "file" -> "📎 ${fileName.ifBlank { "ملف" }}"
         msgType == "location" -> "📍 موقع"

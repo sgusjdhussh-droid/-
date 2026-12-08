@@ -80,18 +80,37 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Image attachment -->
-        <com.google.android.material.imageview.ShapeableImageView
-            android:id="@+id/ivPhoto"
+        <!-- Image / video attachment -->
+        <FrameLayout
+            android:id="@+id/photoBox"
             android:layout_width="230dp"
             android:layout_height="wrap_content"
             android:layout_marginBottom="4dp"
-            android:adjustViewBounds="true"
-            android:contentDescription="صورة"
-            android:maxHeight="290dp"
-            android:scaleType="centerCrop"
-            android:visibility="gone"
-            app:shapeAppearanceOverlay="@style/Shape.Wesal.ChatImage" />
+            android:visibility="gone">
+
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/ivPhoto"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:adjustViewBounds="true"
+                android:contentDescription="صورة"
+                android:maxHeight="290dp"
+                android:scaleType="centerCrop"
+                android:visibility="gone"
+                app:shapeAppearanceOverlay="@style/Shape.Wesal.ChatImage" />
+
+            <TextView
+                android:id="@+id/tvVideoMark"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_circle_brand"
+                android:gravity="center"
+                android:text="▶"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:visibility="gone" />
+        </FrameLayout>
 
 
         <!-- Voice note player -->

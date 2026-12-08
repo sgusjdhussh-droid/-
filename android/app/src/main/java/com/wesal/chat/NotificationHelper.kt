@@ -354,6 +354,7 @@ object NotificationHelper {
                         dm.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
                         dm.latestDeleted -> "🚫 رسالة محذوفة"
                         dm.latestMsgType == "image" -> "📷 صورة"
+                        dm.latestMsgType == "video" -> "🎬 فيديو"
                         dm.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                         dm.latestMsgType == "file" -> "📎 ملف"
                         dm.latestMsgType == "location" -> "📍 موقع"
@@ -463,6 +464,7 @@ object NotificationHelper {
                         g.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
                         g.latestDeleted -> "🚫 رسالة محذوفة"
                         g.latestMsgType == "image" -> "📷 صورة"
+                        g.latestMsgType == "video" -> "🎬 فيديو"
                         g.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                         g.latestMsgType == "file" -> "📎 ملف"
                         g.latestMsgType == "location" -> "📍 موقع"
@@ -530,6 +532,7 @@ object NotificationHelper {
                 info.latestMsgId <= 0L -> saved.lastPreview
                 info.latestDeleted -> "🚫 رسالة محذوفة"
                 info.latestMsgType == "image" -> "📷 صورة جديدة"
+                info.latestMsgType == "video" -> "🎬 فيديو جديد"
                 info.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                 info.latestMsgType == "file" -> "📎 ملف"
                 info.latestMsgType == "location" -> "📍 موقع"

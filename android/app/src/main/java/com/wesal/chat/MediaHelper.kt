@@ -455,6 +455,27 @@ object MediaHelper {
         canvas.drawBitmap(src, srcRect, dst, paint)
     }
 
+    /**
+     * The first frame of a video, small enough to travel inside the
+     * message: it is what the chat shows before the video is played.
+     */
+    fun videoThumbnail(context: Context, uri: Uri, maxPx: Int = 480): CompressedImage? = try {
+        val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            context.contentResolver.loadThumbnail(uri, android.util.Size(maxPx, maxPx), null)
+        } else {
+            val mm = android.media.MediaMetadataRetriever()
+            try {
+                mm.setDataSource(context, uri)
+                mm.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } finally {
+                try { mm.release() } catch (_: Throwable) { }
+            }
+        }
+        if (bmp == null) null else compressBitmap(context, bmp, maxPx)
+    } catch (_: Throwable) {
+        null
+    }
+
     fun decodeBase64Bitmap(base64: String, maxSizePx: Int = 1024): Bitmap? {
         if (base64.isEmpty()) return null
         return try {

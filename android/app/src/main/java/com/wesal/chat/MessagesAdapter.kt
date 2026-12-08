@@ -53,6 +53,8 @@ class MessagesAdapter(
     private val scope: CoroutineScope,
     private val onLongPress: (ChatMessage) -> Unit,
     private val onImageClick: (ChatMessage) -> Unit,
+    /** Tapping a video opens the player. */
+    private val onVideoClick: (ChatMessage) -> Unit = {},
     private val onVoiceToggle: (ChatMessage) -> Unit,
     private val onVoiceSpeed: (ChatMessage) -> Unit = {},
     private val onReplyClick: (Long) -> Unit,
@@ -271,6 +273,7 @@ class MessagesAdapter(
                 sendOverlay = b.sendOverlay,
                 pbSend = b.pbSend,
                 btnCancelSend = b.btnCancelSend,
+                tvVideoMark = b.tvVideoMark,
                 voiceBox = b.voiceBox,
                 btnPlayVoice = b.btnPlayVoice,
                 pbVoice = b.pbVoice,
@@ -373,10 +376,11 @@ class MessagesAdapter(
                 tvReplyAuthor = b.tvReplyAuthor,
                 tvReplyText = b.tvReplyText,
                 ivPhoto = b.ivPhoto,
-                photoBox = null,
+                photoBox = b.photoBox,
                 sendOverlay = null,
                 pbSend = null,
                 btnCancelSend = null,
+                tvVideoMark = b.tvVideoMark,
                 voiceBox = b.voiceBox,
                 btnPlayVoice = b.btnPlayVoice,
                 pbVoice = b.pbVoice,
@@ -419,6 +423,7 @@ class MessagesAdapter(
         sendOverlay: View?,
         pbSend: ProgressBar?,
         btnCancelSend: View?,
+        tvVideoMark: TextView?,
         voiceBox: LinearLayout,
         btnPlayVoice: ImageButton,
         pbVoice: WaveformView,
@@ -547,7 +552,8 @@ class MessagesAdapter(
         }
 
         // Image attachment
-        if (m.msgType == "image" && m.mediaBase64.isNotEmpty()) {
+        val isVideo = m.msgType == "video"
+        if ((m.msgType == "image" || isVideo) && m.mediaBase64.isNotEmpty()) {
             ivPhoto.visibility = View.VISIBLE
             // Soft themed placeholder while decoding (and behind the
             // photo): never a dark slab on the bubble's side.
@@ -569,6 +575,7 @@ class MessagesAdapter(
                     height = ViewGroup.LayoutParams.WRAP_CONTENT
                 }
             }
+            tvVideoMark?.visibility = if (isVideo) View.VISIBLE else View.GONE
             val key = m.clientMsgId.ifEmpty { "id_${m.id}" }
             ivPhoto.tag = key
             if (m.mediaMime.equals("image/gif", ignoreCase = true)) {
@@ -593,7 +600,9 @@ class MessagesAdapter(
                         (drawable as? android.graphics.drawable.AnimatedImageDrawable)?.start()
                     }
                 }
-                ivPhoto.setOnClickListener { onImageClick(m) }
+                ivPhoto.setOnClickListener {
+                    if (isVideo) onVideoClick(m) else onImageClick(m)
+                }
                 ivPhoto.setOnLongClickListener {
                     onLongPress(m)
                     true
@@ -616,7 +625,9 @@ class MessagesAdapter(
                     }
                 }
             }
-            ivPhoto.setOnClickListener { onImageClick(m) }
+            ivPhoto.setOnClickListener {
+                if (isVideo) onVideoClick(m) else onImageClick(m)
+            }
             ivPhoto.setOnLongClickListener {
                 onLongPress(m)
                 true
@@ -624,6 +635,7 @@ class MessagesAdapter(
             }
         } else {
             ivPhoto.visibility = View.GONE
+            tvVideoMark?.visibility = View.GONE
             ivPhoto.setImageDrawable(null)
             ivPhoto.setOnClickListener(null)
         }

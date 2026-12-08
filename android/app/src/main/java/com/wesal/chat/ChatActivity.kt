@@ -962,6 +962,7 @@ class ChatActivity : AppCompatActivity() {
             scope = lifecycleScope,
             onLongPress = { msg -> showMessageActionsSheet(msg) },
             onImageClick = { msg -> openImageViewer(msg) },
+            onVideoClick = { msg -> handleFileClick(msg) },
             onVoiceToggle = { msg -> toggleVoicePlayback(msg) },
             onVoiceSpeed = { msg -> cycleVoiceSpeed(msg) },
             onReplyClick = { targetId -> jumpToMessage(targetId) },
@@ -1216,18 +1217,40 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    /** A video from the phone: it goes as a normal media message. */
+    /**
+     * A video from the phone: it goes as a video message — the chat
+     * shows its first frame, the same progress bar as the pictures and
+     * the same X that stops the upload.
+     */
     private fun handleSelectedVideo(uri: Uri) {
         Toast.makeText(this, "جاري تجهيز الفيديو...", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
-            val picked = withContext(Dispatchers.IO) {
-                MediaHelper.readUriBytes(this@ChatActivity, uri, MediaHelper.MAX_VIDEO_BYTES)
+            val mime = withContext(Dispatchers.IO) {
+                contentResolver.getType(uri) ?: "video/mp4"
             }
-            val bytes = picked?.first
-            val mime = picked?.second.orEmpty().ifBlank { "video/mp4" }
-            if (bytes == null) {
-                Toast.makeText(this@ChatActivity, "تعذر قراءة الفيديو أو حجمه كبير جداً", Toast.LENGTH_SHORT).show()
+            val thumb = withContext(Dispatchers.IO) {
+                MediaHelper.videoThumbnail(this@ChatActivity, uri)
+            }
+            if (thumb == null) {
+                Toast.makeText(this@ChatActivity, "تعذر تجهيز الفيديو", Toast.LENGTH_SHORT).show()
                 return@launch
+            }
+            var fileName = "video.mp4"
+            var fileSize = 0L
+            withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameIdx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                            val sizeIdx = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                            if (nameIdx >= 0) {
+                                fileName = cursor.getString(nameIdx)?.takeIf { it.isNotBlank() } ?: fileName
+                            }
+                            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) fileSize = cursor.getLong(sizeIdx)
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
             }
             val replySnap = activeReply
             clearReply()
@@ -1236,11 +1259,15 @@ class ChatActivity : AppCompatActivity() {
                 rev = 0L,
                 clientMsgId = UUID.randomUUID().toString(),
                 senderDeviceId = deviceId,
-                msgType = "file",
-                text = "🎬 فيديو",
-                mediaBase64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
+                msgType = "video",
+                text = "",
+                // The first frame travels with the message: the chat can
+                // show the video before it is downloaded.
+                mediaBase64 = thumb.base64,
                 mediaMime = mime,
-                fileName = "video." + (if (mime.contains("mp4")) "mp4" else "bin"),
+                fileName = fileName.take(180),
+                fileSize = fileSize,
+                localFileUri = uri.toString(),
                 reply = replySnap,
                 createdAtMs = System.currentTimeMillis(),
                 sendState = SendState.SENDING
@@ -2383,12 +2410,12 @@ class ChatActivity : AppCompatActivity() {
     private fun uploadMessage(msg: ChatMessage) {
         val job = lifecycleScope.launch {
             coroutineContext[Job]?.let { uploadJobs[msg.clientMsgId] = it }
-            if (msg.msgType == "image") {
+            if (msg.msgType == "image" || msg.msgType == "video") {
                 setSendProgress(msg.clientMsgId, 6)
                 startSendProgress(msg.clientMsgId)
             }
             var prepared = msg
-            if (msg.msgType == "file" && msg.filePath.isBlank()) {
+            if ((msg.msgType == "file" || msg.msgType == "video") && msg.filePath.isBlank()) {
                 val uploaded = withContext(Dispatchers.IO) { prepareFileForUpload(msg) }
                 if (uploaded == null) {
                     val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
@@ -3099,6 +3126,7 @@ class ChatActivity : AppCompatActivity() {
                 val body = when {
                     m.pollQuestion.isNotBlank() -> "📊 استطلاع: ${m.pollQuestion}"
                     m.msgType == "image" -> "📷 صورة" + if (m.text.isNotBlank()) " — ${m.text}" else ""
+                    m.msgType == "video" -> "🎬 فيديو"
                     m.msgType == "voice" -> "🎤 رسالة صوتية (${m.durationSec} ثانية)"
                     m.msgType == "file" -> "📎 ملف: ${m.fileName.ifBlank { "ملف" }} (${FileStorage.formatSize(m.fileSize)})"
 

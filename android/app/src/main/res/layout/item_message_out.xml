@@ -88,6 +88,19 @@
                 android:visibility="gone"
                 app:shapeAppearanceOverlay="@style/Shape.Wesal.ChatImage" />
 
+            <!-- The little play mark on a video. -->
+            <TextView
+                android:id="@+id/tvVideoMark"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_circle_brand"
+                android:gravity="center"
+                android:text="▶"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:visibility="gone" />
+
             <!-- While the picture is on its way: a bar that follows the
                  real upload, and an X that stops it. -->
             <LinearLayout

@@ -17,6 +17,32 @@ ANON_KEY = (
 )
 
 
+def open_url(req, attempts: int = 3, timeout: int = 30):
+    """Opens a URL and retries a few times on a transport hiccup.
+
+    The free-tier REST endpoint sometimes drops a TLS connection or
+    answers 5xx while the instance restarts. That is not a product
+    regression, so the call is retried before it is failed.
+    """
+    last_error: BaseException | None = None
+    for attempt in range(attempts):
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            # 4xx is a real answer from the server: never retry it.
+            if e.code < 500 or attempt == attempts - 1:
+                raise
+            last_error = e
+        except (urllib.error.URLError, ssl.SSLError, TimeoutError, OSError) as e:
+            last_error = e
+            if attempt == attempts - 1:
+                raise
+        time.sleep(3 * (attempt + 1))
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError("urlopen failed without a reason")
+
+
 def rpc(name: str, body: dict, attempts: int = 3) -> dict:
     """Calls an RPC and retries a few times on a transport hiccup.
 
@@ -37,7 +63,7 @@ def rpc(name: str, body: dict, attempts: int = 3) -> dict:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with open_url(req, timeout=20) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             # 4xx is a real answer from the server: never retry it.
@@ -460,7 +486,7 @@ def test_rls_blocked() -> None:
             headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
         )
         try:
-            urllib.request.urlopen(req, timeout=10)
+            open_url(req, timeout=10)
             raise AssertionError(f"Direct SELECT on {table} should be blocked!")
         except urllib.error.HTTPError as exc:
             assert exc.code in (401, 403), f"Expected 401/403 on {table}, got {exc.code}"
@@ -484,16 +510,16 @@ def test_file_chunks_flow() -> None:
         headers={**headers, "Prefer": "resolution=merge-duplicates"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with open_url(req, timeout=30) as resp:
         assert resp.status in (200, 201), f"chunk insert HTTP {resp.status}"
     q = f"?room_hash=eq.{room}&msg_id=eq.{msg}&select=data&order=idx.asc"
     req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{q}", headers=headers)
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with open_url(req, timeout=30) as resp:
         got_rows = json.loads(resp.read())
     got = b"".join(_b64.b64decode(r["data"]) for r in got_rows)
     assert got == blob, "chunk roundtrip mismatch"
     req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{q}", headers=headers, method="DELETE")
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with open_url(req, timeout=30) as resp:
         assert resp.status in (200, 204), f"chunk delete HTTP {resp.status}"
     print("FILE_CHUNKS_ROUNDTRIP_OK")
 
@@ -514,7 +540,7 @@ def test_file_chunks_flow() -> None:
             headers={**headers, "Prefer": "resolution=merge-duplicates"},
             method="POST",
         )
-        with urllib.request.urlopen(r, timeout=30) as resp:
+        with open_url(r, timeout=30) as resp:
             statuses.append(resp.status)
 
     threads = [_th.Thread(target=_post, args=(b,)) for b in batches]
@@ -525,20 +551,20 @@ def test_file_chunks_flow() -> None:
     assert statuses and all(x in (200, 201) for x in statuses), f"parallel upsert {statuses}"
     qi = f"?room_hash=eq.{room}&msg_id=eq.{msg2}&select=idx&order=idx.asc"
     req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{qi}", headers=headers)
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with open_url(req, timeout=30) as resp:
         idxs = [r["idx"] for r in json.loads(resp.read())]
     assert idxs == list(range(len(parts))), f"idx list {idxs}"
     got2 = b""
     for idx in idxs:
         qs = f"?room_hash=eq.{room}&msg_id=eq.{msg2}&idx=eq.{idx}&select=data"
         req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{qs}", headers=headers)
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with open_url(req, timeout=30) as resp:
             rows1 = json.loads(resp.read())
         got2 += _b64.b64decode(rows1[0]["data"])
     assert got2 == blob2, "resumable per-chunk reassembly mismatch"
     qd = f"?room_hash=eq.{room}&msg_id=eq.{msg2}&select=data&order=idx.asc"
     req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{qd}", headers=headers, method="DELETE")
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with open_url(req, timeout=30) as resp:
         assert resp.status in (200, 204), f"chunk2 delete HTTP {resp.status}"
     print("FILE_CHUNKS_PARALLEL_RESUME_OK")
 
@@ -552,7 +578,7 @@ def test_ai_models_endpoint() -> None:
         headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
         method="GET",
     )
-    with urllib.request.urlopen(req, timeout=45) as resp:
+    with open_url(req, timeout=45) as resp:
         assert resp.status == 200, f"ai-models HTTP {resp.status}"
         data = json.loads(resp.read().decode("utf-8"))
     assert data.get("ok") is True, f"ai-models payload: {data}"
@@ -615,7 +641,7 @@ def test_instant_typing_flow() -> None:
                 f"{BASE_URL}/rest/v1/wesal_typing_counters?select=*",
                 headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
             )
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with open_url(req, timeout=20) as resp:
                 body = json.loads(resp.read().decode("utf-8"))
             assert not body, f"the typing counter must not be readable: {body}"
         except urllib.error.HTTPError as exc:

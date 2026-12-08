@@ -39,7 +39,9 @@ class RealtimeSignal(
     private val apiKey: String = AppConfig.SUPABASE_ANON_KEY,
     private val onPing: (roomHash: String) -> Unit,
     /** Raw frame hook — used by the live test to report what the server said. */
-    private val onFrame: (String) -> Unit = {}
+    private val onFrame: (String) -> Unit = {},
+    /** Raw outbound hook — used by the live test to report what we sent. */
+    private val onSend: (String) -> Unit = {}
 ) {
 
     /** channel name -> join ref */
@@ -208,6 +210,10 @@ class RealtimeSignal(
     }
 
     private fun sendRaw(text: String) {
+        try {
+            onSend(text)
+        } catch (_: Throwable) {
+        }
         val ws = socket ?: return
         try {
             ws.send(text)

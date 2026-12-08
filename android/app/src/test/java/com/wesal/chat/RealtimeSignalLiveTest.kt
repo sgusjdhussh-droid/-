@@ -103,7 +103,8 @@ class RealtimeSignalLiveTest {
                 pingedRoom.append(roomHash)
                 latch.countDown()
             },
-            onFrame = { frame -> frames.add(frame) }
+            onFrame = { frame -> frames.add("IN: " + frame) },
+            onSend = { frame -> frames.add("OUT: " + frame) }
         )
         try {
             signal.setTopics(setOf(topic))

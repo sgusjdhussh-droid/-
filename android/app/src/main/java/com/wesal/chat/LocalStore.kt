@@ -985,6 +985,29 @@ class LocalStore(context: Context) {
 
     fun getAiApiKey(): String = prefs.getString(KEY_AI_API_KEY, "").orEmpty()
 
+    /**
+     * The exact model the user picked for their own key (Gemini / Groq).
+     * Falls back to the proven default when nothing was chosen.
+     */
+    fun getAiModel(provider: String, defaultModel: String): String {
+        val key = when (provider) {
+            AiHelper.PROVIDER_GEMINI -> KEY_AI_MODEL_GEMINI
+            AiHelper.PROVIDER_GROQ -> KEY_AI_MODEL_GROQ
+            else -> return defaultModel
+        }
+        return prefs.getString(key, defaultModel).orEmpty().ifBlank { defaultModel }
+    }
+
+    fun setAiModel(provider: String, model: String) {
+        if (model.isBlank()) return
+        val key = when (provider) {
+            AiHelper.PROVIDER_GEMINI -> KEY_AI_MODEL_GEMINI
+            AiHelper.PROVIDER_GROQ -> KEY_AI_MODEL_GROQ
+            else -> return
+        }
+        prefs.edit().putString(key, model).apply()
+    }
+
     fun setAiApiKey(key: String) {
         prefs.edit().putString(KEY_AI_API_KEY, key.trim()).apply()
     }
@@ -1301,6 +1324,8 @@ class LocalStore(context: Context) {
         private const val KEY_SCHEDULED = "scheduled_messages_v1"
         private const val KEY_AI_PROVIDER = "ai_provider"
         private const val KEY_AI_API_KEY = "ai_api_key"
+        private const val KEY_AI_MODEL_GEMINI = "ai_model_gemini"
+        private const val KEY_AI_MODEL_GROQ = "ai_model_groq"
         private const val KEY_AI_HORDE_KEY = "ai_horde_key"
         private const val KEY_GHOST_MODE = "ghost_mode"
         private const val KEY_DAY_CYCLE = "paper_day_cycle"

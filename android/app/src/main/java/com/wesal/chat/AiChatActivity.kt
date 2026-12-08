@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wesal.chat.databinding.ActivityAiChatBinding
 import com.wesal.chat.databinding.ItemAiAiBinding
@@ -28,6 +29,7 @@ import com.wesal.chat.databinding.ItemAiImageBinding
 import com.wesal.chat.databinding.ItemAiProgressBinding
 import com.wesal.chat.databinding.ItemAiTypingBinding
 import com.wesal.chat.databinding.ItemAiUserBinding
+import com.wesal.chat.databinding.SheetAiInfoBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,7 +44,8 @@ class AiChatActivity : AppCompatActivity() {
 
     private sealed interface AiRow {
         data class User(val text: String) : AiRow
-        data class Ai(val text: String) : AiRow
+        /** [source] = the engine that actually answered (blank = not a model answer). */
+        data class Ai(val text: String, val source: String = "") : AiRow
         data class AiImage(val fileName: String, val prompt: String) : AiRow
         data class Generating(val label: String, val pct: Int) : AiRow
         data object Typing : AiRow
@@ -138,6 +141,14 @@ class AiChatActivity : AppCompatActivity() {
                 is AiRow.Ai -> {
                     val vb = ItemAiAiBinding.bind(holder.itemView)
                     vb.tvAiAiText.text = row.text
+                    if (row.source.isBlank()) {
+                        vb.tvAiAiSource.visibility = View.GONE
+                    } else {
+                        vb.tvAiAiSource.visibility = View.VISIBLE
+                        vb.tvAiAiSource.text = "المصدر: ${row.source}"
+                        vb.tvAiAiSource.setOnClickListener { showAiInfoSheet() }
+                        Motion.pressable(vb.tvAiAiSource)
+                    }
                     try {
                         android.text.util.Linkify.addLinks(
                             vb.tvAiAiText, android.text.util.Linkify.WEB_URLS
@@ -381,13 +392,29 @@ class AiChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * The header used to CLAIM one source ("شغال بسيرفر وصال") while a totally
+     * different engine might have answered. Now it shows the real source of
+     * the last answer, and tapping it opens the transparency sheet.
+     */
     private fun updateProviderLabel() {
-        b.tvAiProvider.text = when (store.getAiProvider()) {
-            AiHelper.PROVIDER_GEMINI -> "🌟 مربوط بجوجل Gemini"
-            AiHelper.PROVIDER_GROQ -> "Groq بمفتاحك الخاص 🔑"
-            else -> "⚡ شغال بسيرفر وصال — من غير مفاتيح"
+        val last = AiHelper.sourceLabel(AiHelper.lastSource, AiHelper.lastModel)
+        b.tvAiProvider.text = if (last.isNotBlank()) {
+            "المصدر: $last"
+        } else {
+            when (store.getAiProvider()) {
+                AiHelper.PROVIDER_GEMINI -> "🌟 مربوط بجوجل Gemini"
+                AiHelper.PROVIDER_GROQ -> "Groq بمفتاحك الخاص 🔑"
+                else -> "⚡ مجاني — أونلاين + على جهازك"
+            }
         }
+        b.tvAiProvider.setOnClickListener { showAiInfoSheet() }
     }
+
+    /** Label of the engine that produced the answer we just received. */
+    private fun currentSourceLabel(): String =
+        AiHelper.sourceLabel(AiHelper.lastSource, AiHelper.lastModel)
+            .ifBlank { AiHelper.sourceLabel(AiHelper.SRC_SERVER) }
 
     private fun addRow(row: AiRow) {
         rows.add(row)
@@ -541,12 +568,15 @@ class AiChatActivity : AppCompatActivity() {
             sending = false
             when (res) {
                 is ApiResult.Success -> {
-                    addRow(AiRow.Ai(res.data))
+                    addRow(AiRow.Ai(res.data, currentSourceLabel()))
+                    updateProviderLabel()
                     history.add("ai" to res.data)
                     speakReply(res.data)
                 }
                 // AiHelper never errors by design (local fallback), but stay safe:
-                is ApiResult.Error -> addRow(AiRow.Ai(LocalAi.respond(userText)))
+                is ApiResult.Error -> addRow(
+                    AiRow.Ai(LocalAi.respond(userText), AiHelper.sourceLabel(AiHelper.SRC_LOCAL))
+                )
             }
             store.saveAiHistory(history)
         }
@@ -698,14 +728,82 @@ class AiChatActivity : AppCompatActivity() {
             sending = false
             when (res) {
                 is ApiResult.Success -> {
-                    addRow(AiRow.Ai(res.data))
+                    addRow(AiRow.Ai(res.data, currentSourceLabel()))
+                    updateProviderLabel()
                     history.add("ai" to res.data)
                     speakReply(res.data)
                 }
-                is ApiResult.Error -> addRow(AiRow.Ai(LocalAi.respond(displayText)))
+                is ApiResult.Error -> addRow(
+                    AiRow.Ai(LocalAi.respond(displayText), AiHelper.sourceLabel(AiHelper.SRC_LOCAL))
+                )
             }
             store.saveAiHistory(history)
         }
+    }
+
+    /**
+     * «عن وصال AI»: what answered last time, which model the user's own key
+     * uses, what the assistant can and cannot do, and the fallback order.
+     */
+    private fun showAiInfoSheet() {
+        val dialog = BottomSheetDialog(this)
+        val sb = SheetAiInfoBinding.inflate(layoutInflater)
+        dialog.setContentView(sb.root)
+        Motion.pressAll(sb.root)
+
+        val last = AiHelper.sourceLabel(AiHelper.lastSource, AiHelper.lastModel)
+        sb.tvAiInfoLastSource.text = if (last.isNotBlank()) {
+            "آخر رد جا من: $last"
+        } else {
+            "لسه مفيش رد في المحادثة دي — اسأل حاجة عشان نشوف المصدر الحقيقي."
+        }
+
+        val provider = store.getAiProvider()
+        val usingKey = provider == AiHelper.PROVIDER_GEMINI || provider == AiHelper.PROVIDER_GROQ
+        val hasKey = store.getAiApiKey().isNotBlank()
+        if (usingKey && hasKey) {
+            val current = store.getAiModel(
+                provider,
+                if (provider == AiHelper.PROVIDER_GEMINI) AiHelper.DEFAULT_GEMINI_MODEL
+                else AiHelper.DEFAULT_GROQ_MODEL
+            )
+            sb.tvAiInfoModel.text = current
+            sb.btnAiPickModel.visibility = View.VISIBLE
+            sb.btnAiPickModel.setOnClickListener {
+                showAiModelPicker()
+                dialog.dismiss()
+            }
+        } else {
+            sb.tvAiInfoModel.text = "لسه مفيش مفتاح خاص — لسه بنستخدم المصادر المجانية"
+            sb.btnAiPickModel.visibility = View.GONE
+        }
+
+        dialog.show()
+    }
+
+    /** Lets the user pick the exact model for their own key (real ids only). */
+    private fun showAiModelPicker() {
+        val provider = store.getAiProvider()
+        val models = when (provider) {
+            AiHelper.PROVIDER_GEMINI -> AiHelper.GEMINI_MODELS
+            AiHelper.PROVIDER_GROQ -> AiHelper.GROQ_MODELS
+            else -> return
+        }
+        val current = store.getAiModel(
+            provider,
+            if (provider == AiHelper.PROVIDER_GEMINI) AiHelper.DEFAULT_GEMINI_MODEL
+            else AiHelper.DEFAULT_GROQ_MODEL
+        )
+        val checked = models.indexOf(current)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("اختار النموذج")
+            .setSingleChoiceItems(models.toTypedArray(), checked) { dlg, which ->
+                store.setAiModel(provider, models[which])
+                dlg.dismiss()
+                Toast.makeText(this, "النموذج: ${models[which]}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
     }
 
     private fun showAiSettings() {
@@ -736,13 +834,14 @@ class AiChatActivity : AppCompatActivity() {
     private fun showAiMoreOptions() {
         MaterialAlertDialogBuilder(this)
             .setTitle("إعدادات صاحبك الذكي")
-            .setItems(arrayOf("🧠 اللي فاكره عني", "🔊 صوت الردود والمكالمة", "✏️ اسم صاحبك الذكي", "🎨 مفتاح توليد الصور (أولوية وسرعة)", "🗑️ مسح المحادثة")) { _, which ->
+            .setItems(arrayOf("ℹ️ عن وصال AI (المصدر والنماذج والقدرات)", "🧠 اللي فاكره عني", "🔊 صوت الردود والمكالمة", "✏️ اسم صاحبك الذكي", "🎨 مفتاح توليد الصور (أولوية وسرعة)", "🗑️ مسح المحادثة")) { _, which ->
                 when (which) {
-                    0 -> promptAiMemory()
-                    1 -> promptAiVoiceStyle()
-                    2 -> promptAiName()
-                    3 -> promptHordeKey()
-                    4 -> {
+                    0 -> showAiInfoSheet()
+                    1 -> promptAiMemory()
+                    2 -> promptAiVoiceStyle()
+                    3 -> promptAiName()
+                    4 -> promptHordeKey()
+                    5 -> {
                         history.clear()
                         store.saveAiHistory(history)
                         rows.clear()

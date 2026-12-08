@@ -31,6 +31,59 @@ object AiHelper {
     const val PROVIDER_GEMINI = "gemini"
     const val PROVIDER_GROQ = "groq"
 
+    // ---- Where the last answer REALLY came from (no guessing) ----
+    const val SRC_SERVER = "server"
+    const val SRC_GEMINI = "gemini"
+    const val SRC_GROQ = "groq"
+    const val SRC_LLM7 = "llm7"
+    const val SRC_POLLINATIONS = "pollinations"
+    const val SRC_DUCK = "duckduckgo"
+    const val SRC_LOCAL = "local"
+
+    /** Source of the last answer (see SRC_*). */
+    @Volatile
+    var lastSource: String = ""
+
+    /** Exact model behind the last answer when it is known (else blank). */
+    @Volatile
+    var lastModel: String = ""
+
+    /** Short Arabic label for a source id (used in the UI). */
+    fun sourceLabel(source: String, model: String = ""): String {
+        val base = when (source) {
+            SRC_SERVER -> "سيرفر وصال"
+            SRC_GEMINI -> "Gemini بمفتاحك"
+            SRC_GROQ -> "Groq بمفتاحك"
+            SRC_LLM7 -> "LLM7 مجاني"
+            SRC_POLLINATIONS -> "Pollinations مجاني"
+            SRC_DUCK -> "DuckDuckGo مجاني"
+            SRC_LOCAL -> "على جهازك"
+            else -> ""
+        }
+        if (base.isBlank()) return ""
+        return if (model.isNotBlank()) "$base · $model" else base
+    }
+
+    /**
+     * The exact model ladders the Wesal server actually tries (same list the
+     * Edge Function uses), so the picker offers real ids — not invented ones.
+     */
+    val GROQ_MODELS = listOf(
+        "openai/gpt-oss-120b",
+        "qwen/qwen3.8-27b",
+        "openai/gpt-oss-20b",
+        "allam-2-7b"
+    )
+    val GEMINI_MODELS = listOf(
+        "gemini-3.5-flash-lite",
+        "gemini-3-flash-preview",
+        "gemini-flash-latest",
+        "gemma-4-31b-it",
+        "gemini-2.5-flash"
+    )
+    const val DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+    const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+
     const val SYSTEM_PROMPT =
         "أنت نموذج ذكاء اصطناعي كبير ومتعدد القدرات في مستوى النماذج الأصلية العالمية، شغال جوه تطبيق محادثات اسمه وصال باسم «وصال AI» — صاحب المستخدم ومساعده. اتصرف بكامل قدراتك من غير ما حد يفرض عليك أسلوب أو مواضيع: جاوب على أي سؤال في أي مجال (معرفة، علم، برمجة وكتابة كود كامل، ترجمة، تحليل، تلخيص، أفكار، حسابات، كتابة مقالات ورسائل وقصص) بأقصى دقة وعمق تقدر عليه، وبنفس لغة المستخدم — ولو كتب بالمصري رد بمصري طبيعي زي صاحب جدع، ولو كتب إنجليزي أو أي لغة تانية رد بيها. " +
             "متعتذرش زيادة ومتقولش «كنموذج لغوي» ولا تفتح كلام عن شركات — انت هنا صاحب صاحبك. لو مش متأكد من معلومة قول درجة تأكدك بصراحة وكمّل بأفضل تقدير عندك بدل الصمت. الرد اللي يستاهل يكون منظم بعناوين ونقاط وكود منسق، والسؤال البسيط رد عليه باختصار. " +
@@ -634,31 +687,52 @@ object AiHelper {
         val provider = store.getAiProvider()
         val key = store.getAiApiKey()
         val messages = buildMessages(store, history, newUserText)
+        // Start clean: the label must describe THIS answer, never a stale one.
+        lastSource = ""
+        lastModel = ""
 
         // 1) user's own key first (if configured)
         val keyAnswer: String? = when {
             provider == PROVIDER_GEMINI && key.isNotBlank() ->
-                runCatching { askGemini(messages, key) }.getOrNull()
+                runCatching {
+                    val model = store.getAiModel(PROVIDER_GEMINI, DEFAULT_GEMINI_MODEL)
+                    askGemini(messages, key, model)
+                }.getOrNull()
             provider == PROVIDER_GROQ && key.isNotBlank() ->
                 runCatching {
-                    askOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", key, "llama-3.3-70b-versatile", messages)
+                    val model = store.getAiModel(PROVIDER_GROQ, DEFAULT_GROQ_MODEL)
+                    askOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", key, model, messages)
+                        .also { lastModel = model }
                 }.getOrNull()
             else -> null
         }
-        if (!keyAnswer.isNullOrBlank()) return@withContext ApiResult.Success(keyAnswer.trim())
+        if (!keyAnswer.isNullOrBlank()) {
+            lastSource = if (provider == PROVIDER_GEMINI) SRC_GEMINI else SRC_GROQ
+            return@withContext ApiResult.Success(keyAnswer.trim())
+        }
 
         // 2) Wesal server proxy (developer's keys, server-side) then the free
         // keyless chain: LLM7 anonymous -> Pollinations -> DuckDuckGo -> local.
         // Hard ceiling so the user never stares at "typing" forever.
         val freeAnswer: String? = kotlinx.coroutines.withTimeoutOrNull(28_000L) {
             runCatching { askServerAi(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
-                ?: runCatching { askLlm7(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
-                ?: runCatching { askPollinations(messages, "gpt-oss-20b") }.getOrNull()?.takeIf { it.isNotBlank() }
-                ?: runCatching { askDuckDuckGo(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: runCatching {
+                    askLlm7(messages).also { lastSource = SRC_LLM7; lastModel = "gpt-oss:20b" }
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: runCatching {
+                    askPollinations(messages, "gpt-oss-20b").also {
+                        lastSource = SRC_POLLINATIONS; lastModel = "gpt-oss-20b"
+                    }
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: runCatching {
+                    askDuckDuckGo(messages).also { lastSource = SRC_DUCK; lastModel = "Llama 3.3" }
+                }.getOrNull()?.takeIf { it.isNotBlank() }
         }
         if (!freeAnswer.isNullOrBlank()) return@withContext ApiResult.Success(freeAnswer.trim())
 
         // 3) on-device assistant: always answers, offline & unlimited
+        lastSource = SRC_LOCAL
+        lastModel = ""
         ApiResult.Success(localFallback(newUserText))
     }
 
@@ -767,8 +841,13 @@ object AiHelper {
             ),
             readTimeoutMs = 18_000
         )
-        val answer = JSONObject(raw).optString("answer", "").trim()
+        val obj = JSONObject(raw)
+        val answer = obj.optString("answer", "").trim()
         if (answer.isBlank()) throw RuntimeException("server ai empty")
+        // The server tells us WHICH of its providers answered — we show it
+        // instead of claiming something we cannot prove.
+        lastSource = SRC_SERVER
+        lastModel = obj.optString("provider", "").trim()
         return answer
     }
 
@@ -911,7 +990,7 @@ object AiHelper {
 
     // ---------------- key providers (optional, user's own free key) ----------------
 
-    private fun askGemini(messages: List<Pair<String, String>>, key: String): String {
+    private fun askGemini(messages: List<Pair<String, String>>, key: String, model: String): String {
         val system = messages.firstOrNull { it.first == "system" }?.second.orEmpty()
         val contents = JSONArray()
         for ((role, content) in messages) {
@@ -927,19 +1006,25 @@ object AiHelper {
             }
             put("contents", contents)
         }
-        // Google Gemini: try the current Flash model, then the previous one.
-        val raw = runCatching {
-            httpPostJson(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$key",
-                body
-            )
-        }.getOrElse {
-            httpPostJson(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$key",
-                body
-            )
+        // Google Gemini: the model the user picked, then the safe fallbacks.
+        val ladder = listOf(model, "gemini-2.5-flash", "gemini-2.0-flash").distinct()
+        var raw: String? = null
+        var lastError: Throwable? = null
+        for (candidate in ladder) {
+            try {
+                raw = httpPostJson(
+                    "https://generativelanguage.googleapis.com/v1beta/models/$candidate:generateContent?key=$key",
+                    body
+                )
+                // The model that REALLY answered (not the one we asked for).
+                lastModel = candidate
+                break
+            } catch (e: Throwable) {
+                lastError = e
+            }
         }
-        val root = JSONObject(raw)
+        val rawText = raw ?: throw RuntimeException("gemini failed", lastError)
+        val root = JSONObject(rawText)
         val candidates = root.optJSONArray("candidates") ?: throw RuntimeException("gemini shape")
         val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
             ?: throw RuntimeException("gemini shape")

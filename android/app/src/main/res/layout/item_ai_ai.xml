@@ -31,6 +31,20 @@
         android:textColor="@color/text_on_bubble_in"
         android:textSize="15sp" />
 
+    <!-- Real source of this answer (server / key / free provider / on-device). -->
+    <TextView
+        android:id="@+id/tvAiAiSource"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="4dp"
+        android:layout_marginTop="5dp"
+        android:background="?attr/selectableItemBackground"
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="2dp"
+        android:textColor="@color/text_secondary"
+        android:textSize="10sp"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

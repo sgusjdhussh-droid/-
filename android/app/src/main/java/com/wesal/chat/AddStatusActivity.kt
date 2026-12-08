@@ -75,9 +75,11 @@ class AddStatusActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         b = ActivityAddStatusBinding.inflate(layoutInflater)
+        // The dark canvas reaches every edge of the screen, and the
+        // content (the tool row and the photo grid) stays inside the
+        // safe area.
+        MediaInsets.edgeToEdge(this, canvas = 0xFF0B0814.toInt())
         setContentView(b.root)
-        // Android 15 draws edge to edge: keep the content clear of the
-        // status bar and the gesture bar.
         SafeInsets.apply(b.root)
         Motion.pressAll(b.root)
         store = LocalStore(this)

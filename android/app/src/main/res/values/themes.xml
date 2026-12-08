@@ -45,6 +45,9 @@
         <item name="colorSecondary">#16A34A</item>
     </style>
 
+    <!-- The full-screen surfaces (the status viewer, the status editor):
+         the picture reaches the physical edges of the screen, so the
+         media is never framed by a black band. -->
     <style name="Theme.Wesal.Fullscreen" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">#000000</item>
         <item name="android:statusBarColor">#000000</item>

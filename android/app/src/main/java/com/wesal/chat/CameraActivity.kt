@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
@@ -16,9 +17,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.wesal.chat.databinding.ActivityCameraBinding
 import java.io.File
 import java.util.concurrent.ExecutorService
@@ -42,24 +41,51 @@ class CameraActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setTheme(WesalTheme.themeRes(this))
         b = ActivityCameraBinding.inflate(layoutInflater)
+        // The preview takes the WHOLE window: no black band above or
+        // below it, and the controls sit on top of the picture.
+        MediaInsets.edgeToEdge(this, canvas = Color.BLACK)
         setContentView(b.root)
         Motion.pressAll(b.root)
         cameraExecutor = Executors.newSingleThreadExecutor()
 
-        // The preview takes the WHOLE window: no black band above or
-        // below it, and the controls sit on top of the picture.
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, b.cameraPreview).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
-        }
+        // The padding of the rows is remembered once, so the insets
+        // that arrive again later do not pile up on top of it.
+        val topPadStart = b.camTopRow.paddingLeft
+        val topPadEnd = b.camTopRow.paddingRight
+        val topPadTop = b.camTopRow.paddingTop
+        val topPadBottom = b.camTopRow.paddingBottom
+        val capturePadBottom = b.camCaptureRow.paddingBottom
+        val confirmPadStart = b.camConfirmRow.paddingLeft
+        val confirmPadEnd = b.camConfirmRow.paddingRight
+        val confirmPadBottom = b.camConfirmRow.paddingBottom
         // The controls never sit under the status bar or the gesture
         // bar — they follow the real insets.
         ViewCompat.setOnApplyWindowInsetsListener(b.root) { _, insets ->
-            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            b.camTopRow.setPadding(dp(10), sys.top + dp(8), dp(10), dp(4))
-            b.camCaptureRow.setPadding(0, 0, 0, sys.bottom + dp(10))
-            b.camConfirmRow.setPadding(dp(20), 0, dp(20), sys.bottom + dp(10))
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val top = MediaInsets.topOffset(bars.top, cutout.top)
+            val bottom = MediaInsets.bottomOffset(bars.bottom, cutout.bottom)
+            // In landscape the notch sits on a side: the controls step
+            // aside from it as well.
+            val side = MediaInsets.sideOffset(cutout.left, cutout.right)
+            b.camTopRow.setPadding(
+                topPadStart + side,
+                topPadTop + top,
+                topPadEnd + side,
+                topPadBottom
+            )
+            b.camCaptureRow.setPadding(
+                side,
+                0,
+                side,
+                capturePadBottom + bottom
+            )
+            b.camConfirmRow.setPadding(
+                confirmPadStart + side,
+                0,
+                confirmPadEnd + side,
+                confirmPadBottom + bottom
+            )
             insets
         }
 
@@ -170,8 +196,6 @@ class CameraActivity : AppCompatActivity() {
         }
         b.cameraPreview.postDelayed(hide, 1200)
     }
-
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun takePhoto() {
         val capture = imageCapture ?: return

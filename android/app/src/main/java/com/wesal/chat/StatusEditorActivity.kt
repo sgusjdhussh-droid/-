@@ -84,10 +84,10 @@ class StatusEditorActivity : AppCompatActivity() {
         // The editor keeps the fullscreen dark theme from the manifest:
         // it is a dark canvas, whatever the app accent is.
         b = ActivityStatusEditorBinding.inflate(layoutInflater)
-        setContentView(b.root)
         // The picture stays edge to edge; only the tools move away from
         // the system bars.
-        MediaInsets.edgeToEdge(this, b.root)
+        MediaInsets.edgeToEdge(this, canvas = 0xFF0B0814.toInt())
+        setContentView(b.root)
         applyControlInsets()
         Motion.pressAll(b.root)
         store = LocalStore(this)
@@ -186,36 +186,52 @@ class StatusEditorActivity : AppCompatActivity() {
         val chipMargin =
             (b.musicChip.layoutParams as? android.widget.FrameLayout.LayoutParams)?.bottomMargin ?: 0
         val topPad = b.editorTopBar.paddingTop
+        val topPadStart = b.editorTopBar.paddingLeft
+        val topPadEnd = b.editorTopBar.paddingRight
         val bottomPad = b.editorBottomBar.paddingBottom
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(b.editorRoot) { _, insets ->
             val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             val cutout =
                 insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            val ime =
+                insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
             val top = MediaInsets.topOffset(bars.top, cutout.top)
             val bottom = MediaInsets.bottomOffset(bars.bottom, cutout.bottom)
+            // In landscape the notch sits on a side: the bar steps
+            // aside from it as well.
+            val side = MediaInsets.sideOffset(cutout.left, cutout.right)
             b.editorTopBar.setPadding(
-                b.editorTopBar.paddingLeft,
+                topPadStart + side,
                 topPad + top,
-                b.editorTopBar.paddingRight,
+                topPadEnd + side,
                 b.editorTopBar.paddingBottom
             )
-            // The bottom row stays on the edge of the screen; only its
-            // buttons move up above the gesture bar.
+            // While the keyboard is closed the row stays on the edge of
+            // the screen and only its buttons move above the gesture
+            // bar. While it is open the whole row rides on the
+            // keyboard.
+            val keyboard = ime.bottom
+            b.editorBottomBar.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
+                bottomMargin = keyboard
+            }
             b.editorBottomBar.setPadding(
                 b.editorBottomBar.paddingLeft,
                 b.editorBottomBar.paddingTop,
                 b.editorBottomBar.paddingRight,
-                bottomPad + bottom
+                // The row keeps its own spacing: it either rides on
+                // the keyboard or stands on the edge of the screen.
+                if (keyboard > 0) bottomPad else bottomPad + bottom
             )
+            val lift = MediaInsets.bottomLift(keyboard, bottom)
             b.captionBar.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
-                bottomMargin = MediaInsets.controlMargin(captionMargin, bottom)
+                bottomMargin = MediaInsets.controlMargin(captionMargin, lift)
             }
             // The rows above the caption keep the same spacing.
             b.aiRow.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
-                bottomMargin = MediaInsets.controlMargin(aiMargin, bottom)
+                bottomMargin = MediaInsets.controlMargin(aiMargin, lift)
             }
             b.musicChip.updateLayoutParams<android.widget.FrameLayout.LayoutParams> {
-                bottomMargin = MediaInsets.controlMargin(chipMargin, bottom)
+                bottomMargin = MediaInsets.controlMargin(chipMargin, lift)
             }
             insets
         }

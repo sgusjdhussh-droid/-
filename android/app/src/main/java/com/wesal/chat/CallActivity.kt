@@ -6,6 +6,8 @@ import android.os.Looper
 import android.view.View
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.wesal.chat.databinding.ActivityCallBinding
 
 /**
@@ -28,10 +30,11 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         b = ActivityCallBinding.inflate(layoutInflater)
+        // The call surface fills the whole screen; only the name at
+        // the top and the buttons at the bottom move.
+        MediaInsets.edgeToEdge(this, canvas = 0xFF171126.toInt())
         setContentView(b.root)
-        // Android 15 draws edge to edge: keep the content clear of the
-        // status bar and the gesture bar.
-        SafeInsets.apply(b.root)
+        applyControlInsets()
         Motion.pressAll(b.root)
 
         b.tvCallName.text = CallManager.peerName.ifBlank { "مكالمة" }
@@ -61,6 +64,32 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
 
         CallManager.listener = this
         onCallState(CallManager.state, "")
+    }
+
+    /**
+     * A call is a dark surface, not a picture: the colour reaches
+     * every edge of the screen, and only the text at the top and the
+     * buttons at the bottom step aside for the system bars.
+     */
+    private fun applyControlInsets() {
+        val padTop = b.root.paddingTop
+        val padBottom = b.root.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(b.root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val top = MediaInsets.topOffset(bars.top, cutout.top)
+            val bottom = MediaInsets.bottomOffset(bars.bottom, cutout.bottom)
+            // The column starts below the clock and the buttons end
+            // above the gesture bar.
+            b.root.setPadding(
+                b.root.paddingLeft,
+                padTop + top,
+                b.root.paddingRight,
+                padBottom + bottom
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(b.root)
     }
 
     override fun onDestroy() {

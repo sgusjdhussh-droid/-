@@ -1,6 +1,7 @@
 package com.wesal.chat
 
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
@@ -23,12 +24,31 @@ class ImageViewerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setTheme(WesalTheme.themeRes(this))
         b = ActivityImageViewerBinding.inflate(layoutInflater)
+        // The picture stays edge to edge; only the bar on top of it
+        // moves away from the clock and the notch.
+        MediaInsets.edgeToEdge(this, canvas = Color.BLACK)
         setContentView(b.root)
         Motion.pressAll(b.root)
 
+        // The padding of the bar is remembered once, so the insets
+        // that arrive again later do not pile up on top of it.
+        val barPadStart = b.topOverlay.paddingLeft
+        val barPadEnd = b.topOverlay.paddingRight
+        val barPadTop = b.topOverlay.paddingTop
+        val barPadBottom = b.topOverlay.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(b.topOverlay) { v, insets ->
-            val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            v.setPadding(v.paddingLeft, top + dp(10), v.paddingRight, dp(10))
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val top = MediaInsets.topOffset(bars.top, cutout.top)
+            // In landscape the notch sits on a side: the bar steps
+            // aside from it as well.
+            val side = MediaInsets.sideOffset(cutout.left, cutout.right)
+            v.setPadding(
+                barPadStart + side,
+                barPadTop + top,
+                barPadEnd + side,
+                barPadBottom
+            )
             insets
         }
 
@@ -80,8 +100,6 @@ class ImageViewerActivity : AppCompatActivity() {
             Toast.makeText(this@ImageViewerActivity, msg, Toast.LENGTH_SHORT).show()
         }
     }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
         const val EXTRA_IMAGE_PATH = "extra_image_path"

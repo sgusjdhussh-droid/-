@@ -8,6 +8,10 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updateLayoutParams
+import android.widget.FrameLayout
 import com.wesal.chat.databinding.ActivityVoiceStatusBinding
 
 /**
@@ -44,10 +48,11 @@ class VoiceStatusActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         b = ActivityVoiceStatusBinding.inflate(layoutInflater)
+        // The dark surface fills the whole screen; only the controls
+        // move away from the status bar and the gesture bar.
+        MediaInsets.edgeToEdge(this, canvas = 0xFF0B0814.toInt())
         setContentView(b.root)
-        // Android 15 draws edge to edge: keep the content clear of the
-        // status bar and the gesture bar.
-        SafeInsets.apply(b.root)
+        applyControlInsets()
         Motion.pressAll(b.root)
         store = LocalStore(this)
 
@@ -63,6 +68,39 @@ class VoiceStatusActivity : AppCompatActivity() {
             b.voiceRecord.isEnabled = false
             askMic()
         }
+    }
+
+    /**
+     * The record screen is a plain dark surface, not a picture: the
+     * background reaches every edge, and only the close button and the
+     * permission box step aside for the system bars.
+     */
+    private fun applyControlInsets() {
+        val topPad = b.voiceTopBar.paddingTop
+        val topPadStart = b.voiceTopBar.paddingLeft
+        val topPadEnd = b.voiceTopBar.paddingRight
+        val boxMargin =
+            (b.voicePermissionBox.layoutParams as? FrameLayout.LayoutParams)?.bottomMargin ?: 0
+        ViewCompat.setOnApplyWindowInsetsListener(b.root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val top = MediaInsets.topOffset(bars.top, cutout.top)
+            val bottom = MediaInsets.bottomOffset(bars.bottom, cutout.bottom)
+            // In landscape the notch sits on a side: the bar steps
+            // aside from it as well.
+            val side = MediaInsets.sideOffset(cutout.left, cutout.right)
+            b.voiceTopBar.setPadding(
+                topPadStart + side,
+                topPad + top,
+                topPadEnd + side,
+                b.voiceTopBar.paddingBottom
+            )
+            b.voicePermissionBox.updateLayoutParams<FrameLayout.LayoutParams> {
+                bottomMargin = MediaInsets.controlMargin(boxMargin, bottom)
+            }
+            insets
+        }
+        ViewCompat.requestApplyInsets(b.root)
     }
 
     private fun hasMic(): Boolean =

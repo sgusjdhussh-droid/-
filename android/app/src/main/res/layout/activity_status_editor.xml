@@ -26,12 +26,6 @@
         android:layout_gravity="center"
         android:visibility="gone" />
 
-    <!-- text overlays live here -->
-    <FrameLayout
-        android:id="@+id/overlayLayer"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
-
     <!-- the shade that keeps the clock and the tools readable -->
     <View
         android:id="@+id/editorTopScrim"
@@ -39,6 +33,12 @@
         android:layout_height="150dp"
         android:layout_gravity="top"
         android:background="@drawable/bg_status_top_scrim" />
+
+    <!-- text overlays live here -->
+    <FrameLayout
+        android:id="@+id/overlayLayer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 
     <LinearLayout
         android:id="@+id/editorTopBar"

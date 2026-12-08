@@ -203,6 +203,22 @@ class OverhaulTest {
         // The same for the gesture bar at the bottom.
         assertEquals(24, MediaInsets.bottomOffset(navigationBar = 24, cutout = 0))
         assertEquals(40, MediaInsets.bottomOffset(navigationBar = 24, cutout = 40))
+        // In landscape the notch sits on a side: the controls that
+        // span the width step aside from it.
+        assertEquals(0, MediaInsets.sideOffset(cutoutLeft = 0, cutoutRight = 0))
+        assertEquals(48, MediaInsets.sideOffset(cutoutLeft = 48, cutoutRight = 0))
+        assertEquals(48, MediaInsets.sideOffset(cutoutLeft = 0, cutoutRight = 48))
+    }
+
+    @Test
+    fun theBottomControlsRideOnTheKeyboardWhileItIsOpen() {
+        // Keyboard closed: the gesture bar is the reference.
+        assertEquals(24, MediaInsets.bottomLift(keyboard = 0, navigationBar = 24))
+        // Keyboard open: the keyboard is the reference, and it is
+        // always the taller of the two.
+        assertEquals(420, MediaInsets.bottomLift(keyboard = 420, navigationBar = 24))
+        // A keyboard that has not reported yet never hides the bar.
+        assertEquals(24, MediaInsets.bottomLift(keyboard = 0, navigationBar = 24))
     }
 
     @Test

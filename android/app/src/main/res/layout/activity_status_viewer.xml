@@ -28,6 +28,14 @@
         android:layout_gravity="center"
         android:visibility="gone" />
 
+    <!-- the shade that keeps the clock and the name readable -->
+    <View
+        android:id="@+id/statusTopScrim"
+        android:layout_width="match_parent"
+        android:layout_height="150dp"
+        android:layout_gravity="top"
+        android:background="@drawable/bg_status_top_scrim" />
+
     <TextView
         android:id="@+id/tvStatusText"
         android:layout_width="match_parent"
@@ -58,14 +66,6 @@
             android:layout_height="match_parent"
             android:layout_weight="1" />
     </LinearLayout>
-
-    <!-- the shade that keeps the clock and the name readable -->
-    <View
-        android:id="@+id/statusTopScrim"
-        android:layout_width="match_parent"
-        android:layout_height="150dp"
-        android:layout_gravity="top"
-        android:background="@drawable/bg_status_top_scrim" />
 
     <LinearLayout
         android:id="@+id/statusTopBar"

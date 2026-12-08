@@ -43,10 +43,10 @@ class StatusViewerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setTheme(WesalTheme.themeRes(this))
         b = ActivityStatusViewerBinding.inflate(layoutInflater)
-        setContentView(b.root)
         // The status itself stays edge to edge (it is a photo or a
         // video): only the controls move away from the system bars.
-        MediaInsets.edgeToEdge(this, b.root)
+        MediaInsets.edgeToEdge(this, canvas = 0xFF0B0814.toInt())
+        setContentView(b.root)
         applyControlInsets()
         Motion.pressAll(b.root)
         store = LocalStore(this)
@@ -122,6 +122,8 @@ class StatusViewerActivity : AppCompatActivity() {
         val musicMargin =
             (b.statusMusicPanel.layoutParams as? FrameLayout.LayoutParams)?.topMargin ?: 0
         val topPad = b.statusTopBar.paddingTop
+        val topPadStart = b.statusTopBar.paddingLeft
+        val topPadEnd = b.statusTopBar.paddingRight
         val actionsPadBottom = b.statusActionsBar.paddingBottom
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(b.statusRoot) { _, insets ->
             val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
@@ -129,10 +131,13 @@ class StatusViewerActivity : AppCompatActivity() {
                 insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout())
             val top = MediaInsets.topOffset(bars.top, cutout.top)
             val bottom = MediaInsets.bottomOffset(bars.bottom, cutout.bottom)
+            // In landscape the notch sits on a side: the bar steps
+            // aside from it as well.
+            val side = MediaInsets.sideOffset(cutout.left, cutout.right)
             b.statusTopBar.setPadding(
-                b.statusTopBar.paddingLeft,
+                topPadStart + side,
                 topPad + top,
-                b.statusTopBar.paddingRight,
+                topPadEnd + side,
                 b.statusTopBar.paddingBottom
             )
             b.statusMusicPanel.updateLayoutParams<FrameLayout.LayoutParams> {

@@ -120,7 +120,9 @@ class OverhaulTest {
             rev = 0L,
             clientMsgId = "v1",
             senderDeviceId = "d1",
-            msgType = "video",
+            // The server only knows these types: a video is a file whose
+            // first frame travels inside the message.
+            msgType = "file",
             mediaBase64 = "QUJD",
             mediaMime = "video/mp4",
             fileName = "clip.mp4",
@@ -134,6 +136,7 @@ class OverhaulTest {
         assertEquals("video/mp4", payload.optString("mm"))
         assertEquals("rooms/x/v1.bin", payload.optString("fp"))
         assertEquals(1234L, payload.optLong("fs"))
+        assertEquals("file", payload.optString("k"))
         assertTrue(msg.summaryPreview().contains("فيديو"))
     }
 

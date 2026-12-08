@@ -552,7 +552,9 @@ class MessagesAdapter(
         }
 
         // Image attachment
-        val isVideo = m.msgType == "video"
+        // A video is a file whose first frame travels with it: the chat
+        // shows the frame and a play mark, and the tap opens the video.
+        val isVideo = m.msgType == "file" && m.mediaMime.startsWith("video/", ignoreCase = true)
         if ((m.msgType == "image" || isVideo) && m.mediaBase64.isNotEmpty()) {
             ivPhoto.visibility = View.VISIBLE
             // The box around the picture (and the play mark of a video).
@@ -765,7 +767,7 @@ class MessagesAdapter(
                 }
                 ivPhoto.setOnClickListener { onMusicToggle(m) }
             }
-        } else if (m.msgType == "file") {
+        } else if (m.msgType == "file" && !isVideo) {
             fileBox.visibility = View.VISIBLE
             val mime = m.mediaMime.lowercase()
             tvFileIcon.text = when {

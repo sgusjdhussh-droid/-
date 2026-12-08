@@ -1269,7 +1269,10 @@ class ChatActivity : AppCompatActivity() {
                 rev = 0L,
                 clientMsgId = UUID.randomUUID().toString(),
                 senderDeviceId = deviceId,
-                msgType = "video",
+                // The server knows "file": the video itself goes up in
+                // the file chunks, and the first frame travels inside the
+                // message so the chat can show it right away.
+                msgType = "file",
                 text = "",
                 // The first frame travels with the message: the chat can
                 // show the video before it is downloaded.
@@ -2417,13 +2420,13 @@ class ChatActivity : AppCompatActivity() {
     private fun uploadMessage(msg: ChatMessage) {
         val job = lifecycleScope.launch {
             coroutineContext[Job]?.let { uploadJobs[msg.clientMsgId] = it }
-            if (msg.msgType == "image" || msg.msgType == "video") {
+            if (msg.msgType == "image" || msg.msgType == "file") {
                 // The bar starts at the real bytes that went out, not at
                 // a clock: the chunks and the request body report it.
                 setSendProgress(msg.clientMsgId, 4)
             }
             var prepared = msg
-            if ((msg.msgType == "file" || msg.msgType == "video") && msg.filePath.isBlank()) {
+            if (msg.msgType == "file" && msg.filePath.isBlank()) {
                 val uploaded = withContext(Dispatchers.IO) {
                     prepareFileForUpload(
                         msg,
@@ -2454,6 +2457,9 @@ class ChatActivity : AppCompatActivity() {
                 val key = getOrDeriveKey()
                 CryptoManager.encryptString(prepared.toPayloadJson(), key)
             }
+            // Only the messages that show a bar care about the bytes.
+            val showsProgress = prepared.msgType == "image" ||
+                (prepared.msgType == "file" && prepared.mediaMime.startsWith("video/", ignoreCase = true))
             when (val res = SupabaseApi.sendMessage(
                 roomHash = room.roomHash,
                 deviceId = deviceId,
@@ -2461,10 +2467,14 @@ class ChatActivity : AppCompatActivity() {
                 msgType = prepared.msgType,
                 payloadEnc = encrypted,
                 // The bytes that really went out, not the clock.
-                onProgress = { part ->
-                    val base = if (prepared.msgType == "image" || prepared.msgType == "video") 10 else 12
-                    setSendProgress(prepared.clientMsgId, (base + part * (96 - base)).toInt().coerceIn(base, 96))
-                }
+                onProgress = if (showsProgress) {
+                    { part ->
+                        setSendProgress(
+                            prepared.clientMsgId,
+                            (10 + part * 86f).toInt().coerceIn(10, 96)
+                        )
+                    }
+                } else null
             )) {
                 is ApiResult.Success -> {
                     val saved = res.data
@@ -3147,7 +3157,7 @@ class ChatActivity : AppCompatActivity() {
                 val body = when {
                     m.pollQuestion.isNotBlank() -> "📊 استطلاع: ${m.pollQuestion}"
                     m.msgType == "image" -> "📷 صورة" + if (m.text.isNotBlank()) " — ${m.text}" else ""
-                    m.msgType == "video" -> "🎬 فيديو"
+                    m.msgType == "file" && m.mediaMime.startsWith("video/", ignoreCase = true) -> "🎬 فيديو"
                     m.msgType == "voice" -> "🎤 رسالة صوتية (${m.durationSec} ثانية)"
                     m.msgType == "file" -> "📎 ملف: ${m.fileName.ifBlank { "ملف" }} (${FileStorage.formatSize(m.fileSize)})"
 

@@ -74,7 +74,14 @@ class GroupsActivity : AppCompatActivity() {
                 chatLabel = "💬 فتح"
             )
         }
-        b.tvGroupsEmpty.visibility = if (groups.isEmpty()) View.VISIBLE else View.GONE
+        UiKit.bindEmptyState(
+            b.emptyGroups,
+            R.drawable.ic_group,
+            "لسه مفيش مجموعات",
+            "اعمل أول مجموعة وادعي أصحابك — الكلام كله في مكان واحد ومحدش بيشوف غيركم.",
+            "إنشاء مجموعة"
+        ) { b.btnCreateGroupTop.performClick() }
+        b.emptyGroups.root.visibility = if (groups.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun openGroup(roomHash: String) {

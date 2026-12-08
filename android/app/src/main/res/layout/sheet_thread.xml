@@ -36,16 +36,11 @@
         android:textColor="@color/text_primary"
         android:textSize="13.5sp" />
 
-    <TextView
-        android:id="@+id/tvThreadEmpty"
+    <include
+        android:id="@+id/emptyThread"
+        layout="@layout/view_empty_state"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
-        android:gravity="center"
-        android:text="لسه مفيش ردود في الخيط ده — اكتب أول رد 🧵"
-        android:textColor="@color/text_secondary"
-        android:textSize="13sp"
-        android:visibility="gone" />
+        android:layout_height="wrap_content" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvThread"

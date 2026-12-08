@@ -9,12 +9,42 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.TextView
+import com.wesal.chat.databinding.ViewEmptyStateBinding
 
 /**
  * Premium UI helpers: motion (respecting system reduced-motion) and avatar gradients.
  * Everything here is visual-only and deliberately lightweight.
  */
 object UiKit {
+
+    /**
+     * Fill the unified empty-state block (view_empty_state.xml).
+     * Every empty screen in Wesal uses this one component, so the look
+     * (icon circle + headline + one line + optional action) never drifts.
+     */
+    fun bindEmptyState(
+        b: ViewEmptyStateBinding,
+        icon: Int,
+        title: String,
+        sub: String = "",
+        actionLabel: String = "",
+        onAction: (() -> Unit)? = null
+    ) {
+        b.emptyIcon.setImageResource(icon)
+        b.emptyTitle.text = title
+        b.emptySub.text = sub
+        b.emptySub.visibility = if (sub.isBlank()) View.GONE else View.VISIBLE
+        if (actionLabel.isBlank() || onAction == null) {
+            b.emptyAction.visibility = View.GONE
+        } else {
+            b.emptyAction.visibility = View.VISIBLE
+            b.emptyAction.text = actionLabel
+            b.emptyAction.setOnClickListener { onAction() }
+            // The action may be bound after the screen-wide motion sweep,
+            // so give it the press feedback explicitly.
+            Motion.pressable(b.emptyAction)
+        }
+    }
 
     /** True when the user/system allows animations (animator duration scale > 0). */
     fun animationsEnabled(context: Context): Boolean {

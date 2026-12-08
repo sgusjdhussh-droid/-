@@ -516,13 +516,14 @@
                         android:orientation="vertical"
                         android:padding="22dp">
 
-                        <TextView
-                            android:layout_width="60dp"
-                            android:layout_height="60dp"
+                        <ImageView
+                            android:layout_width="56dp"
+                            android:layout_height="56dp"
                             android:background="@drawable/bg_circle_brand"
-                            android:gravity="center"
-                            android:text="📱"
-                            android:textSize="28sp" />
+                            android:contentDescription="@null"
+                            android:padding="15dp"
+                            android:src="@drawable/ic_phone_device"
+                            app:tint="@color/white" />
 
                         <TextView
                             android:layout_width="wrap_content"

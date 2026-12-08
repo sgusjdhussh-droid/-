@@ -33,6 +33,10 @@ class PeopleActivity : AppCompatActivity() {
     private lateinit var b: ActivityPeopleBinding
     private lateinit var store: LocalStore
 
+    /** The three tabs (friends / discover / contacts) — needed by the
+     *  empty-state actions that jump straight to another tab. */
+    private lateinit var tabs: List<Pair<TextView, View>>
+
     // ---- friends tab state ----
     private val peopleByHash = HashMap<String, PhoneUser>()
     private val friendsAdapter = PeopleAdapter(
@@ -84,35 +88,11 @@ class PeopleActivity : AppCompatActivity() {
 
         b.btnPeopleBack.setOnClickListener { finish() }
 
-        val tabs = listOf(
+        tabs = listOf(
             b.tabFriendsPpl to b.friendsBox,
             b.tabDiscoverPpl to b.discoverBox,
             b.tabContactsPpl to b.contactsBox
         )
-        fun selectTab(selected: TextView) {
-            for ((tab, box) in tabs) {
-                val active = tab == selected
-                box.visibility = if (active) View.VISIBLE else View.GONE
-                tab.setBackgroundResource(if (active) R.drawable.bg_nav_active else 0)
-                tab.setTextColor(
-                    ContextCompat.getColor(
-                        this,
-                        if (active) R.color.brand_primary else R.color.text_secondary
-                    )
-                )
-            }
-            when (selected) {
-                b.tabDiscoverPpl -> if (!discoverLoaded) {
-                    discoverLoaded = true
-                    loadDirectory()
-                }
-                b.tabContactsPpl -> if (!contactsLoaded) {
-                    contactsLoaded = true
-                    updateContactsPermissionUi()
-                    if (hasContactsPermission()) syncContactsTab()
-                }
-            }
-        }
         for ((tab, _) in tabs) {
             Motion.pressable(tab)
             tab.setOnClickListener {
@@ -226,7 +206,14 @@ class PeopleActivity : AppCompatActivity() {
             )
         }
         friendsAdapter.rows = rows
-        b.tvPeopleEmpty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        UiKit.bindEmptyState(
+            b.emptyFriends,
+            R.drawable.ic_contacts,
+            "لسه مفيش أصدقاء",
+            "أول حد يربط رقمه برقمك هيظهر هنا على طول — الربط بيحصل أوتوماتيك من غير ما تعمل حاجة.",
+            "اكتشف أصدقاء"
+        ) { selectTab(b.tabDiscoverPpl) }
+        b.emptyFriends.root.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun loadRequests() {
@@ -357,13 +344,55 @@ class PeopleActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Switch tabs (also used by the unified empty-state action buttons). */
+    private fun selectTab(selected: TextView) {
+        for ((tab, box) in tabs) {
+            val active = tab == selected
+            box.visibility = if (active) View.VISIBLE else View.GONE
+            tab.setBackgroundResource(if (active) R.drawable.bg_nav_active else 0)
+            tab.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    if (active) R.color.brand_primary else R.color.text_secondary
+                )
+            )
+        }
+        when (selected) {
+            b.tabDiscoverPpl -> if (!discoverLoaded) {
+                discoverLoaded = true
+                loadDirectory()
+            }
+            b.tabContactsPpl -> if (!contactsLoaded) {
+                contactsLoaded = true
+                updateContactsPermissionUi()
+                if (hasContactsPermission()) syncContactsTab()
+            }
+        }
+    }
+
+    /** The phone-number sign-up lives on the home screen — send the user there. */
+    private fun openRegistration() {
+        Toast.makeText(this, "سجّل رقمك من الشاشة الرئيسية", Toast.LENGTH_SHORT).show()
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        )
+        finish()
+    }
+
     // ---------------- discover tab ----------------
 
     private fun loadDirectory() {
         if (!store.isPhoneRegistered()) {
             b.pbDiscover.visibility = View.GONE
-            b.tvDiscoverEmpty.text = "سجّل برقم هاتفك الأول عشان تكتشف أصدقاء"
-            b.tvDiscoverEmpty.visibility = View.VISIBLE
+            UiKit.bindEmptyState(
+                b.emptyDiscover,
+                R.drawable.ic_discover,
+                "اكتشف ناس وصال",
+                "سجّل برقم هاتفك الأول، وبعدها هتشوف كل اللي على وصال وتبعتلهم طلب صداقة.",
+                "سجّل رقمك"
+            ) { openRegistration() }
+            b.emptyDiscover.root.visibility = View.VISIBLE
             return
         }
         lifecycleScope.launch {
@@ -375,8 +404,14 @@ class PeopleActivity : AppCompatActivity() {
                 }
                 is ApiResult.Error -> {
                     b.pbDiscover.visibility = View.GONE
-                    b.tvDiscoverEmpty.text = "تعذر تحميل القائمة — اتأكد من الإنترنت وارجع تاني"
-                    b.tvDiscoverEmpty.visibility = View.VISIBLE
+                    UiKit.bindEmptyState(
+                        b.emptyDiscover,
+                        R.drawable.ic_discover,
+                        "مش قادرين نحمّل القائمة",
+                        "اتأكد من اتصالك بالإنترنت وجرّب تاني.",
+                        "إعادة المحاولة"
+                    ) { loadDirectory() }
+                    b.emptyDiscover.root.visibility = View.VISIBLE
                 }
             }
         }
@@ -413,8 +448,33 @@ class PeopleActivity : AppCompatActivity() {
                 actionEnabled = user.relation == "none" || user.relation == "pending_in"
             )
         }
-        b.tvDiscoverEmpty.visibility = if (filtered.isEmpty() && allUsers.isNotEmpty()) View.VISIBLE else View.GONE
-        if (filtered.isEmpty() && allUsers.isNotEmpty()) b.tvDiscoverEmpty.text = "مفيش نتائج للبحث ده"
+        // A not-yet-registered user keeps the sign-up empty state even if
+        // they type in the search box — otherwise the screen goes blank.
+        if (!store.isPhoneRegistered()) {
+            UiKit.bindEmptyState(
+                b.emptyDiscover,
+                R.drawable.ic_discover,
+                "اكتشف ناس وصال",
+                "سجّل برقم هاتفك الأول، وبعدها هتشوف كل اللي على وصال وتبعتلهم طلب صداقة.",
+                "سجّل رقمك"
+            ) { openRegistration() }
+            b.emptyDiscover.root.visibility = View.VISIBLE
+            return
+        }
+        val discoverEmpty = filtered.isEmpty() && allUsers.isNotEmpty()
+        if (discoverEmpty) {
+            UiKit.bindEmptyState(
+                b.emptyDiscover,
+                R.drawable.ic_search,
+                "مفيش نتائج",
+                "مفيش حد بالاسم ده. جرّب اسم تاني أو الرقم.",
+                "مسح البحث"
+            ) {
+                b.etDiscoverSearch.setText("")
+                renderDiscover("")
+            }
+        }
+        b.emptyDiscover.root.visibility = if (discoverEmpty) View.VISIBLE else View.GONE
     }
 
     private fun sendRequest(user: DirectoryUser) {
@@ -466,7 +526,7 @@ class PeopleActivity : AppCompatActivity() {
         }
         b.btnGrantContacts.visibility = View.GONE
         b.pbContactsPpl.visibility = View.VISIBLE
-        b.contactsEmptyPpl.visibility = View.GONE
+        b.emptyContactsPpl.root.visibility = View.GONE
         b.contactsListPpl.removeAllViews()
         lifecycleScope.launch {
             val myPhoneHash = store.getMyPhoneHash()
@@ -475,7 +535,13 @@ class PeopleActivity : AppCompatActivity() {
             )
             if (contacts.hashToName.isEmpty()) {
                 b.pbContactsPpl.visibility = View.GONE
-                b.contactsEmptyPpl.visibility = View.VISIBLE
+                UiKit.bindEmptyState(
+                    b.emptyContactsPpl,
+                    R.drawable.ic_contacts,
+                    "مفيش حد من جهات اتصالك على وصال",
+                    "ابعتلهم التطبيق من «دعوة صديق» وهتظهروا عند بعض تلقائياً."
+                )
+                b.emptyContactsPpl.root.visibility = View.VISIBLE
                 return@launch
             }
             when (val res = SupabaseApi.syncContacts(myPhoneHash, store.getAuthTokenHash(), contacts.hashToName.keys.toList())) {
@@ -483,8 +549,13 @@ class PeopleActivity : AppCompatActivity() {
                     b.pbContactsPpl.visibility = View.GONE
                     val matches = res.data
                     if (matches.isEmpty()) {
-                        b.contactsEmptyPpl.text = "مفيش حد من جهات اتصالك سجّل على وصال لسه.\nابعتلهم التطبيق من «دعوة صديق» وهتظهروا عند بعض تلقائياً!"
-                        b.contactsEmptyPpl.visibility = View.VISIBLE
+                        UiKit.bindEmptyState(
+                            b.emptyContactsPpl,
+                            R.drawable.ic_contacts,
+                            "مفيش حد من جهات اتصالك على وصال",
+                            "ابعتلهم التطبيق من «دعوة صديق» وهتظهروا عند بعض تلقائياً."
+                        )
+                        b.emptyContactsPpl.root.visibility = View.VISIBLE
                         return@launch
                     }
                     val contactMatches = matches.map { user ->

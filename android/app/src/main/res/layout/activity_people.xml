@@ -139,17 +139,11 @@
                     android:orientation="vertical" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/tvPeopleEmpty"
+            <include
+                android:id="@+id/emptyFriends"
+                layout="@layout/view_empty_state"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_margin="24dp"
-                android:gravity="center"
-                android:lineSpacingExtra="4dp"
-                android:text="لسه معندكش أصدقاء هنا.\nمن «اكتشاف» هتلاقي كل اللي على وصال 🌍"
-                android:textColor="@color/text_secondary"
-                android:textSize="14sp"
-                android:visibility="gone" />
+                android:layout_height="wrap_content" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvPeople"
@@ -260,16 +254,11 @@
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="16dp" />
 
-            <TextView
-                android:id="@+id/tvDiscoverEmpty"
+            <include
+                android:id="@+id/emptyDiscover"
+                layout="@layout/view_empty_state"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_margin="24dp"
-                android:gravity="center"
-                android:text="مفيش حد يظهر هنا دلوقتي"
-                android:textColor="@color/text_secondary"
-                android:textSize="14sp"
-                android:visibility="gone" />
+                android:layout_height="wrap_content" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvDiscover"
@@ -359,17 +348,11 @@
                     android:layout_marginTop="14dp"
                     android:visibility="gone" />
 
-                <TextView
-                    android:id="@+id/contactsEmptyPpl"
+                <include
+                    android:id="@+id/emptyContactsPpl"
+                    layout="@layout/view_empty_state"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:gravity="center"
-                    android:lineSpacingExtra="4dp"
-                    android:text="مفيش حد من جهات اتصالك على وصال لسه"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13.5sp"
-                    android:visibility="gone" />
+                    android:layout_height="wrap_content" />
 
                 <LinearLayout
                     android:id="@+id/contactsListPpl"

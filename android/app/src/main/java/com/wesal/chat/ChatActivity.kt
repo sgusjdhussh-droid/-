@@ -3695,7 +3695,13 @@ class ChatActivity : AppCompatActivity() {
                 .filter { it.threadRootId == rootId }
                 .sortedBy { it.createdAtMs }
         }
-        tb.tvThreadEmpty.visibility = if (replies.isEmpty()) View.VISIBLE else View.GONE
+        UiKit.bindEmptyState(
+            tb.emptyThread,
+            R.drawable.ic_reply,
+            "مفيش ردود في الخيط ده",
+            "الخيط هيفتح أول ما حد يرد على الرسالة الأصلية."
+        )
+        tb.emptyThread.root.visibility = if (replies.isEmpty()) View.VISIBLE else View.GONE
         val rows = ArrayList<ChatRow>(replies.size + 4)
         var lastDay = ""
         for (m in replies) {

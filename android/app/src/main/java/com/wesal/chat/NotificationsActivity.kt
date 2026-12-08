@@ -31,6 +31,15 @@ class NotificationsActivity : AppCompatActivity() {
         Motion.pressAll(b.root)
         store = LocalStore(this)
         b.btnNotifBack.setOnClickListener { finish() }
+        UiKit.bindEmptyState(
+            b.emptyNotif,
+            R.drawable.ic_bell,
+            "لسه مفيش إشعارات",
+            "لما حد يطلب صداقة أو يبعتلك دعوة، هتشوفها هنا على طول.",
+            "افتح الأصدقاء"
+        ) {
+            startActivity(Intent(this, PeopleActivity::class.java))
+        }
         loadAll()
     }
 
@@ -86,7 +95,7 @@ class NotificationsActivity : AppCompatActivity() {
             // 0) latest app update lives in the bell too
             renderUpdateSection()
             if (myHash.isBlank() || auth.isBlank()) {
-                b.tvNotifEmpty.visibility = if (anyContent) View.GONE else View.VISIBLE
+                b.emptyNotif.root.visibility = if (anyContent) View.GONE else View.VISIBLE
                 return@launch
             }
             // 1) incoming friend requests
@@ -146,7 +155,7 @@ class NotificationsActivity : AppCompatActivity() {
                 }
             }
 
-            b.tvNotifEmpty.visibility = if (anyContent) View.GONE else View.VISIBLE
+            b.emptyNotif.root.visibility = if (anyContent) View.GONE else View.VISIBLE
         }
     }
 

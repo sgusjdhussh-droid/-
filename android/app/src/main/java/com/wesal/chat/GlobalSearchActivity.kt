@@ -118,19 +118,45 @@ class GlobalSearchActivity : AppCompatActivity() {
         b.rvSearchResults.adapter = HitAdapter(shown)
         when {
             lastQuery.length < 2 -> {
-                b.tvSearchEmpty.text = "اكتب حرفين على الأقل للبحث 🔍"
-                b.tvSearchEmpty.visibility = View.VISIBLE
+                UiKit.bindEmptyState(
+                    b.emptySearch,
+                    R.drawable.ic_search,
+                    "دوّر في كل محادثاتك",
+                    "اكتب حرفين على الأقل — هتلاقي رسائل وملفات من كل الغرف."
+                )
+                b.emptySearch.root.visibility = View.VISIBLE
             }
             allHits.isEmpty() -> {
-                b.tvSearchEmpty.text = "لا توجد نتائج لـ «$lastQuery»"
-                b.tvSearchEmpty.visibility = View.VISIBLE
+                UiKit.bindEmptyState(
+                    b.emptySearch,
+                    R.drawable.ic_search,
+                    "مفيش نتائج",
+                    "مفيش حاجة تطابق «$lastQuery». جرّب كلمة تانية أو رقم تاني.",
+                    "مسح البحث"
+                ) { clearSearch() }
+                b.emptySearch.root.visibility = View.VISIBLE
             }
             shown.isEmpty() -> {
-                b.tvSearchEmpty.text = "مفيش نتائج من النوع ده لـ «$lastQuery»"
-                b.tvSearchEmpty.visibility = View.VISIBLE
+                UiKit.bindEmptyState(
+                    b.emptySearch,
+                    R.drawable.ic_search,
+                    "مفيش نتائج من النوع ده",
+                    "ما فيش «$lastQuery» في النوع المختار. جرّب نوع تاني.",
+                    "مسح البحث"
+                ) { clearSearch() }
+                b.emptySearch.root.visibility = View.VISIBLE
             }
-            else -> b.tvSearchEmpty.visibility = View.GONE
+            else -> b.emptySearch.root.visibility = View.GONE
         }
+    }
+
+    /** Wipe the query box and reset the results (empty-state action). */
+    private fun clearSearch() {
+        b.etGlobalSearch.setText("")
+        b.etGlobalSearch.requestFocus()
+        allHits = emptyList()
+        lastQuery = ""
+        applyFilter()
     }
 
     private fun openRoom(room: SavedRoom, highlightId: Long) {

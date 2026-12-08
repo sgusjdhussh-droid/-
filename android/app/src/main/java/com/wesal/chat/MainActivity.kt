@@ -2933,12 +2933,18 @@ class MainActivity : AppCompatActivity() {
 
         sb.btnRefreshContacts.setOnClickListener {
             sb.pbContacts.visibility = View.VISIBLE
-            sb.contactsEmpty.visibility = View.GONE
+            sb.emptyContacts.root.visibility = View.GONE
             sb.contactsList.removeAllViews()
             syncContacts(sb, dialog, myPhoneE164)
         }
 
-        sb.btnContactsInvite.setOnClickListener {
+        UiKit.bindEmptyState(
+            sb.emptyContacts,
+            R.drawable.ic_contacts,
+            "مفيش حد من جهات اتصالك على وصال",
+            "ابعتلهم التطبيق ورقمك — أول ما يسجلوا هيظهروا عند بعض تلقائياً.",
+            "دعوة صديق"
+        ) {
             val invite = CryptoManager.buildAppInviteMessage(store.getDisplayName(), myPhoneE164)
             startActivity(
                 Intent.createChooser(
@@ -2977,7 +2983,7 @@ class MainActivity : AppCompatActivity() {
             if (contacts.hashToName.isEmpty()) {
                 withContext(Dispatchers.Main) {
                     sb.pbContacts.visibility = View.GONE
-                    sb.contactsEmpty.visibility = View.VISIBLE
+                    sb.emptyContacts.root.visibility = View.VISIBLE
                 }
                 return@launch
             }
@@ -2994,8 +3000,7 @@ class MainActivity : AppCompatActivity() {
                     val matches = res.data
                     if (matches.isEmpty()) {
                         withContext(Dispatchers.Main) {
-                            sb.contactsEmpty.visibility = View.VISIBLE
-                            sb.tvContactsEmptyMsg.text = "مفيش حد من جهات اتصالك سجّل على وصال لسه.\nابعتلهم التطبيق وهتظهروا عند بعض تلقائياً!"
+                            sb.emptyContacts.root.visibility = View.VISIBLE
                         }
                         return@launch
                     }

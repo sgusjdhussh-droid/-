@@ -84,15 +84,12 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/tvSearchEmpty"
+    <include
+        android:id="@+id/emptySearch"
+        layout="@layout/view_empty_state"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center"
-        android:padding="28dp"
-        android:text="اكتب كلمة للبحث في أسماء المحادثات ونصوص الرسائل 🔍"
-        android:textColor="@color/text_secondary"
-        android:textSize="14sp" />
+        />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvSearchResults"

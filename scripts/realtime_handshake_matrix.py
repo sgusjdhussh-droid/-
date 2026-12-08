@@ -190,6 +190,8 @@ def main() -> None:
             winners.append(name)
             break
     note(f"[matrix] winners: {winners}")
+    body = "\n".join(RESULTS[-40:]).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::notice title=Handshake matrix::{body[:3800]}", flush=True)
     if not winners:
         print("::error title=Handshake matrix::no variant answered", flush=True)
         sys.exit(1)

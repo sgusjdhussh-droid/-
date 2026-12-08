@@ -233,6 +233,12 @@ class RealtimeSignal(
         } catch (_: Throwable) {
         }
         if (decoded == null) return
+        // The server answers our heartbeat on the "phoenix" topic. That
+        // answer is the proof that the fast path is really alive.
+        if (decoded.topic == "phoenix" && decoded.event == "phx_reply") {
+            DeliveryHealth.onHeartbeat()
+            return
+        }
         // A ping carries the room it refers to and nothing else — the
         // message itself still travels through the normal encrypted sync.
         val room = RealtimeFrame.roomOf(decoded) ?: return

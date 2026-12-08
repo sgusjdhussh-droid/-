@@ -147,6 +147,23 @@ class RealtimeSignalLiveTest {
             }
             assertTrue("no realtime ping arrived within 25s", arrived)
             assertEquals("ping carried the wrong room", room, pingedRoom.toString())
+
+            // The heartbeat reply is what proves the fast path is really
+            // alive (it comes every 25s whether or not anybody writes).
+            // Without it the app would keep the polling at full speed.
+            val heartbeatDeadline = System.currentTimeMillis() + 40_000L
+            while (System.currentTimeMillis() < heartbeatDeadline) {
+                if (frames.any { it.contains("topic=phoenix") && it.contains("phx_reply") }) break
+                Thread.sleep(500L)
+            }
+            val heartbeatSeen = frames.any { it.contains("topic=phoenix") && it.contains("phx_reply") }
+            if (!heartbeatSeen) {
+                println(
+                    "::error title=Realtime live test::no heartbeat reply within 40s; " +
+                        "frames=" + frames.takeLast(6).joinToString(" ||| ")
+                )
+            }
+            assertTrue("no heartbeat reply arrived within 40s", heartbeatSeen)
         } catch (e: Throwable) {
             println(
                 "::error title=Realtime live test::exception " + e.javaClass.simpleName +

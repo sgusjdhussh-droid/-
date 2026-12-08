@@ -56,6 +56,32 @@ class DeliveryHealthTest {
     }
 
     @Test
+    fun theFastPathIsOnlyTrustedAfterAHeartbeat() {
+        val now = System.currentTimeMillis()
+        DeliveryHealth.onState(DeliveryHealth.State.CONNECTED)
+        // Connected, but nothing proved it yet: not trusted after the
+        // first minute (we do not slow the polling on a maybe).
+        assertTrue(DeliveryHealth.isFastPathAlive(now + 10_000L))
+        assertFalse(DeliveryHealth.isFastPathAlive(now + 120_000L))
+
+        // A heartbeat reply is the proof.
+        DeliveryHealth.onHeartbeat()
+        assertTrue(DeliveryHealth.isFastPathAlive(now + 10_000L))
+        assertTrue(DeliveryHealth.isFastPathAlive(now + 60_000L))
+        // …but it goes stale: a socket that stopped answering is not
+        // trusted any more, so the polling goes back to full speed.
+        assertFalse(DeliveryHealth.isFastPathAlive(now + 5 * 60_000L))
+    }
+
+    @Test
+    fun aDisconnectedSocketIsNeverFast() {
+        val now = System.currentTimeMillis()
+        DeliveryHealth.onHeartbeat()
+        DeliveryHealth.onState(DeliveryHealth.State.OFF)
+        assertFalse(DeliveryHealth.isFastPathAlive(now))
+    }
+
+    @Test
     fun minutesSinceIsRoundedDown() {
         val now = 1_700_000_000_000L
         assertEquals(0, DeliveryHealth.minutesSince(now, now))

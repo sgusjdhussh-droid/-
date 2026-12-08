@@ -23,6 +23,14 @@ object AppConfig {
     const val HOME_SYNC_MS_DATA_SAVER = 20_000L
     const val BG_SERVICE_SCREEN_ON_MS = 10_000L
     const val BG_SERVICE_SCREEN_OFF_MS = 30_000L
+
+    /**
+     * The background safety poll when the Realtime fast path is proven
+     * alive: the push wakes the app the moment something happens, so the
+     * poll only has to be a safety net.
+     */
+    const val BG_SERVICE_SCREEN_ON_MS_RELAXED = 25_000L
+    const val BG_SERVICE_SCREEN_OFF_MS_RELAXED = 60_000L
     /** Background service (app closed / another screen) — data saver halves+ the traffic. */
     const val BG_SERVICE_SCREEN_ON_MS_DATA_SAVER = 25_000L
     const val BG_SERVICE_SCREEN_OFF_MS_DATA_SAVER = 90_000L

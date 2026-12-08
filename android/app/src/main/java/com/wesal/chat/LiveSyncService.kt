@@ -21,7 +21,23 @@ class LiveSyncService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollJob: Job? = null
 
+    /**
+     * The fast path: the server pushes a content-free ping the moment a
+     * message lands in one of our rooms, so the notification does not have
+     * to wait for the next polling tick.
+     */
+    private val instantPingListener: (String) -> Unit = { _ ->
+        scope.launch {
+            runCatching { NotificationHelper.pollUnreadAndNotify(this@LiveSyncService, LocalStore(this@LiveSyncService)) }
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        RealtimeSignal.addListener(instantPingListener)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -74,11 +90,18 @@ class LiveSyncService : Service() {
                     true
                 }
                 val dataSaver = store.isDataSaver()
+                // When the Realtime path is proven alive (the server answers
+                // our heartbeat), the ping wakes us up the moment something
+                // happens — so the safety poll can breathe. Measured, not
+                // guessed: if the fast path is down, the old cadence stays.
+                val fast = DeliveryHealth.isFastPathAlive()
                 val interval = if (screenOn) {
                     if (dataSaver) AppConfig.BG_SERVICE_SCREEN_ON_MS_DATA_SAVER
+                    else if (fast) AppConfig.BG_SERVICE_SCREEN_ON_MS_RELAXED
                     else AppConfig.BG_SERVICE_SCREEN_ON_MS
                 } else {
                     if (dataSaver) AppConfig.BG_SERVICE_SCREEN_OFF_MS_DATA_SAVER
+                    else if (fast) AppConfig.BG_SERVICE_SCREEN_OFF_MS_RELAXED
                     else AppConfig.BG_SERVICE_SCREEN_OFF_MS
                 }
                 delay(interval)
@@ -87,6 +110,7 @@ class LiveSyncService : Service() {
     }
 
     override fun onDestroy() {
+        RealtimeSignal.removeListener(instantPingListener)
         pollJob?.cancel()
         scope.cancel()
         super.onDestroy()

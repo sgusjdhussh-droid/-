@@ -31,15 +31,17 @@ object DeliveryHealth {
         val sinceMs: Long,
         val pings: Int,
         val syncs: Int,
-        val lastPingAtMs: Long
+        val lastPingAtMs: Long,
+        val lastHeartbeatAtMs: Long
     )
 
     private val lock = Any()
     private var state: State = State.CONNECTING
     private var sinceMs: Long = System.currentTimeMillis()
     private var lastPingAtMs: Long = 0L
+    private var lastHeartbeatAtMs: Long = 0L
     private val pings = ArrayDeque<Long>()
-    private val syncs = ArrayDeque<Long>()
+    private val syncs = ArrayDeque<Long>
 
     /** Records a change of the Realtime socket state. */
     fun onState(next: State) {
@@ -60,6 +62,16 @@ object DeliveryHealth {
         }
     }
 
+    /**
+     * The server answered our Phoenix heartbeat. This is the honest
+     * liveness proof: unlike a message ping it happens every 25 seconds
+     * whether or not anybody wrote anything, so it proves the fast path
+     * is really alive (and not just "connected but delivering nothing").
+     */
+    fun onHeartbeat() {
+        synchronized(lock) { lastHeartbeatAtMs = System.currentTimeMillis() }
+    }
+
     /** A polling sync cycle ran (the safety net worked). */
     fun recordSync() {
         val now = System.currentTimeMillis()
@@ -73,7 +85,7 @@ object DeliveryHealth {
         val now = System.currentTimeMillis()
         synchronized(lock) {
             trim(now)
-            return Snapshot(state, sinceMs, pings.size, syncs.size, lastPingAtMs)
+            return Snapshot(state, sinceMs, pings.size, syncs.size, lastPingAtMs, lastHeartbeatAtMs)
         }
     }
 
@@ -84,10 +96,12 @@ object DeliveryHealth {
      */
     fun summary(nowMs: Long = System.currentTimeMillis()): String {
         val s = snapshot()
-        val head = when (s.state) {
-            State.CONNECTED -> "التوصيل الفوري: شغّال ⚡"
-            State.CONNECTING -> "التوصيل الفوري: جاري الاتصال…"
-            State.OFF -> "التوصيل الفوري: متوقّف ⛔ — بنستعمل المزامنة الاعتيادية"
+        val head = when {
+            s.state == State.CONNECTED && !isFastPathAlive(nowMs) ->
+                "التوصيل الفوري: متصل بس لسه بيتحقّق من السيرفر ⏳"
+            s.state == State.CONNECTED -> "التوصيل الفوري: شغّال ⚡"
+            s.state == State.CONNECTING -> "التوصيل الفوري: جاري الاتصال…"
+            else -> "التوصيل الفوري: متوقّف ⛔ — بنستعمل المزامنة الاعتيادية"
         }
         val since = minutesSince(s.sinceMs, nowMs)
         val sinceText = if (since <= 0) "" else " (منذ $since د)"
@@ -99,6 +113,25 @@ object DeliveryHealth {
         val diff = nowMs - atMs
         if (diff <= 0) return 0
         return (diff / 60_000L).toInt()
+    }
+
+    /**
+     * True when the fast path is proven alive: the socket is open AND the
+     * server answered our heartbeat recently.
+     *
+     * The heartbeat is the proof that matters — a connected socket that
+     * never answers would be a silent failure, and relaxing the polling
+     * on that basis would delay messages without any warning.
+     */
+    fun isFastPathAlive(nowMs: Long = System.currentTimeMillis(), graceMs: Long = 75_000L): Boolean {
+        val s = snapshot()
+        if (s.state != State.CONNECTED) return false
+        // Right after connecting we have not had a heartbeat yet, so the
+        // socket state alone is enough for a short while.
+        if (s.lastHeartbeatAtMs == 0L) {
+            return (nowMs - s.sinceMs) < 60_000L
+        }
+        return (nowMs - s.lastHeartbeatAtMs) < graceMs
     }
 
     /** True when the fast path has been down for a while (so we warn). */

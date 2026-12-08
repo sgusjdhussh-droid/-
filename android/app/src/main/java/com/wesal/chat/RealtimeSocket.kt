@@ -106,15 +106,15 @@ class RealtimeSocket(
         val maskBit = 0x80.toByte()
         when {
             payload.size < 126 -> {
-                header.add(maskBit or payload.size.toByte())
+                header.add((maskBit.toInt() or payload.size).toByte())
             }
             payload.size < 65536 -> {
-                header.add(maskBit or 126.toByte())
+                header.add((maskBit.toInt() or 126).toByte())
                 header.add(((payload.size shr 8) and 0xFF).toByte())
                 header.add((payload.size and 0xFF).toByte())
             }
             else -> {
-                header.add(maskBit or 127.toByte())
+                header.add((maskBit.toInt() or 127).toByte())
                 for (shift in 56 downTo 0 step 8) {
                     header.add(((payload.size.toLong() shr shift) and 0xFF).toByte())
                 }

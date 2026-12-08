@@ -527,6 +527,23 @@
         android:textStyle="bold"
         android:visibility="gone" />
 
+    <!-- Reply suggestions: built on the device, nothing leaves the phone -->
+    <HorizontalScrollView
+        android:id="@+id/suggestionScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="10dp"
+        android:paddingBottom="5dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/suggestionRow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
     <!-- Composer Container (Normal + Voice Recording Bar) -->
     <FrameLayout
         android:id="@+id/composerWrapper"

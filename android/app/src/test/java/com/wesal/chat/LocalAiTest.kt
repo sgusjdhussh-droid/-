@@ -51,6 +51,31 @@ class LocalAiTest {
     }
 
     @Test
+    fun replySuggestionsAreShortAndReadyToSend() {
+        val out = LocalAi.replySuggestions("معلش يا باشا، مفيش أي مشكلة", limit = 3)
+        assertTrue("there must be suggestions: $out", out.isNotEmpty())
+        assertTrue("at most three: $out", out.size <= 3)
+        for (s in out) {
+            assertTrue("a suggestion must be one line: $s", !s.contains("\n"))
+            assertTrue("a suggestion must not be empty: $s", s.isNotBlank())
+        }
+    }
+
+    @Test
+    fun replySuggestionsFollowTheMessage() {
+        val thanks = LocalAi.replySuggestions("شكراً ليك جداً", limit = 3).joinToString("|")
+        val question = LocalAi.replySuggestions("إيه رأيك في الموضوع ده؟", limit = 3).joinToString("|")
+        assertTrue("a thank-you gets a thank-you answer: $thanks", thanks.contains("العفو"))
+        assertTrue("a question gets an agreeing answer: $question", question.contains("موافق"))
+    }
+
+    @Test
+    fun replySuggestionsRespectTheLimit() {
+        assertTrue(LocalAi.replySuggestions("سلام", limit = 0).isEmpty())
+        assertTrue(LocalAi.replySuggestions("سلام", limit = 2).size <= 2)
+    }
+
+    @Test
     fun summaryNeverLeavesTheDevice() {
         // The local path has no network call at all — it is a pure
         // function over the text it was given.

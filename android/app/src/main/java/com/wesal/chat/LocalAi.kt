@@ -62,9 +62,20 @@ object LocalAi {
 
     // ---------------- reply suggestions ----------------
 
-    fun suggestReplies(incoming: String): String {
-        val t = incoming.trim()
-        val replies = when {
+    /**
+     * Ready-to-send replies for the last message, as a plain list.
+     *
+     * This is the on-device path: the suggestions never leave the phone,
+     * they need no network, and they appear the moment the message
+     * arrives.
+     */
+    fun replySuggestions(incoming: String, limit: Int = 3): List<String> {
+        if (limit <= 0) return emptyList()
+        val replies = rawReplies(incoming.trim())
+        return replies.take(limit)
+    }
+
+    private fun rawReplies(t: String): List<String> = when {
             t.contains("شكرا") || t.contains("متشكر") || t.contains("تسلم") ->
                 listOf("العفو! أي خدمة 😊", "لا شكر على واجب ❤️", "تحت أمرك دايماً")
             t.contains("مبروك") ->
@@ -79,9 +90,12 @@ object LocalAi {
                 listOf("تمام كده 👍", "أيوه بالظبط", "حلو أوي، كمّل")
             else ->
                 listOf("تمام 👍", "أيوه، معاك حق", "حلو! وبعدين؟ 😊")
-        }
+    }
+
+    /** The same suggestions as text (used by the AI chat). */
+    fun suggestReplies(incoming: String): String {
         val sb = StringBuilder("💡 ردود مقترحة:\n")
-        replies.forEachIndexed { i, r -> sb.append("${i + 1}. ").append(r).append('\n') }
+        rawReplies(incoming.trim()).forEachIndexed { i, r -> sb.append("${i + 1}. ").append(r).append('\n') }
         return sb.toString().trim()
     }
 

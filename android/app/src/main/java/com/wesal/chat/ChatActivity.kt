@@ -369,6 +369,7 @@ class ChatActivity : AppCompatActivity() {
             }
         }
         syncJob?.cancel()
+        hideReplySuggestions()
         aiCompanionJob?.cancel()
         aiCompanionJob = null
         WesalApp.activeRoomHash = null
@@ -942,6 +943,7 @@ class ChatActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) {
                 updateSendOrMicIcon()
                 val hasText = !s.isNullOrBlank()
+                if (hasText) hideReplySuggestions()
                 if (hasText) {
                     lastActivityMs = System.currentTimeMillis()
                     if (!isCurrentlyTyping) {
@@ -968,6 +970,7 @@ class ChatActivity : AppCompatActivity() {
             val text = b.etMessage.text?.toString()?.trim().orEmpty()
             if (text.isNotEmpty()) {
                 b.etMessage.setText("")
+                hideReplySuggestions()
                 store.setDraft(room.roomHash, "")
                 isCurrentlyTyping = false
                 pendingTypingSignal = false
@@ -2915,6 +2918,7 @@ class ChatActivity : AppCompatActivity() {
                     persistCache()
                     val shouldAutoScroll = isNearBottom
                     renderMessages(scrollToEnd = shouldAutoScroll)
+                    updateReplySuggestions()
                     if (!shouldAutoScroll && incomingNewCount > 0) {
                         newMessagesBelowCount += incomingNewCount
                         b.btnScrollBottom.visibility = View.VISIBLE
@@ -3115,6 +3119,74 @@ class ChatActivity : AppCompatActivity() {
             }
         }
         androidx.recyclerview.widget.ItemTouchHelper(callback).attachToRecyclerView(b.rvMessages)
+    }
+
+    // ---------------- reply suggestions (built on the device) ----------------
+
+    /** The message the visible suggestions belong to. */
+    private var suggestionSourceId: Long = 0L
+
+    /**
+     * Shows up to three ready-to-send replies for the newest message —
+     * but only when that message is from the other side and the user has
+     * not started typing yet.
+     *
+     * The suggestions are produced by the on-device engine: nothing is
+     * sent anywhere, and they show up instantly (no network call).
+     */
+    private fun updateReplySuggestions() {
+        if (!::b.isInitialized) return
+        val typed = b.etMessage.text?.toString().orEmpty()
+        if (typed.isNotBlank()) {
+            hideReplySuggestions()
+            return
+        }
+        val last = messages.lastOrNull()
+        if (last == null || last.isDeleted || last.id <= 0L || last.msgType != "text" ||
+            last.text.isBlank() || last.senderDeviceId == deviceId
+        ) {
+            hideReplySuggestions()
+            return
+        }
+        if (last.id == suggestionSourceId && b.suggestionRow.childCount > 0) return
+        suggestionSourceId = last.id
+        val suggestions = LocalAi.replySuggestions(last.text, 3)
+        b.suggestionRow.removeAllViews()
+        if (suggestions.isEmpty()) {
+            b.suggestionScroll.visibility = View.GONE
+            return
+        }
+        for (text in suggestions) {
+            val chip = TextView(this)
+            chip.text = text
+            chip.textSize = 13f
+            chip.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+            chip.setBackgroundResource(R.drawable.bg_search_pill)
+            chip.setPadding(dp(14), dp(7), dp(14), dp(7))
+            chip.maxLines = 1
+            chip.ellipsize = android.text.TextUtils.TruncateAt.END
+            chip.setOnClickListener {
+                // Fill the field, never send: the user stays in control.
+                b.etMessage.setText(text)
+                b.etMessage.setSelection(text.length)
+                hideReplySuggestions()
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.marginEnd = dp(8)
+            b.suggestionRow.addView(chip, lp)
+        }
+        b.suggestionScroll.visibility = View.VISIBLE
+    }
+
+    /** Hides the suggestion chips (the user is typing or the chat moved on). */
+    private fun hideReplySuggestions() {
+        suggestionSourceId = 0L
+        if (!::b.isInitialized) return
+        b.suggestionRow.removeAllViews()
+        b.suggestionScroll.visibility = View.GONE
     }
 
     private fun renderMessages(scrollToEnd: Boolean) {

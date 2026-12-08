@@ -66,10 +66,17 @@ object StatusRepository {
             names[post.ownerHash] = post.ownerName
         }
         val myHash = store.getMyPhoneHash()
+        val myName = store.getDisplayName()
         val groupedOwners = grouped.entries.map { (hash, items) ->
             OwnerStatuses(
                 ownerHash = hash,
-                ownerName = names[hash].orEmpty().ifBlank { "صديق" },
+                // Your own row carries the name you chose here — not
+                // the copy the server happens to have.
+                ownerName = if (hash == myHash) {
+                    myName.ifBlank { names[hash].orEmpty().ifBlank { "حالتك" } }
+                } else {
+                    names[hash].orEmpty().ifBlank { "صديق" }
+                },
                 mine = hash == myHash,
                 items = items.sortedBy { it.post.createdAtMs }
             )

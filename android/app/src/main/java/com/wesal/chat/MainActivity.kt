@@ -107,23 +107,53 @@ class MainActivity : AppCompatActivity() {
     private val profilePhotoPicker = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
-            lifecycleScope.launch {
-                val saved = withContext(Dispatchers.IO) { saveProfilePhotoFromUri(uri) }
-                if (saved) {
-                    store.bumpProfilePhotoVersion()
-                    welcomeAvatarImg?.let { img ->
-                        runCatching {
-                            img.setImageBitmap(android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath))
-                            img.visibility = View.VISIBLE
-                        }
+        if (uri == null) return@registerForActivityResult
+        // The picture is cropped first — a circle is one of the shapes
+        // there, and a square is what the round avatar needs.
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                MediaHelper.copyUriToCacheFile(this@MainActivity, uri, "wesal_avatar_src")
+            }
+            if (file == null) {
+                Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            avatarCropLauncher.launch(
+                android.content.Intent(this@MainActivity, CropActivity::class.java)
+                    .putExtra(
+                        CropActivity.EXTRA_URI,
+                        android.net.Uri.fromFile(file).toString()
+                    )
+                    .putExtra(CropActivity.EXTRA_ASPECT, 1f)
+            )
+        }
+    }
+
+    /** The cropped avatar: it becomes the picture of the profile. */
+    private val avatarCropLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val path = res.data?.getStringExtra(CropActivity.EXTRA_RESULT_PATH)
+        if (res.resultCode != RESULT_OK || path.isNullOrBlank()) {
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                saveProfilePhotoFromUri(android.net.Uri.fromFile(java.io.File(path)))
+            }
+            if (saved) {
+                store.bumpProfilePhotoVersion()
+                welcomeAvatarImg?.let { img ->
+                    runCatching {
+                        img.setImageBitmap(android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath))
+                        img.visibility = View.VISIBLE
                     }
-                    refreshSettingsAvatar()
-                    uploadPublicAvatar()
-                    Toast.makeText(this@MainActivity, "تم تعيين صورتك الشخصية ✓", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(this@MainActivity, "تعذر حفظ الصورة — جرّب صورة تانية", Toast.LENGTH_SHORT).show()
                 }
+                refreshSettingsAvatar()
+                uploadPublicAvatar()
+                Toast.makeText(this@MainActivity, "تم تعيين صورتك الشخصية ✓", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this@MainActivity, "تعذر حفظ الصورة — جرّب صورة تانية", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -394,6 +424,7 @@ class MainActivity : AppCompatActivity() {
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
         Motion.pressAll(b.root)
+        applyWideScreenLayout()
         measureColdStart()
 
         didAutoOpenChat = savedInstanceState?.getBoolean(STATE_DID_AUTO_OPEN, false) ?: false
@@ -453,6 +484,26 @@ class MainActivity : AppCompatActivity() {
      * being drawn, measured on this device only. Shown in the settings sheet
      * so the user can see (and verify) the real number — no invented claims.
      */
+    /**
+     * On a big screen (a tablet) the app must not stretch from edge to
+     * edge: a conversation list that is 1000dp wide is unreadable.
+     *
+     * The content keeps a sane width and sits in the middle of the
+     * screen. On a phone nothing changes.
+     */
+    private fun applyWideScreenLayout() {
+        val widthDp = resources.configuration.screenWidthDp
+        if (widthDp < 600) return
+        val density = resources.displayMetrics.density
+        val maxWidth = (560 * density).toInt()
+        val params = b.rootLayout.layoutParams
+        if (params is android.widget.FrameLayout.LayoutParams) {
+            params.width = maxWidth
+            params.gravity = android.view.Gravity.CENTER
+            b.rootLayout.layoutParams = params
+        }
+    }
+
     private fun measureColdStart() {
         try {
             val vto = b.root.viewTreeObserver

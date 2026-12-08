@@ -28,6 +28,32 @@ import java.io.File
  */
 object StatusShare {
 
+    /** What a shared status becomes in the chat. */
+    enum class Kind { MUSIC, PHOTO, VIDEO, VOICE, TEXT }
+
+    /** One message of a shared status. */
+    data class Part(val kind: Kind, val caption: String = "")
+
+    /**
+     * The messages a status becomes when it is sent to a person.
+     *
+     * The song goes first (it is what the status was playing), then
+     * the picture / video / voice clip, and the caption rides with the
+     * media. A status that is only words is just a message.
+     */
+    fun partsOf(content: StatusContent): List<Part> {
+        val out = ArrayList<Part>(2)
+        if (content.music != null) out.add(Part(Kind.MUSIC))
+        val caption = content.text.trim()
+        when (content.kind) {
+            "photo" -> out.add(Part(Kind.PHOTO, caption))
+            "video" -> out.add(Part(Kind.VIDEO, caption))
+            "voice" -> out.add(Part(Kind.VOICE, caption))
+            else -> if (caption.isNotEmpty()) out.add(Part(Kind.TEXT, caption))
+        }
+        return out
+    }
+
     /**
      * Writes the status into a private file and returns it.
      * The file is deleted by the reader as soon as it is used.

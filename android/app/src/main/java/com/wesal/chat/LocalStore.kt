@@ -1465,9 +1465,27 @@ class LocalStore(context: Context) {
             val arr = JSONArray(f.readText())
             val out = ArrayList<ChatMessage>(arr.length())
             val dir = mediaDir(roomHash)
-            // The media of the newest messages is put back into memory;
+            // The media of the NEWEST messages is put back into memory;
             // the rest stays on the disk and is read when it is shown.
+            // The newest ones are picked first — that is what the user
+            // is looking at when the chat opens.
+            val eager = HashSet<Int>()
             var budget = CACHE_MEDIA_MEMORY_BYTES
+            for (i in arr.length() - 1 downTo 0) {
+                try {
+                    val o = arr.getJSONObject(i)
+                    val name = o.optString("mediaFile", "")
+                    if (name.isBlank()) continue
+                    val mf = File(dir, name)
+                    if (!mf.exists() || mf.length() <= 0L) continue
+                    val size = mf.length().toInt()
+                    if (size <= budget) {
+                        budget -= size
+                        eager.add(i)
+                    }
+                } catch (_: Throwable) {
+                }
+            }
             for (i in 0 until arr.length()) {
                 // v1.69: skip a single corrupt cached message instead of
                 // dropping the room's whole cached history.
@@ -1484,9 +1502,7 @@ class LocalStore(context: Context) {
                         out.add(msg.copy(mediaFile = ""))
                         continue
                     }
-                    val size = mf.length().toInt()
-                    if (size <= budget) {
-                        budget -= size
+                    if (eager.contains(i)) {
                         out.add(
                             msg.copy(
                                 mediaBase64 = android.util.Base64.encodeToString(

@@ -43,6 +43,12 @@ class CropActivity : AppCompatActivity() {
 
         /** The corners of a circle stay clear instead of dark. */
         const val EXTRA_TRANSPARENT = "crop_transparent"
+
+        /** The shape that is chosen when the screen opens (0 = free). */
+        const val EXTRA_ASPECT = "crop_aspect"
+
+        /** The screen opens in the circle. */
+        const val EXTRA_CIRCULAR = "crop_circular"
     }
 
     private lateinit var b: ActivityCropBinding
@@ -54,6 +60,9 @@ class CropActivity : AppCompatActivity() {
 
     /** A circle with clear corners (used for the profile picture). */
     private var keepTransparent = false
+
+    /** The shape the screen opens with. */
+    private var startAspect: Float = 0f
 
     private data class Shape(val label: String, val ratio: Float, val circle: Boolean)
 
@@ -68,8 +77,10 @@ class CropActivity : AppCompatActivity() {
             finish()
             return
         }
-        circular = intent.getBooleanExtra(EXTRA_PNG, false)
+        circular = intent.getBooleanExtra(EXTRA_CIRCULAR, false) ||
+            intent.getBooleanExtra(EXTRA_PNG, false)
         keepTransparent = intent.getBooleanExtra(EXTRA_TRANSPARENT, false)
+        startAspect = intent.getFloatExtra(EXTRA_ASPECT, 0f)
 
         b.cropProgress.visibility = View.VISIBLE
         lifecycleScope.launch {
@@ -83,6 +94,7 @@ class CropActivity : AppCompatActivity() {
             source = bmp
             b.cropView.bitmap = bmp
             b.cropView.circular = circular
+            b.cropView.aspectRatio = if (circular) 1f else startAspect
         }
 
         buildShapes()

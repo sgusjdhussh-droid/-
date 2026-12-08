@@ -104,7 +104,10 @@ class StatusesTabTest {
         val rooms = listOf(
             SavedRoom(roomHash = "a", displayCode = "1", normalizedSecret = "s", unreadCount = -5)
         )
+        // A negative number (a broken counter) never shows up: the
+        // badge counts zero, not a minus.
         assertEquals(0, HomeRooms.inAppBadgeCount(rooms, 0))
-        assertEquals(2, HomeRooms.inAppBadgeCount(rooms, -2))
+        assertEquals(0, HomeRooms.inAppBadgeCount(rooms, -2))
+        assertEquals(0, HomeRooms.unreadBadgeCount(rooms))
     }
 }

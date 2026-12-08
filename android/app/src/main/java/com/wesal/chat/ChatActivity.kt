@@ -2483,7 +2483,6 @@ class ChatActivity : AppCompatActivity() {
         val file = java.io.File(path)
         if (!file.exists()) return
         val content = StatusShare.readPayload(file) ?: return
-        val caption = content.text.trim()
         lifecycleScope.launch {
             // The song of the status rides with it — the same way it
             // played in the status itself.
@@ -2502,72 +2501,79 @@ class ChatActivity : AppCompatActivity() {
                     )
                 )
             }
-            when (content.kind) {
-                "photo" -> {
-                    if (content.mediaBase64.isBlank()) {
-                        if (caption.isNotBlank()) sendTextMessage(caption)
-                        return@launch
+            for (part in StatusShare.partsOf(content)) {
+                when (part.kind) {
+                    StatusShare.Kind.MUSIC -> Unit // already sent above
+                    StatusShare.Kind.TEXT -> {
+                        if (part.caption.isNotBlank()) sendTextMessage(part.caption)
                     }
-                    dispatchOptimisticMessage(
-                        ChatMessage(
-                            id = 0L, rev = 0L,
-                            clientMsgId = UUID.randomUUID().toString(),
-                            senderDeviceId = deviceId,
-                            msgType = "image",
-                            text = caption,
-                            mediaBase64 = content.mediaBase64,
-                            mediaMime = content.mediaMime.ifBlank { "image/jpeg" },
-                            createdAtMs = System.currentTimeMillis(),
-                            sendState = SendState.SENDING
-                        )
-                    )
-                }
-                "video" -> {
-                    if (content.mediaBase64.isBlank()) {
-                        if (caption.isNotBlank()) sendTextMessage(caption)
-                        return@launch
-                    }
-                    val bytes = withContext(Dispatchers.Default) {
-                        CryptoManager.decodeBase64(content.mediaBase64)
-                    }
-                    val tmp = withContext(Dispatchers.IO) {
-                        try {
-                            val f = File.createTempFile("wesal_shared_video", ".mp4", cacheDir)
-                            f.writeBytes(bytes)
-                            f
-                        } catch (_: Throwable) {
-                            null
+                    StatusShare.Kind.PHOTO -> {
+                        if (content.mediaBase64.isBlank()) {
+                            if (part.caption.isNotBlank()) sendTextMessage(part.caption)
+                            continue
                         }
-                    }
-                    if (tmp == null) {
-                        if (caption.isNotBlank()) sendTextMessage(caption)
-                        return@launch
-                    }
-                    // The video goes up as a file with its first frame —
-                    // exactly like a video picked from the phone.
-                    sendVideo(android.net.Uri.fromFile(tmp), showToast = false, caption = caption)
-                }
-                "voice" -> {
-                    if (content.mediaBase64.isBlank()) {
-                        if (caption.isNotBlank()) sendTextMessage(caption)
-                        return@launch
-                    }
-                    dispatchOptimisticMessage(
-                        ChatMessage(
-                            id = 0L, rev = 0L,
-                            clientMsgId = UUID.randomUUID().toString(),
-                            senderDeviceId = deviceId,
-                            msgType = "voice",
-                            mediaBase64 = content.mediaBase64,
-                            mediaMime = content.mediaMime.ifBlank { "audio/mp4" },
-                            durationSec = content.durationSec,
-                            createdAtMs = System.currentTimeMillis(),
-                            sendState = SendState.SENDING
+                        dispatchOptimisticMessage(
+                            ChatMessage(
+                                id = 0L, rev = 0L,
+                                clientMsgId = UUID.randomUUID().toString(),
+                                senderDeviceId = deviceId,
+                                msgType = "image",
+                                text = part.caption,
+                                mediaBase64 = content.mediaBase64,
+                                mediaMime = content.mediaMime.ifBlank { "image/jpeg" },
+                                createdAtMs = System.currentTimeMillis(),
+                                sendState = SendState.SENDING
+                            )
                         )
-                    )
-                }
-                else -> {
-                    if (caption.isNotBlank()) sendTextMessage(caption)
+                    }
+                    StatusShare.Kind.VOICE -> {
+                        if (content.mediaBase64.isBlank()) {
+                            if (part.caption.isNotBlank()) sendTextMessage(part.caption)
+                            continue
+                        }
+                        dispatchOptimisticMessage(
+                            ChatMessage(
+                                id = 0L, rev = 0L,
+                                clientMsgId = UUID.randomUUID().toString(),
+                                senderDeviceId = deviceId,
+                                msgType = "voice",
+                                mediaBase64 = content.mediaBase64,
+                                mediaMime = content.mediaMime.ifBlank { "audio/mp4" },
+                                durationSec = content.durationSec,
+                                createdAtMs = System.currentTimeMillis(),
+                                sendState = SendState.SENDING
+                            )
+                        )
+                    }
+                    StatusShare.Kind.VIDEO -> {
+                        if (content.mediaBase64.isBlank()) {
+                            if (part.caption.isNotBlank()) sendTextMessage(part.caption)
+                            continue
+                        }
+                        val bytes = withContext(Dispatchers.Default) {
+                            CryptoManager.decodeBase64(content.mediaBase64)
+                        }
+                        val tmp = withContext(Dispatchers.IO) {
+                            try {
+                                val f = File.createTempFile("wesal_shared_video", ".mp4", cacheDir)
+                                f.writeBytes(bytes)
+                                f
+                            } catch (_: Throwable) {
+                                null
+                            }
+                        }
+                        if (tmp == null) {
+                            if (part.caption.isNotBlank()) sendTextMessage(part.caption)
+                            continue
+                        }
+                        // The video goes up as a file with its first frame —
+                        // exactly like a video picked from the phone.
+                        sendVideo(
+                            android.net.Uri.fromFile(tmp),
+                            showToast = false,
+                            caption = part.caption
+                        )
+                    }
                 }
             }
         }

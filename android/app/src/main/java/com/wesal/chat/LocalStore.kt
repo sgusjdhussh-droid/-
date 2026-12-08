@@ -708,6 +708,24 @@ class LocalStore(context: Context) {
         prefs.edit().putBoolean(KEY_HIDE_TYPING, enabled).apply()
     }
 
+    /**
+     * Blocks screenshots and screen recording inside the conversations.
+     *
+     * Android's FLAG_SECURE does three things at once: the screenshot
+     * button does nothing, a screen recording shows a black window, and
+     * the recent-apps thumbnail shows nothing either. The last one is
+     * what stops an on-device AI assistant (Siri, Gemini, a screen
+     * reader overlay) from reading the conversation off the display.
+     *
+     * On by default: this app's whole promise is that the message is
+     * readable by the two devices only.
+     */
+    fun isScreenCaptureBlocked(): Boolean = prefs.getBoolean(KEY_BLOCK_SCREEN_CAPTURE, true)
+
+    fun setScreenCaptureBlocked(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BLOCK_SCREEN_CAPTURE, enabled).apply()
+    }
+
     // --- App lock (local PIN, hashed; never leaves the device) ---
     fun isAppLockEnabled(): Boolean = prefs.getString(KEY_APP_LOCK_PIN_HASH, null).orEmpty().isNotBlank()
 
@@ -1401,6 +1419,7 @@ class LocalStore(context: Context) {
         private const val KEY_LIVE_BG = "live_bg"
         private const val KEY_HIDE_LAST_SEEN = "privacy_hide_last_seen"
         private const val KEY_HIDE_TYPING = "privacy_hide_typing"
+        private const val KEY_BLOCK_SCREEN_CAPTURE = "privacy_block_screen_capture"
         private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
         private const val KEY_SCHEDULED = "scheduled_messages_v1"
         private const val KEY_AI_PROVIDER = "ai_provider"

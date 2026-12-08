@@ -111,6 +111,13 @@
         </LinearLayout>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🛡️ منع لقطات الشاشة في المحادثات" android:textColor="@color/text_primary" android:textSize="14.5sp" android:textStyle="bold" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="مفيش حد يقدر يصوّر المحادثة أو يسجّل الشاشة، والمساعدين الذكائيين مش هيقدروا يقراوها من على الشاشة. تقدر تقفلها لو عايز تصور محادثة." android:textColor="@color/text_secondary" android:textSize="11.5sp" />
+            </LinearLayout>
+            <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swBlockScreenCapture" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center_vertical" android:orientation="horizontal">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="إخفاء «بيكتب الآن...»" android:textColor="@color/text_primary" android:textSize="14.5sp" android:textStyle="bold" />
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="أصحابك مش هيشوفوا مؤشر الكتابة وانت بتكتب." android:textColor="@color/text_secondary" android:textSize="11.5sp" />
             </LinearLayout>

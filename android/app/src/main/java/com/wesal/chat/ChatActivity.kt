@@ -86,6 +86,9 @@ class ChatActivity : AppCompatActivity() {
     // Sync loop
     private var syncJob: Job? = null
     private var consecutiveFailures: Int = 0
+    /** True when the chat window blocks screenshots (see the setting). */
+    private var screenCaptureBlocked: Boolean = true
+
     /** Last sync error code — the offline strip must say WHY it failed. */
     private var lastSyncErrorCode: String = ""
 
@@ -209,6 +212,15 @@ class ChatActivity : AppCompatActivity() {
         setContentView(b.root)
         Motion.pressAll(b.root)
         Motion.enterScreen(b.root)
+
+        // Screen capture protection (on by default): no screenshots, no
+        // screen recording, and no recent-apps thumbnail of the
+        // conversation — which is also what keeps an on-device AI
+        // assistant from reading the chat off the display.
+        screenCaptureBlocked = store.isScreenCaptureBlocked()
+        if (screenCaptureBlocked) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
 
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = !store.isDarkMode()
@@ -5493,16 +5505,28 @@ class ChatActivity : AppCompatActivity() {
                 append(moodInfoLine()).append("\n")
             }
             append("🔒 مشفّرة طرف لطرف (ECDH P-256 + AES-256-GCM)\nالمفاتيح على الأجهزة فقط — ولا حتى السيرفر يقدر يقرأ الرسائل")
+            if (screenCaptureBlocked) {
+                append("\n🛡️ المحادثة محمية من لقطات الشاشة والتسجيل")
+            }
             if (room.iBlocked) append("\n\n⚠️ أنت حظرت هذا الاتصال")
             if (room.blockedMe) append("\n\n⚠️ هذا الاتصال حظرك")
         }
         val dlg = MaterialAlertDialogBuilder(this).setView(pb.root).create()
+        // The chat window already blocks screen capture (when the setting
+        // is on); the dialog gets its own flag so it is protected even if
+        // the chat setting is off — and the chat flag is NOT cleared on
+        // dismiss, otherwise the protection would vanish with the dialog.
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         dlg.setOnShowListener {
             dlg.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         }
         dlg.setOnDismissListener {
-            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            // Restore the chat window to the state the setting asks for.
+            if (screenCaptureBlocked) {
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
         }
         pb.btnProfileClose.setOnClickListener { dlg.dismiss() }
         if (room.isGroup) {

@@ -3439,6 +3439,16 @@ class MainActivity : AppCompatActivity() {
             store.setHideTyping(checked)
             Toast.makeText(this, if (checked) "تم إخفاء «بيكتب الآن» 👻" else "تم إظهار «بيكتب الآن»", Toast.LENGTH_SHORT).show()
         }
+        // Screen capture protection applies immediately (not only on Save).
+        sb.swBlockScreenCapture.isChecked = store.isScreenCaptureBlocked()
+        sb.swBlockScreenCapture.setOnCheckedChangeListener { _, checked ->
+            store.setScreenCaptureBlocked(checked)
+            Toast.makeText(
+                this,
+                if (checked) "المحادثات محمية من اللقطات 🛡️" else "إمكانية تصوير المحادثات رجعت",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
         sb.swHideLastSeen.setOnCheckedChangeListener { _, checked ->
             store.setHideLastSeen(checked)
             if (store.isPhoneRegistered()) {

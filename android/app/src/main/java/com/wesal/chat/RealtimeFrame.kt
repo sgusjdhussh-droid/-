@@ -184,4 +184,15 @@ object RealtimeFrame {
 
     /** The event name of the instant typing signal. */
     const val EVENT_TYPING = "typing"
+
+    /** The event name of the read receipt signal. */
+    const val EVENT_READ = "read"
+
+    /**
+     * True when the frame is the read-receipt signal.
+     *
+     * The other side read something in this room. The payload carries
+     * only the room and the message id that was read — no text, no key.
+     */
+    fun isReadEvent(frame: Decoded): Boolean = frame.event == EVENT_READ
 }

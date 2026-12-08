@@ -265,7 +265,7 @@ class MainActivity : AppCompatActivity() {
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ ->
-        WesalApp.syncBackgroundServiceState(this)
+        WesalApp.refreshDelivery(this)
         updateHeaderMeta()
     }
 
@@ -296,7 +296,7 @@ class MainActivity : AppCompatActivity() {
             else "اتمنح $grantedCount من ${results.size} — الباقي ممكن تفعّله من إعدادات التطبيق",
             Toast.LENGTH_LONG
         ).show()
-        WesalApp.syncBackgroundServiceState(this)
+        WesalApp.refreshDelivery(this)
     }
 
     /** One place to see and grant every permission Wesal needs. */
@@ -494,12 +494,15 @@ class MainActivity : AppCompatActivity() {
     /**
      * Instant delivery: a ping for any room means the home list may be
      * out of date, so it is refreshed right away instead of waiting for
-     * the next poll.
+     * the safety net.
+     *
+     * The delivery itself is shared with the rest of the app: many
+     * events in a row become one delivery, not one delivery each.
      */
-    private val instantPingListener: (String) -> Unit = { _ ->
+    private val instantPingListener: (String) -> Unit = { roomHash ->
         lifecycleScope.launch {
             try {
-                NotificationHelper.pollUnreadAndNotify(this@MainActivity, store)
+                DeliveryCoordinator.deliverNow(this@MainActivity, store, roomHash)
                 refreshRoomsUi()
             } catch (_: Throwable) {
             }
@@ -513,11 +516,6 @@ class MainActivity : AppCompatActivity() {
         WesalApp.guardWithLock(this)
         lifecycleScope.launch { SupabaseApi.awayBackServer(store.getOrCreateDeviceId()) }
         handleUpdateIntent()
-        val pu = pendingUpdate
-        if (pu != null && AppUpdater.canInstall(this)) {
-            pendingUpdate = null
-            beginUpdate(pu)
-        }
         checkForAppUpdate()
         applyGhostModeIfNeeded()
         flushDueScheduledGlobal()
@@ -528,7 +526,7 @@ class MainActivity : AppCompatActivity() {
         LauncherBadge.apply(this, 0)
         WesalApp.activeRoomHash = null
         updateActiveView()
-        WesalApp.syncBackgroundServiceState(this)
+        WesalApp.refreshDelivery(this)
         PaperInk.apply(this, store, b.root)
     }
 
@@ -788,6 +786,11 @@ class MainActivity : AppCompatActivity() {
                         requestNotifPermissionIfNeeded()
                         isInPairMode = false
                         updateActiveView()
+                        // The account now exists on the server, so the
+                        // signal token can be registered: from this moment
+                        // the phone hears about every conversation of the
+                        // account — even one it has not opened yet.
+                        WesalApp.refreshDelivery(this@MainActivity)
                         lifecycleScope.launch {
                             pollPhoneDmsOnce()
                         }
@@ -1316,7 +1319,7 @@ class MainActivity : AppCompatActivity() {
                 currentIncomingPair = null
                 didAutoOpenChat = true
                 vibrateGentle()
-                WesalApp.syncBackgroundServiceState(this)
+                WesalApp.refreshDelivery(this)
                 Toast.makeText(this, "تم الاتصال بـ ${hb.hostName} بنجاح 🔒", Toast.LENGTH_SHORT).show()
                 openChat(saved.roomHash)
             }
@@ -1476,7 +1479,7 @@ class MainActivity : AppCompatActivity() {
                     currentIncomingPair = null
                     didAutoOpenChat = true
                     pairPollJob?.cancel()
-                    WesalApp.syncBackgroundServiceState(this@MainActivity)
+                    WesalApp.refreshDelivery(this@MainActivity)
                     Toast.makeText(this@MainActivity, "تم الربط مع ${knock.guestName} بنجاح 🔒", Toast.LENGTH_SHORT).show()
                     openChat(saved.roomHash)
                 }
@@ -1622,7 +1625,7 @@ class MainActivity : AppCompatActivity() {
                         )
                         isInPairMode = false
                         dialog.dismiss()
-                        WesalApp.syncBackgroundServiceState(this@MainActivity)
+                        WesalApp.refreshDelivery(this@MainActivity)
                         openChat(roomHash)
                     }
                     is ApiResult.Error -> {
@@ -1639,6 +1642,14 @@ class MainActivity : AppCompatActivity() {
 
     // --- Saved Rooms Polling & Options ---
 
+    /**
+     * The safety net of the home screen.
+     *
+     * The list is normally refreshed the moment something moves (the
+     * signal), so this loop only has to catch what the signal missed.
+     * It used to ask the server every eight seconds; now it asks every
+     * minute and a half (four minutes with the data saver on).
+     */
     private fun startHomePolling() {
         homePollJob?.cancel()
         homePollJob = lifecycleScope.launch {
@@ -1646,17 +1657,14 @@ class MainActivity : AppCompatActivity() {
                 try {
                     // Discovers brand-new phone DMs/friends even when the list
                     // is still empty, and refreshes previews/unread counts.
-                    NotificationHelper.pollUnreadAndNotify(this@MainActivity, store)
+                    DeliveryCoordinator.deliverNow(this@MainActivity, store)
                     refreshRoomsUi()
                     refreshStatuses()
                     // Away replies are inserted by the server itself now.
                 } catch (_: Throwable) {
                 }
                 // Data saver also slows the home poll down.
-                delay(
-                    if (store.isDataSaver()) AppConfig.HOME_SYNC_MS_DATA_SAVER
-                    else AppConfig.HOME_SYNC_MS
-                )
+                delay(DeliveryPolicy.homeIntervalMs(store.isDataSaver()))
             }
         }
     }
@@ -1849,7 +1857,7 @@ class MainActivity : AppCompatActivity() {
                     SupabaseApi.leaveRoom(room.roomHash, store.getOrCreateDeviceId())
                     store.deleteRoom(room.roomHash)
                     NotificationHelper.cancelRoomNotification(this@MainActivity, room.roomHash)
-                    WesalApp.syncBackgroundServiceState(this@MainActivity)
+                    WesalApp.refreshDelivery(this@MainActivity)
                     updateActiveView()
                     Toast.makeText(this@MainActivity, "تمت المغادرة بنجاح", Toast.LENGTH_SHORT).show()
                 }
@@ -3436,7 +3444,7 @@ class MainActivity : AppCompatActivity() {
             store.setLiveBgEnabled(newBg)
 
             if (newBg) requestNotifPermissionIfNeeded()
-            WesalApp.syncBackgroundServiceState(this)
+            WesalApp.refreshDelivery(this)
             updateHeaderMeta()
             dialog.dismiss()
             Toast.makeText(this, "تم حفظ الإعدادات ✓", Toast.LENGTH_SHORT).show()
@@ -3505,143 +3513,48 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val info = UpdateChecker.check(current) ?: return@launch
             if (isFinishing || isDestroyed) return@launch
-            // The notification (with its direct download action) is posted
-            // every time; the dialog also re-appears on every launch until
-            // the update is installed — a single «لاحقًا» must not bury the
-            // update for 24 hours (it made updates feel fake/broken).
+            // The notification is posted every time; the dialog also
+            // re-appears on every launch until the update is installed —
+            // a single «لاحقًا» must not bury the update for 24 hours (it
+            // made updates feel fake/broken).
             notifyUpdateAvailable(info)
-            // The size and the first bits of the digest: the user sees
-            // exactly what is about to be downloaded.
-            val sizeText = if (info.expectedSize > 0L) {
-                " (${FileStorage.formatSize(info.expectedSize)})"
-            } else ""
-            val shaText = info.expectedSha256
-                .lowercase()
-                .removePrefix("sha256:")
-                .takeIf { it.isNotBlank() && it != "null" }
-                ?.let { "\nالبصمة: ${it.take(16)}…" }
-                ?: ""
-            MaterialAlertDialogBuilder(this@MainActivity)
-                .setTitle("🎉 في تحديث جديد لوصال v${info.version}")
-                .setMessage(
-                    "نزل إصدار أجمد وأسرع!$sizeText\nدوس «تحميل التحديث» ووصال هيتحقق الأول من سلامة الملف وتوافقه مع النسخة المثبتة قبل ما يفتح المثبّت.$shaText"
-                )
-                .setPositiveButton("⬇️ حدّث دلوقتي") { _, _ -> beginUpdate(info) }
-                .setNegativeButton("لاحقًا", null)
-                .show()
+            showUpdateNotice(info)
         }
     }
 
-    private var pendingUpdate: UpdateChecker.UpdateInfo? = null
-    private var updateDownloading = false
-
     /**
-     * Downloads the new APK inside the app and installs it over this build:
-     * no uninstall, no data loss. Android only asks the user to tap the
-     * system's own "Install" button (silent installs are not allowed).
+     * Tells the user that a new version exists — and nothing else.
+     *
+     * There is no download button here on purpose: the app does not
+     * download updates any more. It used to fetch a whole APK in the
+     * background and install itself over the current build, which is a
+     * lot of data the user never asked for on a connection that is often
+     * a metered one. The one action opens the release page, where the
+     * user decides what happens.
      */
-    /**
-     * The simple path everyone understands: one tap and the update downloads
-     * in the background (progress lives in the notifications); the app only
-     * opens itself for the one-time install-permission step.
-     */
-    private fun beginUpdate(info: UpdateChecker.UpdateInfo) {
-        if (UpdateDownloadService.running) {
-            Toast.makeText(this, "التحديث بينزّل بالفعل في الخلفية ⬇️ شوف الإشعارات", Toast.LENGTH_LONG).show()
-            return
+    private fun showUpdateNotice(info: UpdateChecker.UpdateInfo) {
+        if (isFinishing || isDestroyed) return
+        val sizeText = if (info.expectedSize > 0L) {
+            " (${FileStorage.formatSize(info.expectedSize)})"
+        } else {
+            ""
         }
-        if (!AppUpdater.canInstall(this)) {
-            // Permission dialog + settings trip (first time only).
-            startInAppUpdate(info)
-            return
-        }
-        UpdateDownloadService.start(this, info)
-        try {
-            NotificationManagerCompat.from(this).cancel(UpdateNotifier.NOTIFICATION_ID)
-        } catch (_: Throwable) {
-        }
-        Toast.makeText(
-            this,
-            "بدأ تحميل تحديث وصال v${info.version} في الخلفية ⬇️ كمّل عادي، واما يجهز دوس «تثبيت» من الإشعار",
-            Toast.LENGTH_LONG
-        ).show()
-    }
-
-    private fun startInAppUpdate(info: UpdateChecker.UpdateInfo) {
-        if (updateDownloading) return
-        if (!AppUpdater.canInstall(this)) {
-            pendingUpdate = info
-            MaterialAlertDialogBuilder(this)
-                .setTitle("🔐 إذن تثبيت التحديث (مرة واحدة)")
-                .setMessage("عشان وصال يحدّث نفسه من جوه، فعّل «السماح بتثبيت التطبيقات» لوصال من الشاشة اللي هتفتح. بعدها ارجع هنا وهيكمّل التحميل والتثبيت لوحده فوق النسخة الحالية — من غير ما يمسح أي حاجة.")
-                .setPositiveButton("فتح الإعدادات") { _, _ -> AppUpdater.openInstallPermissionSettings(this) }
-                .setNegativeButton("لاحقًا") { _, _ -> pendingUpdate = null }
-                .show()
-            return
-        }
-        pendingUpdate = null
-        updateDownloading = true
-        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            setPadding(56, 32, 56, 16)
-        }
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("⬇️ بيحدّث وصال v${info.version}...")
-            .setMessage("بينزّل التحديث جوّه التطبيق وبيتحقق من بصمته وتوقيعه — أما يخلص ويكون متوافقًا هيفتح لك التثبيت.")
-            .setView(bar)
-            .setCancelable(false)
-            .create()
-        dialog.show()
-        lifecycleScope.launch {
-            when (val result = AppUpdater.download(this@MainActivity, info) { pct -> bar.progress = pct }) {
-                is AppUpdater.DownloadResult.Success -> {
-                    updateDownloading = false
-                    dialog.dismiss()
-                    when (val installResult = AppUpdater.install(this@MainActivity, result.file)) {
-                        is AppUpdater.InstallResult.Started -> {
-                            Toast.makeText(this@MainActivity, "نزّل التحديث وتم التحقق منه ✓ دوس «تثبيت» وخلاص", Toast.LENGTH_LONG).show()
-                        }
-                        is AppUpdater.InstallResult.Failure -> {
-                            MaterialAlertDialogBuilder(this@MainActivity)
-                                .setTitle("⚠️ تعذر بدء تثبيت التحديث")
-                                .setMessage(installResult.message)
-                                .setPositiveButton("فتح صفحة التحميل") { _, _ ->
-                                    try {
-                                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.downloadUrl)))
-                                    } catch (_: Throwable) {
-                                    }
-                                }
-                                .setNegativeButton("تمام", null)
-                                .show()
-                        }
-                    }
-                }
-                is AppUpdater.DownloadResult.Failure -> {
-                    updateDownloading = false
-                    dialog.dismiss()
-                    val title = when (result.kind) {
-                        AppUpdater.FailureKind.SIGNATURE_MISMATCH -> "⚠️ التحديث مش متوافق مع النسخة المثبتة"
-                        AppUpdater.FailureKind.VERSION_NOT_NEWER -> "ℹ️ مفيش نسخة أحدث للتثبيت"
-                        AppUpdater.FailureKind.INVALID_APK -> "⚠️ ملف التحديث مش سليم"
-                        AppUpdater.FailureKind.NETWORK -> "⚠️ التحميل مكمّلش"
-                        AppUpdater.FailureKind.INSTALLER -> "⚠️ تعذر بدء التثبيت"
-                    }
-                    val builder = MaterialAlertDialogBuilder(this@MainActivity)
-                        .setTitle(title)
-                        .setMessage(result.message)
-                        .setNegativeButton("تمام", null)
-                    if (result.kind != AppUpdater.FailureKind.SIGNATURE_MISMATCH &&
-                        result.kind != AppUpdater.FailureKind.VERSION_NOT_NEWER
-                    ) {
-                        builder.setPositiveButton("إعادة المحاولة") { _, _ ->
-                            pendingUpdate = null
-                            startInAppUpdate(info)
-                        }
-                    }
-                    builder.show()
+        val url = info.downloadUrl.ifBlank { AppConfig.APK_DOWNLOAD_URL }
+        MaterialAlertDialogBuilder(this@MainActivity)
+            .setTitle("🎉 في تحديث جديد لوصال v${info.version}")
+            .setMessage(
+                "في إصدار أجمد وأسرع$sizeText.\n" +
+                    "وصال نفسه مش بينزّل أي ملف لوحده — دوس «فتح صفحة الإصدارات» " +
+                    "وهتلاقي النسخة هناك، وأنت اللي بتقرر."
+            )
+            .setPositiveButton("فتح صفحة الإصدارات") { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                } catch (_: Throwable) {
                 }
             }
-        }
+            .setNegativeButton("لاحقًا", null)
+            .show()
     }
 
     private fun handleUpdateIntent() {
@@ -3651,17 +3564,18 @@ class MainActivity : AppCompatActivity() {
         intent.removeExtra("wesal_open_update")
         intent.removeExtra("wesal_update_url")
         intent.removeExtra("wesal_update_ver")
-        if (url.isBlank()) return
-        // Re-fetch the full release info (size + SHA-256 digest) so the
-        // download is verified against GitHub's published fingerprint.
         lifecycleScope.launch {
+            // Re-fetch the full release info so the notice can show the
+            // real size of what is waiting on the release page.
             val current = try {
                 packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
             } catch (_: Throwable) {
                 ""
             }
             val full = if (current.isNotBlank()) UpdateChecker.check(current) else null
-            beginUpdate(full ?: UpdateChecker.UpdateInfo(ver, url, ""))
+            val info = full ?: UpdateChecker.UpdateInfo(ver, url, "")
+            if (info.version.isBlank() && info.downloadUrl.isBlank()) return@launch
+            showUpdateNotice(info)
         }
     }
 

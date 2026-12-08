@@ -1,7 +1,6 @@
 package com.wesal.chat
 
 import android.Manifest
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -24,7 +23,6 @@ object NotificationHelper {
     const val CHANNEL_BG_SERVICE = "wesal_live_service_v1"
     const val CHANNEL_UPDATES = "wesal_updates_v1"
     const val CHANNEL_DIGEST = "wesal_daily_digest_v1"
-    const val SERVICE_NOTIF_ID = 9001
 
     /**
      * True when a decrypted payload is a call signal. Signals must never
@@ -79,12 +77,14 @@ object NotificationHelper {
         }
         nm.createNotificationChannel(msgChannel)
 
+        // The voice note that keeps playing in the background. It used to
+        // share the channel of the (now gone) permanent delivery service.
         val bgChannel = NotificationChannel(
             CHANNEL_BG_SERVICE,
-            "الاستقبال الفوري في الخلفية",
+            "تشغيل الصوت في الخلفية",
             NotificationManager.IMPORTANCE_MIN
         ).apply {
-            description = "يحافظ على استقبال الرسائل فوراً عندما يكون التطبيق مغلقاً"
+            description = "يظهر أثناء تشغيل رسالة صوتية في الخلفية"
             setShowBadge(false)
             enableLights(false)
             enableVibration(false)
@@ -97,7 +97,7 @@ object NotificationHelper {
             "تحديثات وصال",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "تنزيل وتثبيت تحديثات التطبيق"
+            description = "إشعار يخبرك إن فيه إصدار جديد من وصال"
         }
         nm.createNotificationChannel(updChannel)
 
@@ -116,52 +116,6 @@ object NotificationHelper {
         nm.createNotificationChannel(digestChannel)
     }
 
-    fun buildForegroundNotification(context: Context): Notification {
-        ensureChannels(context)
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val openPi = PendingIntent.getActivity(
-            context,
-            100,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val stopIntent = Intent(context, LiveSyncService::class.java).apply {
-            action = LiveSyncService.ACTION_STOP
-        }
-        val stopPi = PendingIntent.getService(
-            context,
-            101,
-            stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val dataSaver = try {
-            LocalStore(context).isDataSaver()
-        } catch (_: Throwable) {
-            false
-        }
-        return NotificationCompat.Builder(context, CHANNEL_BG_SERVICE)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("وصال جاهز لاستقبال الرسائل 🔒")
-            .setContentText(
-                if (dataSaver) {
-                    "توفير البيانات مفعّل — المزامنة مهدأة 📉"
-                } else {
-                    "اضغط لفتح المحادثات"
-                }
-            )
-            .setOngoing(true)
-            .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(openPi)
-            .addAction(0, "إيقاف", stopPi)
-            .build()
-    }
-
     fun notifyNewMessage(
         context: Context,
         room: SavedRoom,
@@ -170,6 +124,9 @@ object NotificationHelper {
         unreadCount: Int
     ) {
         if (WesalApp.activeRoomHash == room.roomHash) return
+        // The user turned the background notifications off: the app still
+        // counts what is waiting, it just stays quiet.
+        if (!LocalStore(context).isLiveBgEnabled()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -292,20 +249,28 @@ object NotificationHelper {
         }
     }
 
-    /** Shared DM discovery + unread poll + notification dispatcher used by Home, LiveSyncService, and SyncWorker. */
-    private val pollGate = java.util.concurrent.atomic.AtomicLong(0L)
-    private val pollInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    suspend fun pollUnreadAndNotify(context: Context, store: LocalStore) = withContext(Dispatchers.IO) {
-        // Global throttle: home screen, foreground service and WorkManager can
-        // all ask at once — only one real poll per 6s, no duplicate traffic.
-        val nowMs = System.currentTimeMillis()
-        if (nowMs - pollGate.get() < 6_000L || !pollInFlight.compareAndSet(false, true)) {
-            return@withContext
-        }
-        pollGate.set(nowMs)
+    /**
+     * The one and only delivery pass.
+     *
+     * It answers a single question: "what moved since I last looked?"
+     * The answer comes from the server in two parts — the conversations
+     * that changed (the incremental listing) and the rooms that are not
+     * phone conversations (the unread check) — and it ends with the
+     * notification for anything that is waiting.
+     *
+     * There is no timer around it any more. It runs when something
+     * happened (the signal, the push, the screen opened) and it stops.
+     */
+    suspend fun pollUnreadAndNotify(
+        context: Context,
+        store: LocalStore,
+        /** The room that moved, when the caller knows it. */
+        roomHash: String? = null,
+        /** Ask the server for the whole list instead of only what changed. */
+        forceFull: Boolean = false
+    ) = withContext(Dispatchers.IO) {
         try {
-            pollUnreadInternal(context, store)
+            pollUnreadInternal(context, store, roomHash, forceFull)
             // Also surface app updates in notifications (throttled inside),
             // so a new Wesal version reaches the user even before they open it.
             runCatching { UpdateNotifier.checkAndNotify(context) }
@@ -320,23 +285,65 @@ object NotificationHelper {
                     LauncherBadge.apply(context, unread)
                 }
             }
-        } finally {
-            pollInFlight.set(false)
+        } catch (_: Throwable) {
         }
     }
 
-    private suspend fun pollUnreadInternal(context: Context, store: LocalStore) = withContext(Dispatchers.IO) {
+    private var lastFullRefreshAtMs = 0L
+
+    /**
+     * What this phone already knows: { room_hash: last_message_id }.
+     *
+     * The server uses it to answer with only what moved, which is the
+     * difference between a few hundred bytes and the whole conversation
+     * list on every single event.
+     */
+    private fun knownMessageIds(store: LocalStore): JSONObject {
+        val out = JSONObject()
+        try {
+            for (room in store.getRooms()) {
+                if (room.roomHash.isBlank()) continue
+                out.put(room.roomHash, room.lastMessageId)
+            }
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
+    private suspend fun pollUnreadInternal(
+        context: Context,
+        store: LocalStore,
+        roomHash: String?,
+        forceFull: Boolean
+    ) = withContext(Dispatchers.IO) {
         val deviceId = store.getOrCreateDeviceId()
+        val now = System.currentTimeMillis()
+        // A full pass now and then keeps the "last seen" of a silent
+        // conversation honest; every other pass asks only for the change.
+        val full = forceFull || DeliveryPolicy.needsFullRefresh(lastFullRefreshAtMs, now)
+        if (full) lastFullRefreshAtMs = now
 
         // 1. Discover & sync all phone-number DMs (including brand-new incoming friends!)
         if (store.isPhoneRegistered()) {
             val myHash = store.getMyPhoneHash()
             val authHash = store.getAuthTokenHash()
-            val dmRes = SupabaseApi.listMyDms(myHash, authHash)
+            val dmRes = SupabaseApi.listMyDmsLight(
+                myPhoneHash = myHash,
+                authTokenHash = authHash,
+                known = knownMessageIds(store),
+                full = full
+            )
             if (dmRes is ApiResult.Success) {
                 val myIdentity = store.getOrCreateIdentityEcdhPair()
                 val contactNames = store.getContactNamesMap()
-                for (dm in dmRes.data) {
+                // The room that just moved goes first: its notification is
+                // the one the user is waiting for.
+                val changed = if (roomHash.isNullOrBlank()) {
+                    dmRes.data
+                } else {
+                    dmRes.data.sortedByDescending { it.roomHash == roomHash }
+                }
+                for (dm in changed) {
                     val existing = store.getRoom(dm.roomHash)
                     val secret = existing?.normalizedSecret
                         ?.takeIf { it.startsWith(CryptoManager.ECDH_PREFIX) }

@@ -242,7 +242,17 @@ object SupabaseApi {
         isRecording: Boolean? = null,
         displayNameEnc: String? = null,
         passive: Boolean = false,
-        limit: Int = 150
+        /**
+         * How many messages the answer may carry. The sync is a delta
+         * (everything after the revision this phone already has), so the
+         * limit is a safety net, not a cap: if there is more, the phone
+         * simply asks for the next slice on the next round.
+         *
+         * The very first sync of a conversation (no revision yet) is the
+         * one case that needs the whole visible history, so it asks for
+         * more; every later sync is a delta and stays small.
+         */
+        limit: Int = DeliveryPolicy.syncPageLimit(afterRev)
     ): ApiResult<SyncResult> {
         val body = JSONObject().apply {
             put("p_room_hash", roomHash)
@@ -712,6 +722,99 @@ object SupabaseApi {
             }
             is ApiResult.Error -> res
         }
+    }
+
+    /**
+     * The incremental conversation listing.
+     *
+     * `known` is what this phone already has: { room_hash: last_message_id }.
+     * The server answers with the conversations that moved (or that have
+     * something unread) instead of every conversation with every
+     * encrypted body — that is the difference between a phone that
+     * downloads a few hundred bytes every time something happens and one
+     * that downloads the whole list every few seconds.
+     *
+     * `full` asks for everything anyway (the app does that when it opens
+     * and when the signal socket reconnects, so a room that was silent
+     * for a long time still shows a fresh "last seen").
+     */
+    suspend fun listMyDmsLight(
+        myPhoneHash: String,
+        authTokenHash: String,
+        known: JSONObject,
+        full: Boolean = false
+    ): ApiResult<List<DmSummary>> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_known", known)
+            put("p_full", full)
+        }
+        return when (val res = callRpc("wesal_list_my_dms_light", body)) {
+            is ApiResult.Success -> {
+                val arr = res.data.optJSONArray("dms") ?: JSONArray()
+                val out = ArrayList<DmSummary>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val lm = o.optJSONObject("latest_message")
+                    out.add(
+                        DmSummary(
+                            roomHash = o.getString("room_hash"),
+                            partnerPhoneHash = o.getString("partner_phone_hash"),
+                            partnerPhoneDisplay = o.optString("partner_phone_display", ""),
+                            partnerName = o.optString("partner_name", ""),
+                            partnerAbout = o.optString("partner_about", ""),
+                            partnerPubSpki = o.optString("partner_pub_spki", ""),
+                            partnerOnline = o.optBoolean("partner_is_online", false),
+                            partnerLastSeenMs = TimeFormatter.parseIsoMs(o.optString("partner_last_seen", "")),
+                            partnerAvatarVer = o.optLong("partner_avatar_ver", 0L),
+                            iBlocked = o.optBoolean("i_blocked", false),
+                            blockedMe = o.optBoolean("blocked_me", false),
+                            myLastReadId = o.optLong("my_last_read_id", 0L),
+                            unreadCount = o.optInt("unread_count", 0),
+                            latestMsgId = lm?.optLong("id", 0L) ?: 0L,
+                            latestMsgType = lm?.optString("msg_type", "text").orEmpty(),
+                            latestPayloadEnc = if (lm != null && !lm.isNull("payload_enc")) lm.optString("payload_enc", "") else "",
+                            latestDeleted = lm?.optBoolean("is_deleted", false) ?: false,
+                            latestSenderId = lm?.optString("sender_device_id", "").orEmpty(),
+                            latestCreatedAtMs = lm?.let { TimeFormatter.parseIsoMs(it.optString("created_at", "")) } ?: 0L
+                        )
+                    )
+                }
+                ApiResult.Success(out)
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
+    /**
+     * Registers the account signal token: the phone listens on the single
+     * Realtime topic `nt:<token>` and the server announces every room
+     * there — including a conversation this phone has not discovered yet.
+     */
+    suspend fun setAccountNotifyToken(deviceId: String, token: String): ApiResult<JSONObject> {
+        val body = JSONObject().apply {
+            put("p_device_id", deviceId)
+            put("p_token", token)
+        }
+        return callRpc("wesal_set_account_notify_token", body)
+    }
+
+    /** Registers the Firebase Cloud Messaging token of this phone. */
+    suspend fun registerPushToken(deviceId: String, token: String): ApiResult<JSONObject> {
+        val body = JSONObject().apply {
+            put("p_device_id", deviceId)
+            put("p_token", token)
+        }
+        return callRpc("wesal_register_push_token", body)
+    }
+
+    /** Forgets the push token of this phone (the user turned push off). */
+    suspend fun unregisterPushToken(deviceId: String): ApiResult<JSONObject> {
+        val body = JSONObject().apply {
+            put("p_device_id", deviceId)
+        }
+        return callRpc("wesal_unregister_push_token", body)
     }
 
     suspend fun createGroup(

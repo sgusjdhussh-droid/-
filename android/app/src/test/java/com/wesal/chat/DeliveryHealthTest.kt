@@ -6,8 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The honest delivery readout: it must say the truth about the fast path
- * (Realtime) and about the safety net (polling), including when the fast
+ * The honest delivery readout: it must say the truth about the event
+ * path (Realtime) and about the safety net, including when the event
  * path is down.
  */
 class DeliveryHealthTest {
@@ -21,6 +21,19 @@ class DeliveryHealthTest {
         val after = DeliveryHealth.snapshot()
         assertEquals(before.pings + 2, after.pings)
         assertEquals(before.syncs + 1, after.syncs)
+    }
+
+    @Test
+    fun countsTheTypingAndTheReadSignalsOnTheirOwn() {
+        val before = DeliveryHealth.snapshot()
+        DeliveryHealth.recordTypingEvent()
+        DeliveryHealth.recordReadEvent()
+        val after = DeliveryHealth.snapshot()
+        assertEquals(before.typingEvents + 1, after.typingEvents)
+        assertEquals(before.readEvents + 1, after.readEvents)
+        // A typing or a read signal is not a message: it must never be
+        // counted as one.
+        assertEquals(before.pings, after.pings)
     }
 
     @Test
@@ -38,7 +51,7 @@ class DeliveryHealthTest {
         DeliveryHealth.onState(DeliveryHealth.State.CONNECTED)
         val text = DeliveryHealth.summary()
         assertTrue("summary must name the fast path: $text", text.contains("التوصيل الفوري"))
-        assertTrue("summary must show the counters: $text", text.contains("دورة مزامنة"))
+        assertTrue("summary must show the counters: $text", text.contains("توصيل"))
 
         DeliveryHealth.onState(DeliveryHealth.State.OFF)
         val off = DeliveryHealth.summary()

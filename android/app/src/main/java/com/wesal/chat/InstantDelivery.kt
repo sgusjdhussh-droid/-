@@ -8,21 +8,30 @@ import kotlinx.coroutines.launch
 import java.security.SecureRandom
 
 /**
- * Wires Wesal's instant-delivery signal to the rooms on this device.
+ * Wires Wesal's instant-delivery signal to this phone.
  *
  * How it works:
- *  1. Every room this device belongs to gets a random 128-bit token, kept
- *     only on this device (LocalStore) and on the server row of this
- *     member.
- *  2. The token is registered with the server (`wesal_set_notify_token`).
- *  3. The app subscribes to the Realtime topic `nt:<token>` for each room.
- *  4. When a message arrives in one of those rooms, the server broadcasts
- *     a content-free ping on that topic, and the app syncs that room
- *     immediately instead of waiting for the next poll.
+ *  1. The phone gets a random 128-bit token. There are two of them:
  *
- * The same topic also carries the instant typing signal: a content-free
- * event that says "the partner started (or stopped) typing", so the
- * indicator shows up in well under a second instead of on the next poll.
+ *     * an ACCOUNT token, registered once for the whole account
+ *       (`wesal_users.notify_token`). The phone listens on the single
+ *       Realtime topic `nt:<account token>` and the server announces
+ *       EVERY room of the account there. This is the one that made the
+ *       delivery truly event-driven: the per-room tokens could only
+ *       reach a conversation the phone had already discovered, so the
+ *       very first message of a brand-new contact still needed a poll.
+ *
+ *     * a ROOM token per conversation, kept for the conversations that
+ *       do not belong to a registered account (the old code-based
+ *       rooms) and for older versions of the app that still speak the
+ *       old language.
+ *
+ *  2. When a message lands in one of those rooms, the server broadcasts
+ *     a CONTENT-FREE ping on the topic. The app then syncs that room
+ *     through the normal encrypted path.
+ *  3. The same topic carries the instant typing signal: a content-free
+ *     event that says "the partner started (or stopped) typing", so the
+ *     indicator shows up in well under a second.
  *
  * The ping carries no message content — the encrypted message still comes
  * through the normal sync — and the token is never exposed to anybody else,
@@ -41,7 +50,8 @@ object InstantDelivery {
         started = true
         val created = RealtimeSignal(
             onPing = { roomHash -> RealtimeSignal.dispatch(roomHash) },
-            onTyping = { event -> RealtimeSignal.dispatchTyping(event) }
+            onTyping = { event -> RealtimeSignal.dispatchTyping(event) },
+            onRead = { roomHash -> RealtimeSignal.dispatchRead(roomHash) }
         )
         signal = created
         refresh(context)
@@ -58,9 +68,11 @@ object InstantDelivery {
     val isConnected: Boolean get() = signal?.isConnected == true
 
     /**
-     * Makes sure every known room has a registered token and that the
-     * signal listens to it. Cheap: the server call only happens when the
-     * token is new or the device id changed.
+     * Makes sure the account token and every known room token are
+     * registered, and that the signal listens to them.
+     *
+     * Cheap: the server call only happens when the token is new or the
+     * device id changed.
      */
     fun refresh(context: Context) {
         val app = context.applicationContext
@@ -68,6 +80,14 @@ object InstantDelivery {
             val store = LocalStore(app)
             val deviceId = store.getOrCreateDeviceId()
             val topics = HashSet<String>()
+
+            // The account token: one topic for everything.
+            val accountTopic = ensureAccountToken(store, deviceId)
+            if (accountTopic.isNotBlank()) topics.add("nt:$accountTopic")
+
+            // The room tokens: the conversations that do not belong to a
+            // registered account, and the rooms older versions of the app
+            // still know about.
             for (room in store.getRooms()) {
                 val token = ensureToken(store, room.roomHash, deviceId)
                 if (token.isNotBlank()) topics.add("nt:$token")
@@ -93,11 +113,43 @@ object InstantDelivery {
 
     private fun currentTopics(store: LocalStore): Set<String> {
         val out = HashSet<String>()
+        val account = store.getAccountNotifyToken()
+        if (account.isNotBlank()) out.add("nt:$account")
         for (room in store.getRooms()) {
             val token = store.getNotifyToken(room.roomHash)
             if (token.isNotBlank()) out.add("nt:$token")
         }
         return out
+    }
+
+    /**
+     * The account token of this phone.
+     *
+     * It only exists for a registered account (a phone number): the
+     * server stores it on the account row, so every room of that
+     * account — including one the phone has not discovered yet — can
+     * announce itself on it.
+     */
+    private suspend fun ensureAccountToken(store: LocalStore, deviceId: String): String {
+        if (!store.isPhoneRegistered()) return ""
+        var token = store.getAccountNotifyToken()
+        if (token.isBlank()) {
+            token = randomToken()
+            store.setAccountNotifyToken(token)
+        }
+        val registeredFor = store.getAccountNotifyTokenDevice()
+        if (registeredFor != deviceId) {
+            val res = SupabaseApi.setAccountNotifyToken(deviceId, token)
+            if (res is ApiResult.Success) {
+                store.setAccountNotifyTokenDevice(deviceId)
+            } else {
+                // The server did not take it (the account may not exist
+                // yet): do not mark it as registered, so the next refresh
+                // tries again.
+                return ""
+            }
+        }
+        return token
     }
 
     /**

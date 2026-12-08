@@ -4,10 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -31,12 +29,25 @@ class WesalApp : Application() {
         VoicePlayback.appContext = applicationContext
         applySavedTheme(store.isDarkMode())
         NotificationHelper.ensureChannels(this)
-        schedulePeriodicFallback(this)
+        // The push channel goes first: when it is there, the last-resort
+        // sweep is not needed at all.
+        PushManager.start(this)
+        scheduleDeliveryFallback(this)
         scheduleDailyDigest(this)
         scheduleWeeklyDigest(this)
-        // Instant delivery: the push socket that tells us "there is
-        // something new" long before the next poll would notice.
+        // Instant delivery: the signal that tells us "there is something
+        // new" long before anything else would notice. It is the ONLY
+        // thing that keeps the app awake — there is no permanent service
+        // and no polling loop any more.
         InstantDelivery.start(this)
+        // The always-open ear. The screens listen too, but they only
+        // exist while they are on top of the user — this one lives as
+        // long as the process does, so a message that arrives while the
+        // app is in the background is still delivered (and still shows
+        // its notification).
+        RealtimeSignal.addListener { roomHash ->
+            DeliveryCoordinator.request(this, roomHash)
+        }
         if (store.isAppLockEnabled()) appLocked = true
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
@@ -77,6 +88,9 @@ class WesalApp : Application() {
         /** The unique name of the weekly-summary work. */
         const val WORK_WEEKLY_DIGEST = "wesal_weekly_digest"
 
+        /** The unique name of the last-resort background sweep. */
+        const val WORK_FALLBACK = "wesal_periodic_sync"
+
         @Volatile
         var activeRoomHash: String? = null
 
@@ -107,16 +121,34 @@ class WesalApp : Application() {
             )
         }
 
-        fun schedulePeriodicFallback(context: Context) {
+        /**
+         * The last-resort sweep.
+         *
+         * It exists for one reason only: to catch a message that arrived
+         * while the phone was off AND the push channel was not available
+         * (an app without a Firebase project). Every thirty minutes, not
+         * every ten seconds — and not at all when the push channel works.
+         */
+        fun scheduleDeliveryFallback(context: Context) {
+            val wm = WorkManager.getInstance(context)
+            if (PushManager.isAvailable(context)) {
+                // The push wakes the phone the moment something happens:
+                // a fallback sweep would be pure waste.
+                wm.cancelUniqueWork(WORK_FALLBACK)
+                return
+            }
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
-            val req = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
+            val req = PeriodicWorkRequestBuilder<SyncWorker>(
+                AppConfig.BACKGROUND_FALLBACK_MINUTES,
+                TimeUnit.MINUTES
+            )
                 .setConstraints(constraints)
                 .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                "wesal_periodic_sync",
-                ExistingPeriodicWorkPolicy.KEEP,
+            wm.enqueueUniquePeriodicWork(
+                WORK_FALLBACK,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 req
             )
         }
@@ -194,26 +226,17 @@ class WesalApp : Application() {
             )
         }
 
-        fun syncBackgroundServiceState(context: Context) {
-            val store = LocalStore(context)
-            val shouldRun = store.isLiveBgEnabled() && (store.isPhoneRegistered() || store.getRooms().isNotEmpty())
-            val intent = Intent(context, LiveSyncService::class.java)
-            if (shouldRun) {
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        ContextCompat.startForegroundService(context, intent)
-                    } else {
-                        context.startService(intent)
-                    }
-                } catch (_: Throwable) {
-                    // Android 12+ may restrict starting FGS if app already moved to background
-                }
-            } else {
-                try {
-                    context.stopService(intent)
-                } catch (_: Throwable) {
-                }
-            }
+        /**
+         * Makes sure the phone is listening for the "something moved"
+         * event.
+         *
+         * There is no service to start and nothing to stop: the signal
+         * lives in the app itself and only listens. The user asked for
+         * the app to stay asleep, so the only thing this does is make
+         * sure the ear is open.
+         */
+        fun refreshDelivery(context: Context) {
+            InstantDelivery.refresh(context)
         }
     }
 }

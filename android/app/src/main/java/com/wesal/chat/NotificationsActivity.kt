@@ -168,7 +168,13 @@ class NotificationsActivity : AppCompatActivity() {
         }
     }
 
-    /** Bell entry for the newest Wesal release: one tap starts the background update. */
+    /**
+     * Bell entry for the newest Wesal release.
+     *
+     * There is no download button here — the app does not download
+     * updates any more. It says a new version exists and opens the
+     * release page, where the user decides what to do.
+     */
     private suspend fun renderUpdateSection() {
         val current = try {
             packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
@@ -176,45 +182,29 @@ class NotificationsActivity : AppCompatActivity() {
             ""
         }
         if (current.isBlank()) return
-        val ready = store.getUpdateReadyVersion()
         val info = UpdateChecker.check(current)
-        sectionTitle("⬇️ تحديثات وصال")
-        when {
-            ready.isNotBlank() && ready != current -> rowCard {
-                addView(line("✅ تحديث وصال v$ready جاهز للتثبيت", bold = true))
-                addView(subLine("التحميل خلص وتم التحقق منه — هتلاقي زرار «تثبيت» في إشعارات النظام"))
-            }
-            info != null -> rowCard {
+        sectionTitle("🆕 تحديثات وصال")
+        if (info != null) {
+            rowCard {
                 addView(line("🎉 تحديث وصال v${info.version} متاح", bold = true))
-                addView(subLine("دوس «حدّث دلوقتي» وهينزّل في الخلفية — كمّل استخدامك عادي واما يجهز دوس «تثبيت»"))
+                addView(subLine("وصال مش بينزّل أي ملف لوحده — دوس «فتح صفحة الإصدارات» وهتلاقي النسخة هناك"))
                 val btn = MaterialButton(this@NotificationsActivity).apply {
-                    text = "⬇️ حدّث دلوقتي"
+                    text = "🔗 فتح صفحة الإصدارات"
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = dp(8) }
                     setOnClickListener {
-                        if (AppUpdater.canInstall(this@NotificationsActivity)) {
-                            UpdateDownloadService.start(this@NotificationsActivity, info)
-                            Toast.makeText(
-                                this@NotificationsActivity,
-                                "بدأ تحميل التحديث في الخلفية ⬇️ شوف الإشعارات",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        } else {
-                            startActivity(
-                                Intent(this@NotificationsActivity, MainActivity::class.java).apply {
-                                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                    putExtra("wesal_open_update", true)
-                                    putExtra("wesal_update_url", info.downloadUrl)
-                                    putExtra("wesal_update_ver", info.version)
-                                }
-                            )
+                        val url = info.downloadUrl.ifBlank { AppConfig.APK_DOWNLOAD_URL }
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                        } catch (_: Throwable) {
                         }
                     }
                 }
                 addView(btn)
             }
-            else -> rowCard {
+        } else {
+            rowCard {
                 addView(line("✅ تطبيقك محدّث (v$current)", bold = true))
                 addView(subLine("ده أحدث إصدار متاح دلوقتي"))
             }

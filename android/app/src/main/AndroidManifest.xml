@@ -2,7 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -20,7 +19,6 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <application
@@ -53,10 +51,6 @@
 
         <receiver
             android:name=".NotificationReplyReceiver"
-            android:exported="false" />
-
-        <receiver
-            android:name=".UpdateInstallReceiver"
             android:exported="false" />
 
         <receiver
@@ -167,15 +161,15 @@
             android:exported="false"
             android:theme="@style/Theme.Wesal.Fullscreen" />
 
+        <!-- The push channel: it wakes the app when a message lands, so
+             the phone can sleep until then. -->
         <service
-            android:name=".UpdateDownloadService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
-        <service
-            android:name=".LiveSyncService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:name=".WesalMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".VoicePlaybackService"

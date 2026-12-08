@@ -3,16 +3,18 @@ package com.wesal.chat
 /**
  * What the delivery layer is really doing — in numbers, on this device.
  *
- * Since v1.105 the app gets a Realtime push ("something new happened in
- * this room") and still keeps the old polling loop as a safety net. That
- * is a good thing, but it is also invisible: the user cannot tell whether
- * the fast path is alive or whether they are silently back on the slow
- * one. This class records the truth so the app can say it out loud:
+ * Since v1.105 the app gets a Realtime signal ("something new happened in
+ * this room"), and since v1.121 that signal is the ONLY thing that wakes
+ * the app: the permanent polling service is gone. That is a good thing,
+ * but it is also invisible: the user cannot tell whether the event path
+ * is alive or whether they are silently back on the slow safety net.
+ * This class records the truth so the app can say it out loud:
  *
  *  * the state of the Realtime socket (connected / connecting / off),
  *  * how many instant pings arrived in the last ten minutes,
  *  * how many instant typing events arrived in the same window,
- *  * how many polling sync cycles ran in the same window.
+ *  * how many delivery passes ran in the same window,
+ *  * how many times the phone had to be woken up from the outside.
  *
  * Everything is kept in memory only — it is a diagnostic, not a record,
  * and it must never keep anything on disk.
@@ -33,6 +35,7 @@ object DeliveryHealth {
         val pings: Int,
         val syncs: Int,
         val typingEvents: Int,
+        val readEvents: Int,
         val lastPingAtMs: Long,
         val lastHeartbeatAtMs: Long
     )
@@ -45,6 +48,7 @@ object DeliveryHealth {
     private val pings = ArrayList<Long>()
     private val syncs = ArrayList<Long>()
     private val typingEvents = ArrayList<Long>()
+    private val readEvents = ArrayList<Long>()
 
     /** Records a change of the Realtime socket state. */
     fun onState(next: State) {
@@ -80,6 +84,15 @@ object DeliveryHealth {
         }
     }
 
+    /** A read receipt arrived (the other side read something). */
+    fun recordReadEvent() {
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            readEvents.add(now)
+            trim(now)
+        }
+    }
+
     /**
      * The server answered our Phoenix heartbeat. This is the honest
      * liveness proof: unlike a message ping it happens every 25 seconds
@@ -90,7 +103,7 @@ object DeliveryHealth {
         synchronized(lock) { lastHeartbeatAtMs = System.currentTimeMillis() }
     }
 
-    /** A polling sync cycle ran (the safety net worked). */
+    /** A delivery pass ran (the event, the safety net, or the push). */
     fun recordSync() {
         val now = System.currentTimeMillis()
         synchronized(lock) {
@@ -105,7 +118,7 @@ object DeliveryHealth {
             trim(now)
             return Snapshot(
                 state, sinceMs, pings.size, syncs.size, typingEvents.size,
-                lastPingAtMs, lastHeartbeatAtMs
+                readEvents.size, lastPingAtMs, lastHeartbeatAtMs
             )
         }
     }
@@ -126,7 +139,7 @@ object DeliveryHealth {
         }
         val since = minutesSince(s.sinceMs, nowMs)
         val sinceText = if (since <= 0) "" else " (منذ $since د)"
-        return "$head$sinceText\nآخر ١٠ دقايق: ${s.pings} إشارة فورية • ${s.typingEvents} إشارة كتابة • ${s.syncs} دورة مزامنة"
+        return "$head$sinceText\nآخر ١٠ دقايق: ${s.pings} إشارة فورية • ${s.typingEvents} إشارة كتابة • ${s.readEvents} إشارة قراءة • ${s.syncs} توصيل"
     }
 
     /** "منذ ٥ د" style duration, rounded down to whole minutes. */
@@ -166,5 +179,6 @@ object DeliveryHealth {
         while (pings.isNotEmpty() && pings[0] < cutoff) pings.removeAt(0)
         while (syncs.isNotEmpty() && syncs[0] < cutoff) syncs.removeAt(0)
         while (typingEvents.isNotEmpty() && typingEvents[0] < cutoff) typingEvents.removeAt(0)
+        while (readEvents.isNotEmpty() && readEvents[0] < cutoff) readEvents.removeAt(0)
     }
 }

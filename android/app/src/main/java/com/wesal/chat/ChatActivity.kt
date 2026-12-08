@@ -344,6 +344,20 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /**
+     * The read-receipt signal: "the partner read something in this
+     * room". The tick under my message appears right away instead of on
+     * the next safety net — and the signal carries no content, only the
+     * room.
+     */
+    private val instantReadListener: (String) -> Unit = { roomHash ->
+        if (roomHash == room.roomHash) {
+            lifecycleScope.launch {
+                performSyncOnce()
+            }
+        }
+    }
+
+    /**
      * The instant typing signal: "the partner started (or stopped)
      * typing", delivered in well under a second instead of on the next
      * poll. The event carries no content — only the room, a boolean and
@@ -404,6 +418,7 @@ class ChatActivity : AppCompatActivity() {
         PaperInk.apply(this, store, b.root)
         RealtimeSignal.addListener(instantPingListener)
         RealtimeSignal.addTypingListener(instantTypingListener)
+        RealtimeSignal.addReadListener(instantReadListener)
         InstantDelivery.ensureRoom(this, room.roomHash)
         // Handle failures silently: anything that failed to send (e.g.
         // sent while offline, or rejected before a server fix) retries
@@ -437,6 +452,7 @@ class ChatActivity : AppCompatActivity() {
     override fun onPause() {
         RealtimeSignal.removeListener(instantPingListener)
         RealtimeSignal.removeTypingListener(instantTypingListener)
+        RealtimeSignal.removeReadListener(instantReadListener)
         unregisterScreenshotWatch()
         store.setDraft(room.roomHash, b.etMessage.text?.toString().orEmpty())
         if (isCurrentlyTyping) {
@@ -2542,8 +2558,20 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    // --- Adaptive Delta Sync Loop ---
+    // --- The safety net of the open chat ---
 
+    /**
+     * The chat is normally updated by the event: the server says
+     * "something moved in this room" and the message shows up in a
+     * fraction of a second (the partner's typing indicator has its own
+     * event, so it does not need a poll either).
+     *
+     * This loop is only the net underneath. It used to ask the server
+     * every 1.8 seconds while the chat was open — that is 33 requests a
+     * minute for one open window — and it now asks every twenty seconds
+     * when the event path is proven alive, every four when it is not, and
+     * every minute when nobody touched the screen for a while.
+     */
     private fun startSyncLoop() {
         syncJob?.cancel()
         syncJob = lifecycleScope.launch {
@@ -2559,13 +2587,11 @@ class ChatActivity : AppCompatActivity() {
                         (AppConfig.FAILURE_BACKOFF_BASE_MS * (1L shl step))
                             .coerceAtMost(AppConfig.FAILURE_BACKOFF_MAX_MS)
                     }
-                    partnerIsTyping() -> 1_000L
-                    idleMs < 25_000L -> AppConfig.ACTIVE_SYNC_MS
-                    else -> if (store.isDataSaver()) {
-                        AppConfig.IDLE_SYNC_MS_DATA_SAVER
-                    } else {
-                        AppConfig.IDLE_SYNC_MS
-                    }
+                    else -> DeliveryPolicy.chatIntervalMs(
+                        fastPathAlive = DeliveryHealth.isFastPathAlive(),
+                        partnerTyping = partnerIsTyping(),
+                        idleMs = idleMs
+                    )
                 }
                 delay(delayMs)
             }
@@ -3898,7 +3924,7 @@ class ChatActivity : AppCompatActivity() {
                     SupabaseApi.leaveRoom(room.roomHash, deviceId)
                     store.deleteRoom(room.roomHash)
                     NotificationHelper.cancelRoomNotification(this@ChatActivity, room.roomHash)
-                    WesalApp.syncBackgroundServiceState(this@ChatActivity)
+                    WesalApp.refreshDelivery(this@ChatActivity)
                     finish()
                 }
             }
@@ -4306,7 +4332,7 @@ class ChatActivity : AppCompatActivity() {
         if (!store.isLiveBgEnabled()) {
             store.setLiveBgEnabled(true)
         }
-        WesalApp.syncBackgroundServiceState(this)
+        WesalApp.refreshDelivery(this)
         updateAiCompanionUi()
         dispatchOptimisticMessage(
             ChatMessage(

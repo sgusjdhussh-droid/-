@@ -13,30 +13,64 @@ object AppConfig {
     const val MAX_VOICE_SECONDS = 45
     const val MAX_IMAGE_BYTES = 260_000
     const val MAX_AUDIO_BYTES = 280_000
-    // Foreground cadences. The ACTIVE cadence stays fast even in data
-    // saver: an open chat must still deliver messages instantly.
-    const val ACTIVE_SYNC_MS = 1_800L
-    const val IDLE_SYNC_MS = 4_500L
-    /** Idle (open chat, nobody typing) — slower when data saver is on. */
-    const val IDLE_SYNC_MS_DATA_SAVER = 12_000L
-    const val HOME_SYNC_MS = 8_000L
-    const val HOME_SYNC_MS_DATA_SAVER = 20_000L
-    const val BG_SERVICE_SCREEN_ON_MS = 10_000L
-    const val BG_SERVICE_SCREEN_OFF_MS = 30_000L
+
+    // ── The delivery cadence ───────────────────────────────────────────
+    //
+    // The app does not poll any more. It listens for ONE event ("this
+    // room moved") and reacts to it; the numbers below are only the
+    // safety nets for the rare case where that event was lost (a dead
+    // socket, a phone that was asleep, a server restart).
+    //
+    // Before v1.121 an open chat asked the server every 1.8 seconds, the
+    // home screen every 8, and a permanent foreground service every 10
+    // to 30 — all of them asking the same question over and over. The
+    // event is the answer; the safety net only has to catch what the
+    // event missed.
+
+    /** Open chat, the event path is alive: the safety net is generous. */
+    const val CHAT_SAFETY_SYNC_MS = 20_000L
+
+    /** Open chat, the event path is NOT proven alive: fall back to a real poll. */
+    const val CHAT_SAFETY_SYNC_MS_DEGRADED = 4_000L
+
+    /** Open chat, nobody is typing and the event path is alive. */
+    const val CHAT_IDLE_SAFETY_SYNC_MS = 60_000L
+
+    /** The home list: a safety net only. */
+    const val HOME_SAFETY_SYNC_MS = 90_000L
+    const val HOME_SAFETY_SYNC_MS_DATA_SAVER = 240_000L
+
+    /** The last-resort background sweep (the phone may not be running at all). */
+    const val BACKGROUND_FALLBACK_MINUTES = 30L
 
     /**
-     * The background safety poll when the Realtime fast path is proven
-     * alive: the push wakes the app the moment something happens, so the
-     * poll only has to be a safety net.
+     * How long the "last seen" of a silent conversation stays fresh.
+     *
+     * The incremental listing only answers with what changed, so every
+     * so often the phone asks for the whole list once more.
      */
-    const val BG_SERVICE_SCREEN_ON_MS_RELAXED = 25_000L
-    const val BG_SERVICE_SCREEN_OFF_MS_RELAXED = 60_000L
-    /** Background service (app closed / another screen) — data saver halves+ the traffic. */
-    const val BG_SERVICE_SCREEN_ON_MS_DATA_SAVER = 25_000L
-    const val BG_SERVICE_SCREEN_OFF_MS_DATA_SAVER = 90_000L
+    const val FULL_REFRESH_MS = 10 * 60_000L
+
+    /**
+     * The oldest safety net there is: how long the app may stay quiet
+     * before it checks once by itself. It only matters when the push
+     * channel is not available yet (no Firebase project attached).
+     */
+    const val FALLBACK_INTERVAL_MS = BACKGROUND_FALLBACK_MINUTES * 60_000L
+
     /** Exponential backoff after consecutive sync failures (no network). */
     const val FAILURE_BACKOFF_BASE_MS = 4_000L
     const val FAILURE_BACKOFF_MAX_MS = 30_000L
+
+    /**
+     * How many messages one sync may bring back. The sync is a delta
+     * (everything after the revision the phone already has), so this is
+     * only a safety limit — the phone asks for the next slice if there
+     * is more. It used to be 150, which meant one answer could carry
+     * 150 encrypted bodies.
+     */
+    const val SYNC_PAGE_LIMIT = 40
+
     /** Always the newest release — invites must never point at an old APK. */
     const val APK_DOWNLOAD_URL =
         "https://github.com/sgusjdhussh-droid/-/releases/latest"

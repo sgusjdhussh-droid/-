@@ -342,6 +342,44 @@ class LocalStore(context: Context) {
         prefs.edit().putString(KEY_NOTIFY_TOKEN_DEVICE, deviceId).apply()
     }
 
+    // --- the account signal ------------------------------------------
+    //
+    // ONE token for the whole account: the phone listens on the single
+    // Realtime topic `nt:<token>` and the server announces every room
+    // there. The per-room tokens above cannot reach a conversation the
+    // phone has not discovered yet (the first message of a brand-new
+    // contact), so the account token is what makes the delivery truly
+    // event-driven.
+
+    fun getAccountNotifyToken(): String = prefs.getString(KEY_ACCOUNT_NOTIFY_TOKEN, "") ?: ""
+
+    fun setAccountNotifyToken(token: String) {
+        prefs.edit().putString(KEY_ACCOUNT_NOTIFY_TOKEN, token).apply()
+    }
+
+    /** The account token only has to be registered once per device. */
+    fun getAccountNotifyTokenDevice(): String = prefs.getString(KEY_ACCOUNT_TOKEN_DEVICE, "") ?: ""
+
+    fun setAccountNotifyTokenDevice(deviceId: String) {
+        prefs.edit().putString(KEY_ACCOUNT_TOKEN_DEVICE, deviceId).apply()
+    }
+
+    // --- the push token (Firebase Cloud Messaging) --------------------
+    //
+    // Only used when the app was built with a Firebase project. It is
+    // the token that lets a phone that is not running at all be woken
+    // up when a message lands.
+
+    fun getPushToken(): String = prefs.getString(KEY_PUSH_TOKEN, "") ?: ""
+
+    fun setPushToken(token: String) {
+        prefs.edit().putString(KEY_PUSH_TOKEN, token).apply()
+    }
+
+    fun clearPushToken() {
+        prefs.edit().remove(KEY_PUSH_TOKEN).apply()
+    }
+
     private fun notifyTokens(): JSONObject {
         val raw = prefs.getString(KEY_NOTIFY_TOKENS, null) ?: return JSONObject()
         return try {
@@ -1445,6 +1483,9 @@ class LocalStore(context: Context) {
         private const val KEY_LAST_START_MS = "last_start_ms"
         private const val KEY_NOTIFY_TOKENS = "notify_tokens"
         private const val KEY_NOTIFY_TOKEN_DEVICE = "notify_token_device"
+        private const val KEY_ACCOUNT_NOTIFY_TOKEN = "account_notify_token"
+        private const val KEY_ACCOUNT_TOKEN_DEVICE = "account_notify_token_device"
+        private const val KEY_PUSH_TOKEN = "push_token"
         private const val KEY_PRESS_HAPTICS = "press_haptics"
         private const val KEY_GROUP_PULSE_MODE = "group_pulse_mode"
         private const val KEY_MOOD_ENABLED = "mood_enabled"

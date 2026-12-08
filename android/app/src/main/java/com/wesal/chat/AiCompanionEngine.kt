@@ -74,7 +74,7 @@ object AiCompanionEngine {
         return answer.take(1800).ifBlank { null }
     }
 
-    /** Background pass used by LiveSyncService/NotificationHelper polling. */
+    /** Background pass used by the delivery layer (the signal, not a poll). */
     suspend fun processEnabledRooms(context: Context, store: LocalStore) {
         val roomHashes = store.getAiCompanionRoomHashes()
         if (roomHashes.isEmpty()) return

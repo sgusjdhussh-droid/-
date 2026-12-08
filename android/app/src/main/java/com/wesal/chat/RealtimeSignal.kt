@@ -47,6 +47,8 @@ class RealtimeSignal(
     private val onPing: (roomHash: String) -> Unit,
     /** The instant typing signal — content free, ordered, expiring. */
     private val onTyping: (TypingEvent) -> Unit = {},
+    /** The read-receipt signal — content free. */
+    private val onRead: (String) -> Unit = {},
     /** Raw frame hook — used by the live test to report what the server said. */
     private val onFrame: (String) -> Unit = {},
     /** Raw outbound hook — used by the live test to report what we sent. */
@@ -241,6 +243,16 @@ class RealtimeSignal(
             DeliveryHealth.onHeartbeat()
             return
         }
+        // The other side read something: the tick under my message has
+        // to appear now, not on the next safety net.
+        if (RealtimeFrame.isReadEvent(decoded)) {
+            val room = RealtimeFrame.roomOf(decoded) ?: return
+            if (room.isNotBlank()) {
+                DeliveryHealth.recordReadEvent()
+                onRead(room)
+            }
+            return
+        }
         // The typing signal shares the topic with the message ping, so
         // the event name is what tells them apart. A typing event must
         // never trigger a full sync — it says nothing about messages.
@@ -277,6 +289,9 @@ class RealtimeSignal(
         /** Every screen that wants the instant typing signal. */
         private val typingListeners = CopyOnWriteArrayList<(TypingEvent) -> Unit>()
 
+        /** Every screen that wants the read-receipt signal. */
+        private val readListeners = CopyOnWriteArrayList<(String) -> Unit>()
+
         /** Register a screen that wants instant pings. */
         fun addListener(listener: (String) -> Unit) {
             listeners.add(listener)
@@ -304,6 +319,26 @@ class RealtimeSignal(
                     l(roomHash)
                 } catch (_: Throwable) {
                     // A broken screen must never kill the signal.
+                }
+            }
+        }
+
+        /** Register a screen that wants the read-receipt signal. */
+        fun addReadListener(listener: (String) -> Unit) {
+            readListeners.add(listener)
+        }
+
+        /** Unregister a screen. */
+        fun removeReadListener(listener: (String) -> Unit) {
+            readListeners.remove(listener)
+        }
+
+        /** Fan a read-receipt event out to the open screens. */
+        fun dispatchRead(roomHash: String) {
+            for (l in readListeners) {
+                try {
+                    l(roomHash)
+                } catch (_: Throwable) {
                 }
             }
         }

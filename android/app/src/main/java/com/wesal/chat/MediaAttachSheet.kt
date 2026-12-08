@@ -173,7 +173,7 @@ object MediaAttachSheet {
             val count = adapter.selectedCount()
             if (count > 0) {
                 selectBar.visibility = View.VISIBLE
-                countLabel.text = "اخترت $count صورة"
+                countLabel.text = "اخترت $count عنصر"
             } else {
                 selectBar.visibility = View.GONE
                 adapter.isMultiSelect = false

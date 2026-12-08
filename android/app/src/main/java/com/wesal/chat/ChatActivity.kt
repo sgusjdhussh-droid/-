@@ -1190,6 +1190,13 @@ class ChatActivity : AppCompatActivity() {
         val replySnap = activeReply
         lifecycleScope.launch {
             uris.forEachIndexed { index, uri ->
+                val mime = withContext(Dispatchers.IO) { contentResolver.getType(uri) ?: "" }
+                // A video inside the multi-selection: it goes up as a
+                // file with its first frame, exactly like a single one.
+                if (mime.startsWith("video/", ignoreCase = true)) {
+                    sendVideo(uri, showToast = false)
+                    return@forEachIndexed
+                }
                 val compressed = withContext(Dispatchers.IO) {
                     MediaHelper.compressImageUri(this@ChatActivity, uri, applyExifRotation = true)
                 }
@@ -1217,13 +1224,16 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /** A video from the phone: it goes as a file with its first frame. */
+    private fun handleSelectedVideo(uri: Uri) = sendVideo(uri, showToast = true)
+
     /**
-     * A video from the phone: it goes as a video message — the chat
-     * shows its first frame, the same progress bar as the pictures and
-     * the same X that stops the upload.
+     * The video itself goes up in the file chunks, and its first frame
+     * travels inside the message: the chat shows the frame, the same
+     * progress bar as the pictures and the same X that stops the upload.
      */
-    private fun handleSelectedVideo(uri: Uri) {
-        Toast.makeText(this, "جاري تجهيز الفيديو...", Toast.LENGTH_SHORT).show()
+    private fun sendVideo(uri: Uri, showToast: Boolean) {
+        if (showToast) Toast.makeText(this, "جاري تجهيز الفيديو...", Toast.LENGTH_SHORT).show()
         // The permission has to outlive this screen: the upload may be
         // retried later (a weak network, a restart).
         try {
@@ -3995,9 +4005,16 @@ class ChatActivity : AppCompatActivity() {
             val bmp = withContext(Dispatchers.IO) {
                 android.graphics.BitmapFactory.decodeFile(path)
             } ?: return@launch
-            val out = java.io.ByteArrayOutputStream()
-            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
-            val newB64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+            // The picture travels inside the message, and the server
+            // accepts 700,000 characters: the picture is squeezed to fit.
+            val bytes = withContext(Dispatchers.Default) {
+                MediaHelper.compressForPayload(bmp)
+            }
+            if (bytes == null) {
+                Toast.makeText(this@ChatActivity, "الصورة كبيرة جداً — صغّرها أو صدّرها من المعرض", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val newB64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
             val updated = target.copy(mediaBase64 = newB64, edited = true)
             val enc = withContext(Dispatchers.Default) {
                 CryptoManager.encryptString(updated.toPayloadJson(), getOrDeriveKey())

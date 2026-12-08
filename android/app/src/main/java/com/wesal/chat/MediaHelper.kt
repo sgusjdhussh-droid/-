@@ -476,6 +476,34 @@ object MediaHelper {
         null
     }
 
+    /**
+     * The picture of an edited message has to travel inside the message
+     * itself, and the server accepts a payload of 700,000 characters
+     * (encrypted). This brings the picture down to a size that fits.
+     */
+    fun compressForPayload(
+        bmp: Bitmap,
+        maxBase64Chars: Int = 400_000,
+        maxDim: Int = 1280
+    ): ByteArray? {
+        var dim = maxDim
+        var quality = 88
+        while (dim >= 320 && quality >= 40) {
+            val scaled = scaleDown(bmp, dim)
+            val baos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+            val bytes = baos.toByteArray()
+            val b64Len = (bytes.size + 2) / 3 * 4
+            if (b64Len <= maxBase64Chars) {
+                if (scaled !== bmp) scaled.recycle()
+                return bytes
+            }
+            if (scaled !== bmp) scaled.recycle()
+            if (quality > 60) quality -= 12 else dim = (dim * 3) / 4
+        }
+        return null
+    }
+
     fun decodeBase64Bitmap(base64: String, maxSizePx: Int = 1024): Bitmap? {
         if (base64.isEmpty()) return null
         return try {

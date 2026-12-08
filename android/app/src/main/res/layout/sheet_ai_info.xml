@@ -116,6 +116,45 @@
             app:backgroundTint="@color/brand_primary"
             app:cornerRadius="13dp" />
 
+        <!-- live server model status -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="نماذج سيرفر وصال دلوقتي"
+            android:textColor="@color/brand_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvAiModelsStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="3dp"
+            android:text="بنتحقق…"
+            android:textColor="@color/text_secondary"
+            android:textSize="12.5sp" />
+
+        <LinearLayout
+            android:id="@+id/llAiModels"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAiRefreshModels"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
+            android:text="تحديث الحالة"
+            android:textColor="@color/brand_primary"
+            android:textStyle="bold"
+            app:cornerRadius="12dp"
+            app:strokeColor="@color/brand_primary" />
+
         <!-- capabilities -->
         <TextView
             android:layout_width="wrap_content"

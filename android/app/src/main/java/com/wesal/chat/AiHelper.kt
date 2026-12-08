@@ -809,12 +809,100 @@ object AiHelper {
         }
     }
 
+    private fun httpGetJson(url: String, headers: Map<String, String> = emptyMap()): String {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 12_000
+                readTimeout = 25_000
+                setRequestProperty("User-Agent", "WesalApp/1.10 Android")
+                for ((k, v) in headers) setRequestProperty(k, v)
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw RuntimeException("HTTP $code")
+            return text
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     private fun messagesJson(messages: List<Pair<String, String>>): JSONArray {
         val arr = JSONArray()
         for ((role, content) in messages) {
             arr.put(JSONObject().put("role", role).put("content", content))
         }
         return arr
+    }
+
+    // ---------------- live model status (server truth) ----------------
+
+    /** One model as the server sees it right now. */
+    data class ModelStatus(
+        val provider: String,
+        val model: String,
+        val ok: Boolean,
+        val ms: Int,
+        val note: String = ""
+    )
+
+    /** What the server can serve right now (probed live, never guessed). */
+    data class ServerModels(
+        val servingProvider: String,
+        val servingModel: String,
+        val models: List<ModelStatus>,
+        val voiceModel: String,
+        val transcribeModel: String
+    )
+
+    /**
+     * Ask the server which models are reachable right now and which one
+     * would serve the next answer. Returns null when the check itself fails
+     * (offline / function down) — the UI then says so instead of guessing.
+     */
+    suspend fun fetchServerModels(force: Boolean = false): ServerModels? = withContext(Dispatchers.IO) {
+        runCatching {
+            // Full ladder; the server caches the probe for 5 minutes, so
+            // only the first call in a while actually re-checks.
+            val url = "${AppConfig.SUPABASE_URL}/functions/v1/ai-models" +
+                (if (force) "?refresh=1" else "")
+            val raw = httpGetJson(
+                url,
+                mapOf(
+                    "apikey" to AppConfig.SUPABASE_ANON_KEY,
+                    "Authorization" to "Bearer ${AppConfig.SUPABASE_ANON_KEY}"
+                )
+            )
+            val root = JSONObject(raw)
+            if (!root.optBoolean("ok", false)) return@runCatching null
+            val serving = root.optJSONObject("serving") ?: return@runCatching null
+            val providers = root.optJSONObject("providers") ?: return@runCatching null
+            val models = ArrayList<ModelStatus>()
+            for (provider in listOf("gemini", "groq")) {
+                val arr = providers.optJSONObject(provider)?.optJSONArray("models") ?: continue
+                for (i in 0 until arr.length()) {
+                    val m = arr.optJSONObject(i) ?: continue
+                    models.add(
+                        ModelStatus(
+                            provider = provider,
+                            model = m.optString("model", ""),
+                            ok = m.optBoolean("ok", false),
+                            ms = m.optInt("ms", 0),
+                            note = m.optString("note", "")
+                        )
+                    )
+                }
+            }
+            ServerModels(
+                servingProvider = serving.optString("provider", ""),
+                servingModel = serving.optString("model", ""),
+                models = models,
+                voiceModel = root.optString("voice_model", ""),
+                transcribeModel = root.optString("transcribe_model", "")
+            )
+        }.getOrNull()
     }
 
     // ---------------- free online providers (no key) ----------------

@@ -778,7 +778,49 @@ class AiChatActivity : AppCompatActivity() {
             sb.btnAiPickModel.visibility = View.GONE
         }
 
+        sb.btnAiRefreshModels.setOnClickListener {
+            loadServerModels(sb, force = true)
+        }
+        loadServerModels(sb, force = false)
+
         dialog.show()
+    }
+
+    /**
+     * Shows the server's REAL model status (probed live by the ai-models
+     * edge function): which model would serve the next answer, and which
+     * models are reachable right now.
+     */
+    private fun loadServerModels(sb: SheetAiInfoBinding, force: Boolean) {
+        sb.tvAiModelsStatus.text = "بنتحقق من السيرفر…"
+        sb.llAiModels.removeAllViews()
+        lifecycleScope.launch {
+            val info = AiHelper.fetchServerModels(force)
+            if (!::b.isInitialized) return@launch
+            sb.llAiModels.removeAllViews()
+            if (info == null) {
+                sb.tvAiModelsStatus.text =
+                    "مقدرناش نتحقق من السيرفر دلوقتي (نت ضعيف أو الخدمة واقفة) — المصدر الحقيقي للرد بتفضل معروض فوق."
+                return@launch
+            }
+            sb.tvAiModelsStatus.text = "اللي هيجاوبك دلوقتي: ${info.servingModel} (${providerLabel(info.servingProvider)})"
+            for (m in info.models) {
+                val line = layoutInflater.inflate(R.layout.item_ai_model_status, sb.llAiModels, false)
+                line.findViewById<android.widget.TextView>(R.id.tvModelName).text = m.model
+                line.findViewById<android.widget.TextView>(R.id.tvModelState).text = when {
+                    m.ok -> "✅ شغال • ${m.ms} مللي ثانية"
+                    m.note.isNotBlank() -> "✖️ مش شغال (${m.note})"
+                    else -> "✖️ مش شغال"
+                }
+                sb.llAiModels.addView(line)
+            }
+        }
+    }
+
+    private fun providerLabel(provider: String): String = when (provider) {
+        "gemini" -> "Gemini"
+        "groq" -> "Groq"
+        else -> provider
     }
 
     /** Lets the user pick the exact model for their own key (real ids only). */

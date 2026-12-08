@@ -519,6 +519,31 @@ def test_file_chunks_flow() -> None:
     print("FILE_CHUNKS_PARALLEL_RESUME_OK")
 
 
+def test_ai_models_endpoint() -> None:
+    """Live check of the ai-models probe: the app shows this data, so it
+    must be reachable, shaped correctly, and name a real serving model."""
+    url = f"{BASE_URL}/functions/v1/ai-models?quick=1"
+    req = urllib.request.Request(
+        url,
+        headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
+        method="GET",
+    )
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        assert resp.status == 200, f"ai-models HTTP {resp.status}"
+        data = json.loads(resp.read().decode("utf-8"))
+    assert data.get("ok") is True, f"ai-models payload: {data}"
+    providers = data.get("providers") or {}
+    assert "gemini" in providers and "groq" in providers, f"providers: {providers}"
+    served = data.get("serving")
+    assert served and served.get("model"), f"no serving model: {data}"
+    assert served["provider"] in ("gemini", "groq"), f"bad serving provider: {served}"
+    models = providers[served["provider"]].get("models") or []
+    assert models, f"no model list for {served['provider']}"
+    assert any(m.get("ok") for m in models), f"no reachable model: {models}"
+    assert data.get("voice_model"), "missing voice model"
+    print(f"AI_MODELS_OK serving={served['provider']}/{served['model']}")
+
+
 def main() -> None:
     test_messaging_flow()
     test_auto_pairing_flow()
@@ -530,6 +555,7 @@ def main() -> None:
     test_social_discover_flow()
     test_rls_blocked()
     test_file_chunks_flow()
+    test_ai_models_endpoint()
 
 
 if __name__ == "__main__":

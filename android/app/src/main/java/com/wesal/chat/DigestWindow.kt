@@ -219,29 +219,28 @@ object DigestWindows {
     /**
      * The duplicate guard: a summary is produced once per period.
      *
-     * [lastKey] is what was produced last for that period (empty when
-     * there was none). The answer is pure — the worker, the manual
+     * [lastKey] is the day the last summary of that period was produced
+     * on (empty when there was none) — the production day, never the
+     * day being summarized. The answer is pure — the worker, the manual
      * refresh and the tests all ask the same question.
      *
-     * A day is identified by its key, so the same day is never covered
-     * twice. A week is a rolling window, so its guard is a distance in
+     * A day is one summary per calendar day. A week is a distance in
      * time: one summary per seven days, whichever day it lands on.
      */
     fun shouldProduce(
         period: DigestPeriod,
         lastKey: String,
-        window: DigestWindow,
         nowMs: Long,
         zone: TimeZone = TimeZone.getDefault()
     ): Boolean {
         if (lastKey.isBlank()) return true
         return when (period) {
-            DigestPeriod.DAY -> lastKey != window.dayKey
+            DigestPeriod.DAY -> lastKey != dayKeyOf(nowMs, zone)
             DigestPeriod.WEEK -> {
                 val last = millisOfDayKey(lastKey, zone) ?: return true
                 daysBetween(last, nowMs, zone) >= period.days
             }
-            DigestPeriod.MONTH -> lastKey != window.dayKey
+            DigestPeriod.MONTH -> lastKey != dayKeyOf(nowMs, zone)
         }
     }
 }

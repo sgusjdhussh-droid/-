@@ -14,7 +14,7 @@ import android.content.Context
 object DigestEngine {
 
     /** The notification id of the daily summary. */
-    const val NOTIFICATION_ID = DigestPeriod.DAY.notificationId
+    val NOTIFICATION_ID: Int = DigestPeriod.DAY.notificationId
 
     /**
      * Builds the digest of a period out of the local cache.
@@ -98,22 +98,32 @@ object DigestEngine {
      * Returns null when a summary for that period was already produced —
      * one summary per day, one per week, never two. [force] rebuilds it
      * anyway (the user asked for it) but still updates the stored copy.
+     *
+     * [markProduced] is what separates the two callers: the scheduled
+     * worker marks the period as done, while the user simply opening the
+     * screen does not — otherwise looking at the summary would silently
+     * cancel tonight's notification.
      */
     fun buildAndStore(
         context: Context,
         period: DigestPeriod,
         nowMs: Long = System.currentTimeMillis(),
-        force: Boolean = false
+        force: Boolean = false,
+        markProduced: Boolean = true
     ): DailyDigest? {
         val store = LocalStore(context)
         val zone = java.util.TimeZone.getDefault()
         val window = DigestWindows.windowFor(period, nowMs, zone)
         val lastKey = store.getDigestPeriodKey(period.id)
-        if (!force && !DigestWindows.shouldProduce(period, lastKey, window, nowMs, zone)) {
+        if (markProduced && !force &&
+            !DigestWindows.shouldProduce(period, lastKey, nowMs, zone)
+        ) {
             return null
         }
         val digest = build(context, window, period)
-        store.setDigestPeriodKey(period.id, digest.dayKey)
+        if (markProduced) {
+            store.setDigestPeriodKey(period.id, DigestWindows.dayKeyOf(nowMs, zone))
+        }
         store.setLastDigestJson(digest.toJson().toString())
         return digest
     }

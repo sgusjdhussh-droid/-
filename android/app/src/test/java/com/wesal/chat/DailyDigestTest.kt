@@ -142,23 +142,38 @@ class DailyDigestTest {
     @Test
     fun oneSummaryPerDayOnly() {
         val now = at(2026, Calendar.DECEMBER, 5, 9)
-        val window = DigestWindows.previousDay(now, cairo)
 
         assertTrue(
             "the first summary of the day must run",
-            DigestWindows.shouldProduce(DigestPeriod.DAY, "", window, now, cairo)
+            DigestWindows.shouldProduce(DigestPeriod.DAY, "", now, cairo)
         )
         assertFalse(
-            "a second summary of the same day must not",
-            DigestWindows.shouldProduce(DigestPeriod.DAY, window.dayKey, window, now, cairo)
+            "a second summary on the same day must not",
+            DigestWindows.shouldProduce(DigestPeriod.DAY, "2026-12-05", now, cairo)
         )
         val tomorrow = at(2026, Calendar.DECEMBER, 6, 9)
         assertTrue(
             "the next day must produce again",
-            DigestWindows.shouldProduce(
-                DigestPeriod.DAY, window.dayKey,
-                DigestWindows.previousDay(tomorrow, cairo), tomorrow, cairo
-            )
+            DigestWindows.shouldProduce(DigestPeriod.DAY, "2026-12-05", tomorrow, cairo)
+        )
+    }
+
+    @Test
+    fun lookingAtTheSummaryDoesNotCancelTheNotification() {
+        // The guard is about the day the summary was PRODUCED on, not the
+        // day it covers — so a summary built by hand never counts as the
+        // scheduled one.
+        val now = at(2026, Calendar.DECEMBER, 5, 9)
+        val window = DigestWindows.previousDay(now, cairo)
+
+        assertEquals(
+            "the covered day is yesterday",
+            "2026-12-04",
+            window.dayKey
+        )
+        assertTrue(
+            "yesterday's key must not look like today's production day",
+            DigestWindows.shouldProduce(DigestPeriod.DAY, window.dayKey, now, cairo)
         )
     }
 
@@ -211,33 +226,26 @@ class DailyDigestTest {
     @Test
     fun oneSummaryPerWeekOnly() {
         val now = at(2026, Calendar.DECEMBER, 5, 9)
-        val window = DigestWindows.previousDays(now, 7, cairo)
 
         assertTrue(
             "the first weekly summary must run",
-            DigestWindows.shouldProduce(DigestPeriod.WEEK, "", window, now, cairo)
+            DigestWindows.shouldProduce(DigestPeriod.WEEK, "", now, cairo)
         )
         assertFalse(
             "a second weekly summary in the same week must not",
-            DigestWindows.shouldProduce(DigestPeriod.WEEK, "2026-12-04", window, now, cairo)
+            DigestWindows.shouldProduce(DigestPeriod.WEEK, "2026-12-04", now, cairo)
         )
         // Six days later the week is not over yet.
         val sixDaysLater = at(2026, Calendar.DECEMBER, 10, 9)
         assertFalse(
             "six days later the weekly summary must still wait",
-            DigestWindows.shouldProduce(
-                DigestPeriod.WEEK, "2026-12-04",
-                DigestWindows.previousDays(sixDaysLater, 7, cairo), sixDaysLater, cairo
-            )
+            DigestWindows.shouldProduce(DigestPeriod.WEEK, "2026-12-04", sixDaysLater, cairo)
         )
         // A full week later it may run again.
         val aWeekLater = at(2026, Calendar.DECEMBER, 11, 9)
         assertTrue(
             "a week later the weekly summary must run again",
-            DigestWindows.shouldProduce(
-                DigestPeriod.WEEK, "2026-12-04",
-                DigestWindows.previousDays(aWeekLater, 7, cairo), aWeekLater, cairo
-            )
+            DigestWindows.shouldProduce(DigestPeriod.WEEK, "2026-12-04", aWeekLater, cairo)
         )
     }
 

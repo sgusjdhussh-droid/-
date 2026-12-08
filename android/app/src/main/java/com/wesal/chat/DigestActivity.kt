@@ -104,7 +104,14 @@ class DigestActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val digest = withContext(Dispatchers.IO) {
                 val stored = if (force) null else DigestEngine.storedDigest(this@DigestActivity, period)
-                stored ?: DigestEngine.buildAndStore(this@DigestActivity, period, force = true)
+                // Opening the screen must never mark the period as
+                // summarized — that would cancel tonight's notification.
+                stored ?: DigestEngine.buildAndStore(
+                    this@DigestActivity,
+                    period,
+                    force = true,
+                    markProduced = false
+                )
             }
             loading = false
             b.btnDigestRefresh.isEnabled = true

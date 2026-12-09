@@ -18,6 +18,15 @@
 -- The person is NOT blocked: a removal is not a ban. The user can
 -- still start a new conversation with them by their number.
 
+-- The status of a friendship now has a fourth value: 'removed'. The
+-- old check only knew 'pending', 'accepted' and 'declined', so the
+-- removal would have been refused by the database itself.
+alter table public.wesal_friend_requests
+    drop constraint if exists wesal_friend_requests_status_check;
+alter table public.wesal_friend_requests
+    add constraint wesal_friend_requests_status_check
+    check (status in ('pending', 'accepted', 'declined', 'removed'));
+
 create table if not exists public.wesal_removed_friends (
     phone_hash       text not null,
     removed_hash     text not null,

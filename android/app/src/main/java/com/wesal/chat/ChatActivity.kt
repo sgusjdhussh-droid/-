@@ -1207,6 +1207,15 @@ class ChatActivity : AppCompatActivity() {
      * WhatsApp does it.
      */
     private fun showAttachSheet() {
+        // The attach sheet must never take the screen down.
+        try {
+            showAttachSheetSafe()
+        } catch (_: Throwable) {
+            Toast.makeText(this, "مقدرناش نفتح قائمة الإرفاق", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showAttachSheetSafe() {
         val actions = listOf(
             MediaAttachSheet.Action("المعرض", R.drawable.ic_image_white) { launchPhotoPicker("image") },
             MediaAttachSheet.Action("موسيقى", R.drawable.ic_music_note) { showMusicSheet() },
@@ -3437,6 +3446,15 @@ class ChatActivity : AppCompatActivity() {
 
     private fun showMessageActionsSheet(msg: ChatMessage) {
         if (msg.isDeleted || msg.decryptFailed) return
+        // The menu must never take the screen down.
+        try {
+            showMessageActionsSheetSafe(msg)
+        } catch (_: Throwable) {
+            Toast.makeText(this, "مقدرناش نفتح قائمة الرسالة", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showMessageActionsSheetSafe(msg: ChatMessage) {
         val dlg = BottomSheetDialog(this)
         val sb = SheetMessageActionsBinding.inflate(layoutInflater)
         dlg.setContentView(sb.root)

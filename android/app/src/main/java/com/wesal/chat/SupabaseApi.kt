@@ -19,6 +19,13 @@ object SupabaseApi {
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(25, TimeUnit.SECONDS)
+        // The ULTIMATE watchdog: without it a call can sit in the
+        // socket for ever (a dead network that never errors out), and
+        // the bubble of the user stays pending and looks like an
+        // upload that hangs. 90 seconds is long enough for a picture
+        // on a slow line and short enough that the user gets an
+        // answer instead of waiting.
+        .callTimeout(90, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -130,6 +137,12 @@ object SupabaseApi {
         "self_phone" -> "ده رقمك الشخصي! اكتب رقم صديقك للمراسلة"
         "invalid_members" -> "اختار صديقين على الأقل للمجموعة"
         "blocked" -> "لا يمكن إرسال رسائل — تم حظر المراسلة مع هذا الرقم 🚫"
+        // The DIRECTION of the block. The flat "blocked" told the user
+        // nothing: they could not tell a block they set themselves from
+        // a block they ran into. Those are two different situations and
+        // they need two different answers.
+        "blocked_by_me" -> "🚫 انت اللي حظرت هذا الاتصال — شيل الحظر لو عايز تكتب"
+        "blocked_by_them" -> "🚫 هذا الاتصال حظرك — مش هيوصلك منه رسالة"
         "unauthorized" -> "انتهت الجلسة — سجّل دخولك برقمك مرة أخرى"
         "network" -> "لا يوجد اتصال بالإنترنت"
         else -> "حدث خطأ — حاول مرة أخرى"
@@ -714,7 +727,9 @@ object SupabaseApi {
                             partnerAbout = o.optString("partner_about", ""),
                             partnerPubSpki = o.optString("partner_pub_spki", ""),
                             partnerOnline = o.optBoolean("partner_is_online", false),
-                            partnerLastSeenMs = TimeFormatter.parseIsoMs(o.optString("partner_last_seen", "")),
+                            partnerLastSeenMs = TimeFormatter.parseIsoToMillisOrNull(
+                                o.optString("partner_last_seen", "")
+                            )?.takeIf { it > 0L } ?: 0L,
                             partnerAvatarVer = o.optLong("partner_avatar_ver", 0L),
                             iBlocked = o.optBoolean("i_blocked", false),
                             blockedMe = o.optBoolean("blocked_me", false),
@@ -777,7 +792,9 @@ object SupabaseApi {
                             partnerAbout = o.optString("partner_about", ""),
                             partnerPubSpki = o.optString("partner_pub_spki", ""),
                             partnerOnline = o.optBoolean("partner_is_online", false),
-                            partnerLastSeenMs = TimeFormatter.parseIsoMs(o.optString("partner_last_seen", "")),
+                            partnerLastSeenMs = TimeFormatter.parseIsoToMillisOrNull(
+                                o.optString("partner_last_seen", "")
+                            )?.takeIf { it > 0L } ?: 0L,
                             partnerAvatarVer = o.optLong("partner_avatar_ver", 0L),
                             iBlocked = o.optBoolean("i_blocked", false),
                             blockedMe = o.optBoolean("blocked_me", false),
@@ -1723,14 +1740,21 @@ object SupabaseApi {
 
     private fun parsePartner(o: JSONObject?): PartnerStatus? {
         if (o == null) return null
+        // The STRICT parser: the lenient one falls back to the local
+        // clock, which made the app say "last seen just now" for a
+        // partner who never was seen — or who hid their last seen.
+        val lastSeen = TimeFormatter.parseIsoToMillisOrNull(o.optString("last_seen_at"))
+            ?.takeIf { it > 0L }
         return PartnerStatus(
             deviceId = o.optString("device_id", ""),
             displayNameEnc = o.optString("display_name_enc", ""),
-            lastSeenMs = TimeFormatter.parseIsoToMillis(o.optString("last_seen_at")),
+            lastSeenMs = lastSeen ?: 0L,
             isOnline = o.optBoolean("is_online", false),
             isTyping = o.optBoolean("is_typing", false),
             isRecording = o.optBoolean("is_recording", false),
-            lastReadMsgId = o.optLong("last_read_msg_id", 0L)
+            lastReadMsgId = o.optLong("last_read_msg_id", 0L),
+            lastSeenHidden = o.optBoolean("last_seen_hidden", false),
+            hasLastSeen = o.optBoolean("has_last_seen", lastSeen != null)
         )
     }
 

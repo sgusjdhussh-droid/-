@@ -63,6 +63,8 @@ class RealtimeSignal(
     private var reconnectDelayMs = 5_000L
     @Volatile private var closed = false
     @Volatile private var connected = false
+    /** The ref of the heartbeat that is waiting for its answer. */
+    @Volatile private var lastHeartbeatRef: String = ""
 
     /** True when the socket is currently open. */
     val isConnected: Boolean get() = connected
@@ -80,11 +82,19 @@ class RealtimeSignal(
         val current = topics.keys.toSet()
         val toLeave = current - wanted
         val toJoin = wanted - current
-        for (t in toLeave) topics.remove(t)
+        // The ref of a topic has to be read BEFORE the topic is
+        // dropped: the leave frame needs it, and the old code removed
+        // the topic first — so the leave frame was never built and the
+        // server kept the channel joined for ever.
+        val leaveRefs = HashMap<String, String>()
+        for (t in toLeave) {
+            topics[t]?.let { leaveRefs[t] = it }
+            topics.remove(t)
+        }
         for (t in toJoin) topics[t] = nextRef()
         if (toLeave.isNotEmpty() || toJoin.isNotEmpty()) {
             if (connected) {
-                for (t in toLeave) sendLeave(t)
+                for (t in toLeave) sendLeave(t, leaveRefs[t])
                 for (t in toJoin) sendJoin(t)
             } else {
                 connect()
@@ -184,10 +194,12 @@ class RealtimeSignal(
         heartbeat = exec
         exec.scheduleAtFixedRate({
             if (connected) {
+                val ref = nextRef()
+                lastHeartbeatRef = ref
                 sendRaw(JSONArray().apply {
                     put(JSONObject.NULL)
-                    put(nextRef())
-                    put("phoenix")
+                    put(ref)
+                    put(heartbeatTopic())
                     put("heartbeat")
                     put(JSONObject())
                 }.toString())
@@ -199,6 +211,26 @@ class RealtimeSignal(
             }
         }, 25, 25, TimeUnit.SECONDS)
     }
+
+    /**
+     * The topic the heartbeat is sent on.
+     *
+     * THIS WAS THE BUG: the heartbeat used to go to the bare
+     * "phoenix" topic, and the server answers a heartbeat on a
+     * CHANNEL topic with a "phx_reply" — but a heartbeat on the
+     * "phoenix" topic itself is swallowed without an answer.
+     *
+     * So the reply never came, the app never got a proof that the
+     * fast path was alive, and after one minute it declared "التوصيل
+     * الفوري مش متاح" and fell back to the slow path — while the
+     * socket was open and working the whole time.
+     *
+     * The heartbeat now goes to one of the joined channel topics
+     * (the topic the server really answers on), and the answer is
+     * matched by its ref, so the answer to a JOIN is not mistaken
+     * for the answer to a heartbeat.
+     */
+    private fun heartbeatTopic(): String = RealtimeHeartbeat.topicFor(topics.keys)
 
     private fun sendJoin(topic: String) {
         val ref = topics[topic] ?: nextRef().also { topics[topic] = it }
@@ -227,8 +259,8 @@ class RealtimeSignal(
         }.toString())
     }
 
-    private fun sendLeave(topic: String) {
-        val ref = topics[topic] ?: return
+    private fun sendLeave(topic: String, ref: String) {
+        if (ref.isBlank()) return
         sendRaw(JSONArray().apply {
             put(ref)
             put(ref)
@@ -260,9 +292,18 @@ class RealtimeSignal(
         } catch (_: Throwable) {
         }
         if (decoded == null) return
-        // The server answers our heartbeat on the "phoenix" topic. That
-        // answer is the proof that the fast path is really alive.
-        if (decoded.topic == "phoenix" && decoded.event == "phx_reply") {
+        // ANY frame from the server proves the socket is alive and the
+        // server is talking to us — the heartbeat is the best proof,
+        // but a join answer or a ping says the same thing.
+        DeliveryHealth.onFrame()
+        // The server answers our heartbeat with a "phx_reply" that
+        // carries the ref of the heartbeat. That answer is the proof
+        // that the fast path is really alive.
+        //
+        // The ref matters: the answer to a JOIN is a "phx_reply" too,
+        // and counting it would prove nothing after the first join.
+        if (RealtimeHeartbeat.isHeartbeatReply(
+                decoded.topic, decoded.event, decoded.ref, lastHeartbeatRef)) {
             DeliveryHealth.onHeartbeat()
             return
         }

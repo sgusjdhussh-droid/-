@@ -42,6 +42,9 @@ object AccountSettings {
      */
     fun apply(store: LocalStore, settings: JSONObject): Set<String> {
         val changed = LinkedHashSet<String>()
+        // The values come FROM the account: applying them must not
+        // push them back to the account.
+        store.withoutAccountPush {
 
         val speed = settings.optString(KEY_SYNC_SPEED, "")
         if (speed.isNotBlank()) {
@@ -85,6 +88,7 @@ object AccountSettings {
                 store.setHideTyping(wanted)
                 changed.add(KEY_HIDE_TYPING)
             }
+        }
         }
         return changed
     }

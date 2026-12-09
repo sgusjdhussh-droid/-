@@ -92,7 +92,13 @@ class GroupsActivity : AppCompatActivity() {
                 subtitle = buildString {
                     if (isAdmin) append("⭐ أنت المشرف • ")
                     append(room.groupMemberCount.coerceAtLeast(2)).append(" أعضاء")
-                    if (room.lastPreview.isNotBlank()) append(" • ").append(room.lastPreview)
+                    // A locked chat shows its lock, never its content:
+                    // the groups list is outside the chat.
+                    if (store.isChatLocked(room.roomHash)) {
+                        append(" • ").append(store.lockedChatPreview())
+                    } else if (room.lastPreview.isNotBlank()) {
+                        append(" • ").append(room.lastPreview)
+                    }
                 },
                 seed = room.roomHash,
                 avatarLetter = "👥",

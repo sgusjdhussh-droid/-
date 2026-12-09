@@ -91,12 +91,12 @@ object StatusPublisher {
                     people[f.phoneHash] = store.getCustomName(f.phoneHash)
                         .ifBlank { f.displayName.ifBlank { "صديق" } }
                 }
-                for (room in store.getRooms()) {
-                    if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && !room.blockedMe) {
-                        people[room.partnerPhoneHash] =
-                            store.getCustomName(room.partnerPhoneHash).ifBlank { room.effectiveTitle() }
-                    }
-                }
+                // NO phone-DM fallback here: a contact that never
+                // accepted the friendship is not an audience. The
+                // server drops every key that is not for an accepted
+                // friend anyway, so this can never leak — but a
+                // contact in the list would be a lie about who can see
+                // the state.
             }
             if (people.isEmpty()) {
                 Toast.makeText(activity, "مفيش أصدقاء لسه تختار منهم", Toast.LENGTH_SHORT).show()
@@ -172,16 +172,12 @@ object StatusPublisher {
                         if (f.identityPubSpki.isNotBlank()) friends[f.phoneHash] = f.identityPubSpki
                     }
                 }
-                // A friend of a group room counts as a friend too (the
-                // server knows the friendship, the room only knows the
-                // person).
-                for (room in store.getRooms()) {
-                    if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && !room.blockedMe &&
-                        !friends.containsKey(room.partnerPhoneHash)
-                    ) {
-                        friends.putIfAbsent(room.partnerPhoneHash, room.partnerPubSpki)
-                    }
-                }
+                // NO phone-DM fallback here either: a contact is not a
+                // friend until the friendship is accepted, and a state
+                // is only for the friends. The server enforces the
+                // same rule (it drops every key that is not for an
+                // accepted friend), so the client must not pretend
+                // otherwise.
                 // status privacy: keys are wrapped ONLY for the chosen audience
                 val (audMode, audSet) = store.getStatusAudience()
                 if (audMode == "only") {

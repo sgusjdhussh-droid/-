@@ -32,7 +32,18 @@ object RealtimeFrame {
         val event: String,
         val payload: JSONObject?,
         val metadata: JSONObject?,
-        val raw: String
+        val raw: String,
+        /**
+         * The ref of the frame.
+         *
+         * The reply to a message carries the ref of THAT message — so
+         * the answer to the heartbeat can be told apart from the answer
+         * to a join. Without it, one join reply was enough to look
+         * "alive" forever, and the real heartbeat was never noticed.
+         */
+        val ref: String = "",
+        /** The join ref of the frame (empty for a broadcast). */
+        val joinRef: String = ""
     )
 
     /**
@@ -56,7 +67,9 @@ object RealtimeFrame {
         val topic = root.optString(2, "")
         val event = root.optString(3, "")
         val payload = root.optJSONObject(4)
-        return Decoded(topic, event, payload, null, text)
+        val joinRef = if (root.isNull(0)) "" else root.optString(0, "")
+        val ref = if (root.isNull(1)) "" else root.optString(1, "")
+        return Decoded(topic, event, payload, null, text, ref, joinRef)
     }
 
     private fun decodeBinary(bytes: ByteArray): Decoded? {
@@ -100,13 +113,23 @@ object RealtimeFrame {
                 val refSize = bytes[offset++].toInt() and 0xFF
                 val topicSize = bytes[offset++].toInt() and 0xFF
                 val statusSize = bytes[offset++].toInt() and 0xFF
+                // [1][joinRefSize][refSize][topicSize][statusSize]
+                //   [joinRef][ref][topic][status][data]
+                //
+                // The ref is what tells the answer to the HEARTBEAT
+                // apart from the answer to a JOIN — and the Realtime
+                // server sends its replies in exactly this binary
+                // shape, so without it the heartbeat could never be
+                // proven.
+                val joinRef = readString(bytes, offset, joinRefSize) ?: ""
+                val ref = readString(bytes, offset + joinRefSize, refSize) ?: ""
                 val topic = readString(bytes, offset + joinRefSize + refSize, topicSize)
                     ?: return null
                 val status = readString(bytes, offset + joinRefSize + refSize + topicSize, statusSize)
                     ?: ""
                 val dataStart = offset + joinRefSize + refSize + topicSize + statusSize
                 val payloadText = readString(bytes, dataStart, bytes.size - dataStart) ?: ""
-                Decoded(topic, "phx_reply", parseObject(payloadText, 1), null, payloadText)
+                Decoded(topic, "phx_reply", parseObject(payloadText, 1), null, payloadText, ref, joinRef)
             }
             else -> null
         }

@@ -414,6 +414,58 @@ object MediaHelper {
     }
 
     /**
+     * Packs a bitmap into the byte budget of a message.
+     *
+     * The picture that comes back from the editor (draw, text, crop) is
+     * BIG — up to 2048 px, saved at quality 90 — and it was sent as it
+     * was. That froze the phone (the JPEG was compressed on the main
+     * thread) and the message never left: the encrypted payload was
+     * bigger than the server accepts.
+     *
+     * So the edited picture is scaled down to [maxDim] and compressed
+     * until it fits [byteLimit] — the very same budget the gallery
+     * path uses. The caller must run this OFF the main thread.
+     *
+     * @return the JPEG bytes, or null when the bitmap is unusable.
+     */
+    fun compressBitmapToBudget(
+        bitmap: Bitmap,
+        maxDim: Int = ImageBudget.DEFAULT_MAX_DIMENSION,
+        byteLimit: Int = ImageBudget.byteLimit()
+    ): ByteArray? {
+        if (bitmap.isRecycled) return null
+        return try {
+            var source: Bitmap = bitmap
+            var result: ByteArray? = null
+            // The plan is in [ImageBudget]: first the size, then the
+            // quality, then both.
+            for (dim in ImageBudget.ladder(maxDim)) {
+                var working = source
+                val scaled = scaleDown(working, dim)
+                if (scaled !== working) {
+                    // The original is NOT recycled here: the caller may
+                    // still show it in the preview.
+                    working = scaled
+                }
+                val baos = java.io.ByteArrayOutputStream()
+                for (quality in ImageBudget.qualities()) {
+                    baos.reset()
+                    working.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                    if (baos.size() <= byteLimit) {
+                        result = baos.toByteArray()
+                        break
+                    }
+                }
+                if (working !== source) working.recycle()
+                if (result != null) break
+            }
+            result
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
      * Reads an image URI, downscales & compresses JPEG under MAX_IMAGE_BYTES.
      * Gallery images get their EXIF orientation applied; in-app camera shots
      * are sent exactly as captured ([applyExifRotation] = false) — the app

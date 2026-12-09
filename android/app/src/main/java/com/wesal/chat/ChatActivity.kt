@@ -601,7 +601,9 @@ class ChatActivity : AppCompatActivity() {
                 ps == null -> "لسه بيتصل بالخادم…"
                 ps.isOnline -> "🌿 متاح دلوقتي"
                 ps.lastSeenMs > 0L -> "آخر ظهور: " + TimeFormatter.formatLastSeen(ps.lastSeenMs, lastServerNowMs)
-                else -> "آخر ظهور مخفي من الطرف التاني 🌫️"
+                ps.lastSeenHidden -> "آخر ظهور مخفي من الطرف التاني 🌫️"
+                ps.hasLastSeen -> "آخر ظهور مخفي من الطرف التاني 🌫️"
+                else -> "لسه مفيش نشاط مسجّل — الطرف التاني لسه ما فتحش المحادثة"
             }
             MaterialAlertDialogBuilder(this)
                 .setTitle("حضور ${room.effectiveTitle()}")
@@ -879,7 +881,9 @@ class ChatActivity : AppCompatActivity() {
             ps.isOnline -> "🌿 متاح دلوقتي"
             ps.lastSeenMs > 0L -> "🕐 آخر ظهور: " +
                 TimeFormatter.formatLastSeen(ps.lastSeenMs, lastServerNowMs)
-            else -> "🌫️ آخر ظهور مخفي من الطرف التاني"
+            ps.lastSeenHidden -> "🌫️ آخر ظهور مخفي من الطرف التاني"
+            ps.hasLastSeen -> "🌫️ آخر ظهور مخفي من الطرف التاني"
+            else -> "🕐 لسه مفيش نشاط مسجّل"
         }
     }
 
@@ -1033,7 +1037,9 @@ class ChatActivity : AppCompatActivity() {
                 b.tvPartnerStatus.text = when {
                     ps.lastSeenMs > 0L ->
                         "آخر ظهور: " + TimeFormatter.formatLastSeen(ps.lastSeenMs, lastServerNowMs)
-                    else -> "آخر ظهور مخفي من الطرف التاني 🌫️"
+                    ps.lastSeenHidden -> "آخر ظهور مخفي من الطرف التاني 🌫️"
+                    ps.hasLastSeen -> "آخر ظهور مخفي من الطرف التاني 🌫️"
+                    else -> "لسه مفيش نشاط مسجّل 🕐"
                 }
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
                 scheduleTypingStripHide()
@@ -2259,9 +2265,18 @@ class ChatActivity : AppCompatActivity() {
             val overrideBmp = editedBmp ?: editorOverrideBmp
             editorOverrideBmp = null
             val editedB64 = if (overrideBmp != null) {
-                val out = java.io.ByteArrayOutputStream()
-                overrideBmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
-                android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                // The edited picture is big (up to 2048 px). It is
+                // scaled down and packed into the budget of a message
+                // OFF the main thread: compressing it there froze the
+                // phone, and the payload never left the device.
+                withContext(Dispatchers.IO) {
+                    val bytes = MediaHelper.compressBitmapToBudget(overrideBmp)
+                    if (bytes == null) {
+                        compressed.base64
+                    } else {
+                        android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                    }
+                }
             } else if (!fromCamera && (editRotation != 0 || editFlip || editCropSquare || editFilter != 0)) {
                 withContext(Dispatchers.IO) {
                     try {
@@ -2271,9 +2286,12 @@ class ChatActivity : AppCompatActivity() {
                             compressed.base64
                         } else {
                             val edited = applyImageEdits(decoded, editRotation, editFlip, editCropSquare, editFilter)
-                            val out = java.io.ByteArrayOutputStream()
-                            edited.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
-                            android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                            val bytes = MediaHelper.compressBitmapToBudget(edited)
+                            if (bytes == null) {
+                                compressed.base64
+                            } else {
+                                android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                            }
                         }
                     } catch (_: Throwable) {
                         compressed.base64
@@ -2396,9 +2414,11 @@ class ChatActivity : AppCompatActivity() {
         val band = android.graphics.Paint().apply { color = 0x99000000.toInt() }
         canvas.drawRect(0f, h - bandH, w, h, band)
         canvas.drawText(text.take(60), w / 2f, h - paint.textSize * 0.52f, paint)
-        val out = java.io.ByteArrayOutputStream()
-        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
-        android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+        // The text is burned onto the picture, and the result still has
+        // to fit the budget of a message.
+        val bytes = MediaHelper.compressBitmapToBudget(bmp)
+            ?: return null
+        android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
     } catch (_: Throwable) {
         null
     }
@@ -2785,14 +2805,20 @@ class ChatActivity : AppCompatActivity() {
             }
             var prepared = msg
             if (msg.msgType == "file" && msg.filePath.isBlank()) {
-                val uploaded = withContext(Dispatchers.IO) {
-                    prepareFileForUpload(
-                        msg,
-                        // The bar follows the real chunks on their way up.
-                        onProgress = { part -> setSendProgress(msg.clientMsgId, (part * 88f).toInt().coerceIn(1, 88)) },
-                        // The X stops the upload itself, not only the wait.
-                        isCancelled = { !(coroutineContext[Job]?.isActive ?: true) }
-                    )
+                // The whole file upload is under a watch dog too: a
+                // file is up to 50 MB and goes up in chunks, so it has
+                // its own clock. Without it a broken network would
+                // leave the bubble pending for ever.
+                val uploaded = withTimeoutOrNull(FileStorage.UPLOAD_TIMEOUT_MS) {
+                    withContext(Dispatchers.IO) {
+                        prepareFileForUpload(
+                            msg,
+                            // The bar follows the real chunks on their way up.
+                            onProgress = { part -> setSendProgress(msg.clientMsgId, (part * 88f).toInt().coerceIn(1, 88)) },
+                            // The X stops the upload itself, not only the wait.
+                            isCancelled = { !(coroutineContext[Job]?.isActive ?: true) }
+                        )
+                    }
                 }
                 if (uploaded == null) {
                     val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
@@ -2815,9 +2841,24 @@ class ChatActivity : AppCompatActivity() {
                 val key = getOrDeriveKey()
                 CryptoManager.encryptString(prepared.toPayloadJson(), key)
             }
+            // The server refuses a payload that is too big. The user
+            // must see WHY — otherwise the bubble just sits there and
+            // it looks like the upload hangs.
+            if (!PayloadBudget.fits(encrypted)) {
+                uploadJobs.remove(msg.clientMsgId)
+                val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
+                if (idx >= 0) messages[idx] = messages[idx].copy(sendState = SendState.FAILED)
+                renderMessages(scrollToEnd = false)
+                persistCache()
+                Toast.makeText(this@ChatActivity, PayloadBudget.TOO_BIG_MESSAGE, Toast.LENGTH_LONG).show()
+                return@launch
+            }
             // Only the messages that show a bar care about the bytes.
             val showsProgress = prepared.msgType == "image" || MediaRules.isVideo(prepared)
-            when (val res = SupabaseApi.sendMessage(
+            // A send can NEVER hang: the watch dog ends it and the
+            // bubble says what happened.
+            val sendResult = withTimeoutOrNull(120_000L) {
+                SupabaseApi.sendMessage(
                 roomHash = room.roomHash,
                 deviceId = deviceId,
                 clientMsgId = prepared.clientMsgId,
@@ -2836,7 +2877,11 @@ class ChatActivity : AppCompatActivity() {
                 // it must not claim that the human is online and must not
                 // mark the chat as read on their behalf.
                 presence = AiCompanionEngine.carriesHumanPresence(prepared)
-            )) {
+                )
+            }
+            val res = sendResult
+                ?: ApiResult.Error("timeout", PayloadBudget.TIMEOUT_MESSAGE)
+            when (res) {
                 is ApiResult.Success -> {
                     val saved = res.data
                     uploadJobs.remove(msg.clientMsgId)
@@ -2867,12 +2912,31 @@ class ChatActivity : AppCompatActivity() {
                     if (idx >= 0) {
                         messages[idx] = messages[idx].copy(sendState = SendState.FAILED)
                     }
+                    // The server now says WHICH side did the blocking.
+                    // The chat has to remember it, so the bar and the
+                    // composer tell the truth instead of waiting for the
+                    // next list of conversations.
+                    if (res.code == "blocked_by_them") {
+                        room = room.copy(blockedMe = true)
+                    } else if (res.code == "blocked_by_me") {
+                        room = room.copy(iBlocked = true)
+                    }
                     renderMessages(scrollToEnd = false)
                     persistCache()
+                    applyDeliveryBar()
+                    updateComposerState()
                     Toast.makeText(
                         this@ChatActivity,
-                        if (res.code == "muted") "🔇 أنت مكتوم في الجروب ده — المشرف وقّف كتابتك مؤقتًا" else res.message,
-                        Toast.LENGTH_SHORT
+                        when {
+                            res.code == "muted" ->
+                                "🔇 أنت مكتوم في الجروب ده — المشرف وقّف كتابتك مؤقتًا"
+                            PayloadBudget.blockDirectionOf(res.code) == PayloadBudget.BlockDirection.BY_THEM ->
+                                PayloadBudget.BLOCKED_BY_THEM_MESSAGE
+                            PayloadBudget.blockDirectionOf(res.code) == PayloadBudget.BlockDirection.BY_ME ->
+                                PayloadBudget.BLOCKED_BY_ME_MESSAGE
+                            else -> res.message
+                        },
+                        Toast.LENGTH_LONG
                     ).show()
                 }
             }

@@ -100,9 +100,13 @@ object FileStorage {
                 }
             }
             flush()
+            // Every chunk is waited for with a WATCHDOG: a request that
+            // never answers must not keep the upload waiting for ever.
+            // The first failure ends the wait — the rest of the chunks
+            // are stopped by the shutdown below.
             idx > 0 && futures.all {
                 try {
-                    it.get()
+                    it.get(CHUNK_WAIT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
                 } catch (_: Throwable) {
                     false
                 }
@@ -215,7 +219,7 @@ object FileStorage {
                 }
                 val allOk = futures.all {
                     try {
-                        it.get()
+                        it.get(CHUNK_WAIT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
                     } catch (_: Throwable) {
                         false
                     }
@@ -410,6 +414,18 @@ object FileStorage {
             setRequestProperty("User-Agent", "Wesal-Android")
         }
     }
+
+    /** How long one chunk request may take before it is given up. */
+    const val CHUNK_WAIT_SECONDS = 90L
+
+    /**
+     * How long the WHOLE file upload may take.
+     *
+     * A file is up to 50 MB and goes up in chunks, so it needs its
+     * own clock: without it a broken network would leave the bubble
+     * pending for ever.
+     */
+    const val UPLOAD_TIMEOUT_MS = 15 * 60_000L
 
     private fun drainQuietly(conn: HttpURLConnection, code: Int) {
         try {

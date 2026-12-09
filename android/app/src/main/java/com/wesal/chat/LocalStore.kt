@@ -858,6 +858,10 @@ class LocalStore(context: Context) {
     }
 
     // --- The preferences that live in the account ---
+    /** True while the settings of the account are being applied. */
+    @Volatile
+    private var applyingAccountSettings: Boolean = false
+
     /**
      * Called when a preference that belongs to the account changes, so
      * the account can be updated. The PIN of the app lock and the key
@@ -865,7 +869,28 @@ class LocalStore(context: Context) {
      * device.
      */
     private fun accountSettingChanged() {
+        // While the account's own settings are being applied, the
+        // change must NOT be pushed back: a pull that pushes again is
+        // a ping-pong, and it is the reason the app used to write to
+        // the server right after it read from it.
+        if (applyingAccountSettings) return
         onAccountSettingChanged?.invoke()
+    }
+
+    /**
+     * Runs [block] without the account being notified of a change.
+     *
+     * It is what a pull uses: the values come FROM the account, so
+     * sending them back would be a waste.
+     */
+    @Synchronized
+    fun <T> withoutAccountPush(block: () -> T): T {
+        applyingAccountSettings = true
+        try {
+            return block()
+        } finally {
+            applyingAccountSettings = false
+        }
     }
 
     // --- The colour of the status bubbles ---

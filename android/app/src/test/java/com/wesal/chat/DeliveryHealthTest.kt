@@ -101,4 +101,29 @@ class DeliveryHealthTest {
         assertEquals(0, DeliveryHealth.minutesSince(now - 30_000L, now))
         assertEquals(5, DeliveryHealth.minutesSince(now - 5 * 60_000L, now))
     }
+
+    @Test
+    fun anyFrameFromTheServerProvesTheFastPathIsAlive() {
+        // The heartbeat is the best proof, but it is not the only one.
+        // Without this fallback the app threw away a WORKING fast path
+        // whenever the heartbeat answer did not arrive in the shape it
+        // expected — and told the user "التوصيل الفوري مش متاح".
+        DeliveryHealth.onState(DeliveryHealth.State.CONNECTED)
+        DeliveryHealth.onFrame()
+        val now = System.currentTimeMillis()
+        assertTrue(
+            "a frame from the server must prove the fast path is alive",
+            DeliveryHealth.isFastPathAlive(now)
+        )
+    }
+
+    @Test
+    fun theFastPathIsDeadWhenTheSocketIsOff() {
+        DeliveryHealth.onState(DeliveryHealth.State.CONNECTED)
+        DeliveryHealth.onFrame()
+        DeliveryHealth.onState(DeliveryHealth.State.OFF)
+        assertFalse(
+            DeliveryHealth.isFastPathAlive(System.currentTimeMillis())
+        )
+    }
 }

@@ -354,16 +354,6 @@ data class ChatMessage(
     }
 }
 
-data class PartnerStatus(
-    val deviceId: String,
-    val displayNameEnc: String,
-    val lastSeenMs: Long,
-    val isOnline: Boolean,
-    val isTyping: Boolean,
-    val lastReadMsgId: Long,
-    val isRecording: Boolean = false
-)
-
 data class RemoteRawMessage(
     val id: Long,
     val rev: Long,

@@ -30,6 +30,12 @@ object TimeFormatter {
      */
     fun parseIsoToMillisOrNull(iso: String?): Long? {
         if (iso.isNullOrBlank()) return null
+        // Android's `optString` turns a JSON null into the literal
+        // string "null" — and the lenient parser then made a made-up
+        // "just now" out of it. The strict parser says: no timestamp.
+        val trimmed = iso.trim()
+        if (trimmed.equals("null", ignoreCase = true)) return null
+        if (trimmed.equals("undefined", ignoreCase = true)) return null
         // Normalize microsecond fractional digits to milliseconds for SimpleDateFormat compatibility on API 24
         val normalized = normalizeIsoFraction(iso.trim())
         for (pattern in isoPatterns) {

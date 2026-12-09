@@ -85,6 +85,10 @@ class WesalWidgetProvider : AppWidgetProvider() {
                         previewIds[i],
                         when {
                             lockOn -> "🔒 افتح وصال لعرض الرسائل"
+                            // A chat that is locked with its own PIN
+                            // keeps its content to itself — the widget
+                            // is outside the chat.
+                            store.isChatLocked(room.roomHash) -> store.lockedChatPreview()
                             room.lastPreview.isNotBlank() ->
                                 (if (room.lastMsgMine) "أنت: " else "") + room.lastPreview
                             else -> "…"

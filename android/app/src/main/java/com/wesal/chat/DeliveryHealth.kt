@@ -37,7 +37,9 @@ object DeliveryHealth {
         val typingEvents: Int,
         val readEvents: Int,
         val lastPingAtMs: Long,
-        val lastHeartbeatAtMs: Long
+        val lastHeartbeatAtMs: Long,
+        /** When the server sent us ANY frame the last time. */
+        val lastFrameAtMs: Long = 0L
     )
 
     private val lock = Any()
@@ -45,6 +47,7 @@ object DeliveryHealth {
     private var sinceMs: Long = System.currentTimeMillis()
     private var lastPingAtMs: Long = 0L
     private var lastHeartbeatAtMs: Long = 0L
+    private var lastFrameAtMs: Long = 0L
     private val pings = ArrayList<Long>()
     private val syncs = ArrayList<Long>()
     private val typingEvents = ArrayList<Long>()
@@ -100,7 +103,26 @@ object DeliveryHealth {
      * is really alive (and not just "connected but delivering nothing").
      */
     fun onHeartbeat() {
-        synchronized(lock) { lastHeartbeatAtMs = System.currentTimeMillis() }
+        synchronized(lock) {
+            lastHeartbeatAtMs = System.currentTimeMillis()
+            lastFrameAtMs = lastHeartbeatAtMs
+        }
+    }
+
+    /**
+     * The server sent us ANY frame.
+     *
+     * The heartbeat is the best proof, but it is not the only one: a
+     * join answer, a message ping or a typing event prove the same
+     * thing — the socket is open and the server is talking to us.
+     *
+     * Without this fallback the app threw away a working fast path
+     * whenever the heartbeat answer did not arrive in the shape it
+     * expected, and the user was told "التوصيل الفوري مش متاح" while
+     * the messages were arriving in less than a second.
+     */
+    fun onFrame() {
+        synchronized(lock) { lastFrameAtMs = System.currentTimeMillis() }
     }
 
     /** A delivery pass ran (the event, the safety net, or the push). */
@@ -118,7 +140,7 @@ object DeliveryHealth {
             trim(now)
             return Snapshot(
                 state, sinceMs, pings.size, syncs.size, typingEvents.size,
-                readEvents.size, lastPingAtMs, lastHeartbeatAtMs
+                readEvents.size, lastPingAtMs, lastHeartbeatAtMs, lastFrameAtMs
             )
         }
     }
@@ -160,12 +182,19 @@ object DeliveryHealth {
     fun isFastPathAlive(nowMs: Long = System.currentTimeMillis(), graceMs: Long = 75_000L): Boolean {
         val s = snapshot()
         if (s.state != State.CONNECTED) return false
-        // Right after connecting we have not had a heartbeat yet, so the
-        // socket state alone is enough for a short while.
-        if (s.lastHeartbeatAtMs == 0L) {
-            return (nowMs - s.sinceMs) < 60_000L
+        // The heartbeat answer is the best proof.
+        if (s.lastHeartbeatAtMs > 0L) {
+            return (nowMs - s.lastHeartbeatAtMs) < graceMs
         }
-        return (nowMs - s.lastHeartbeatAtMs) < graceMs
+        // No heartbeat yet — but ANY frame from the server proves the
+        // socket is open and the server is talking to us.
+        if (s.lastFrameAtMs > 0L) {
+            return (nowMs - s.lastFrameAtMs) < graceMs
+        }
+        // Right after connecting we have not heard from the server at
+        // all yet, so the socket state alone is enough for a short
+        // while.
+        return (nowMs - s.sinceMs) < 60_000L
     }
 
     /** True when the fast path has been down for a while (so we warn). */

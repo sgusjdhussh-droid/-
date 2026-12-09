@@ -863,6 +863,26 @@ class LocalStore(context: Context) {
         prefs.edit().putInt(KEY_STATUS_BUBBLE_COLOR, color).apply()
     }
 
+    /**
+     * The colour of the clouds of ONE person. Your own clouds use the
+     * colour you picked for yourself; the clouds of a friend keep the
+     * colour you chose for that friend, so every person can have their
+     * own clouds.
+     */
+    fun getStatusBubbleColor(ownerHash: String): Int {
+        if (ownerHash.isBlank()) return getStatusBubbleColor()
+        val key = KEY_STATUS_BUBBLE_COLOR + "_" + ownerHash
+        return prefs.getInt(key, getStatusBubbleColor())
+    }
+
+    fun setStatusBubbleColor(ownerHash: String, color: Int) {
+        if (ownerHash.isBlank()) {
+            setStatusBubbleColor(color)
+            return
+        }
+        prefs.edit().putInt(KEY_STATUS_BUBBLE_COLOR + "_" + ownerHash, color).apply()
+    }
+
     fun isHideTyping(): Boolean = prefs.getBoolean(KEY_HIDE_TYPING, false)
 
     fun setHideTyping(enabled: Boolean) {
@@ -990,6 +1010,49 @@ class LocalStore(context: Context) {
 
     fun setAiName(name: String) {
         prefs.edit().putString(KEY_AI_NAME, name.trim().take(24)).apply()
+    }
+
+    // --- The accepted friends (the audience of a status) ---
+    /**
+     * The accepted friends, cached from the last successful call of
+     * the server. The status audience is built from this list, so a
+     * state goes to FRIENDS and to nobody else — not to a stranger
+     * that happens to be in the contacts.
+     */
+    fun cacheAcceptedFriends(list: List<StatusFriend>) {
+        val arr = JSONArray()
+        for (f in list) {
+            arr.put(JSONObject().apply {
+                put("phoneHash", f.phoneHash)
+                put("displayName", f.displayName)
+                put("identityPubSpki", f.identityPubSpki)
+                put("phoneDisplay", f.phoneDisplay)
+            })
+        }
+        prefs.edit().putString(KEY_ACCEPTED_FRIENDS, arr.toString()).apply()
+    }
+
+    fun getCachedAcceptedFriends(): List<StatusFriend> = try {
+        val raw = prefs.getString(KEY_ACCEPTED_FRIENDS, null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        val out = ArrayList<StatusFriend>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            out.add(
+                StatusFriend(
+                    phoneHash = o.optString("phoneHash", ""),
+                    displayName = o.optString("displayName", ""),
+                    phoneDisplay = o.optString("phoneDisplay", ""),
+                    identityPubSpki = o.optString("identityPubSpki", ""),
+                    isOnline = false,
+                    lastSeenAtMs = 0L,
+                    activeStatuses = 0
+                )
+            )
+        }
+        out
+    } catch (_: Throwable) {
+        emptyList()
     }
 
     // --- My own names for friends (local override, never sent anywhere) ---
@@ -1648,6 +1711,7 @@ class LocalStore(context: Context) {
         private const val KEY_CONTACTS_SYNC_MS = "contacts_sync_ms"
         private const val KEY_LAST_PHONE_INPUT = "last_phone_input"
         private const val KEY_FRIEND_SUGGESTIONS = "friend_suggestions_cache"
+        private const val KEY_ACCEPTED_FRIENDS = "accepted_friends_cache"
         private const val KEY_AUTH_TOKEN = "account_auth_token"
         private const val KEY_ID_PRIV = "identity_ecdh_priv"
         private const val KEY_ID_PUB = "identity_ecdh_pub"

@@ -382,6 +382,27 @@ class AiChatActivity : AppCompatActivity() {
             b.aiChips.addView(chip)
         }
 
+        // Questions about the app itself: the assistant answers them
+        // from the app's own knowledge, instantly and briefly.
+        for (question in AppHelp.suggestions()) {
+            val chip = TextView(this).apply {
+                text = question
+                textSize = 13f
+                setTextColor(ContextCompat.getColor(this@AiChatActivity, R.color.text_secondary))
+                setBackgroundResource(R.drawable.bg_reaction_pill)
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    b.etAiInput.text?.clear()
+                    sendPrompt(question, displayText = question)
+                }
+            }
+            b.aiChips.addView(chip)
+        }
+
         // Linked to Google: if Gemini is selected but no key yet, ask for the free key once.
         if (store.getAiProvider() == AiHelper.PROVIDER_GEMINI && store.getAiApiKey().isBlank()) {
             b.root.post { promptGeminiKey() }

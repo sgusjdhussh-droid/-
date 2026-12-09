@@ -477,6 +477,18 @@ class ChatActivity : AppCompatActivity() {
         NotificationHelper.cancelRoomNotification(this, room.roomHash)
         nameSyncPending = true
         markUnreadZeroLocally()
+        // The clouds of the partner's states need the list of the
+        // states; it is loaded once and then kept in memory.
+        if (!room.isGroup && room.partnerPhoneHash.isNotBlank() &&
+            StatusRepository.ownerByHash(room.partnerPhoneHash) == null
+        ) {
+            lifecycleScope.launch {
+                runCatching { StatusRepository.refresh(store) }.getOrNull()?.let {
+                    StatusRepository.owners = it.owners
+                    updatePartnerStatusBubbles()
+                }
+            }
+        }
         store.clearAwayReplied(room.roomHash)
         persistCache()
         if (VoicePlayback.currentKey != null) {
@@ -844,9 +856,35 @@ class ChatActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * The states of this person, as little clouds under their name.
+     * They only show when the person actually has states right now.
+     */
+    private fun updatePartnerStatusBubbles() {
+        val hash = room.partnerPhoneHash
+        val bubbles = b.partnerStatusBubbles
+        if (room.isGroup || hash.isBlank()) {
+            bubbles.visibility = View.GONE
+            bubbles.setCount(0)
+            return
+        }
+        val owner = StatusRepository.ownerByHash(hash)
+        val count = owner?.items?.size ?: 0
+        if (count <= 0) {
+            bubbles.visibility = View.GONE
+            bubbles.setCount(0)
+            return
+        }
+        bubbles.visibility = View.VISIBLE
+        bubbles.setCount(count)
+        bubbles.setBubbleColor(store.getStatusBubbleColor(hash))
+        bubbles.contentDescription = "$count حالة"
+    }
+
     private fun updateHeaderText() {
         val customTitle = if (!room.isGroup) store.getCustomName(room.partnerPhoneHash) else ""
         b.tvPartnerName.text = customTitle.ifBlank { room.effectiveTitle() }
+        updatePartnerStatusBubbles()
         b.tvPartnerAvatar.text = if (room.isGroup) "👥" else room.avatarLetter()
         UiKit.avatarGradient(b.tvPartnerAvatar, room.roomHash)
         val partnerBmp = when {

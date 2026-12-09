@@ -118,12 +118,12 @@ class StatusesActivity : AppCompatActivity() {
      * The user picks it once and it is remembered: the clouds are
      * theirs, exactly like the status ring is.
      */
-    private fun showBubbleColorPicker() {
+    private fun showBubbleColorPicker(ownerHash: String) {
         val dots = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER
         }
-        val current = store.getStatusBubbleColor()
+        val current = store.getStatusBubbleColor(ownerHash)
         val dotViews = mutableListOf<TextView>()
         StatusBubbleView.PALETTE.forEachIndexed { index, color ->
             val dot = TextView(this).apply {
@@ -133,7 +133,7 @@ class StatusesActivity : AppCompatActivity() {
                 setPadding(14, 4, 14, 4)
                 Motion.pressable(this)
                 setOnClickListener {
-                    store.setStatusBubbleColor(color)
+                    store.setStatusBubbleColor(ownerHash, color)
                     dotViews.forEachIndexed { i, v -> v.alpha = if (i == index) 1f else 0.35f }
                     adapter.notifyDataSetChanged()
                     Toast.makeText(this, "لون الفقاعات اتغيّر ✓", Toast.LENGTH_SHORT).show()
@@ -249,14 +249,15 @@ class StatusesActivity : AppCompatActivity() {
                     else -> "حالة جديدة — اضغط تشوفها"
                 }
 
-                // Your own statuses rise out of your picture as little
-                // clouds — one for every status you posted.
-                if (row.mine && row.itemCount > 0) {
+                // The statuses of the person rise out of their picture
+                // as little clouds — one for every status they posted.
+                // Your own clouds sit under your name the same way.
+                if (row.itemCount > 0) {
                     b.statusBubbles.visibility = View.VISIBLE
                     b.statusBubbles.setCount(row.itemCount)
-                    b.statusBubbles.setBubbleColor(store.getStatusBubbleColor())
+                    b.statusBubbles.setBubbleColor(store.getStatusBubbleColor(row.ownerHash))
                     b.statusBubbles.contentDescription =
-                        "${row.itemCount} حالة منشورة — دوس مطوّل عشان تغيّر لون الفقاعات"
+                        "${row.itemCount} حالة — دوس مطوّل عشان تغيّر لون الفقاعات"
                 } else {
                     b.statusBubbles.visibility = View.GONE
                     b.statusBubbles.setCount(0)
@@ -273,8 +274,8 @@ class StatusesActivity : AppCompatActivity() {
                 // bubbles; the archive of the statuses you already
                 // posted moved to the button in the top bar.
                 b.root.setOnLongClickListener {
-                    if (row.mine) {
-                        showBubbleColorPicker()
+                    if (row.itemCount > 0) {
+                        showBubbleColorPicker(row.ownerHash)
                         true
                     } else {
                         false

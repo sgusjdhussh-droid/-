@@ -38,11 +38,12 @@ object StatusPublisher {
         val (mode, _) = store.getStatusAudience()
         val items = arrayOf(
             "🌍 كل أصدقائي" + if (mode == "all") " ✓" else "",
-            "👥 ناس معينة بس..." + if (mode == "only") " ✓" else "",
-            "🚫 الكل إلا ناس معينة..." + if (mode == "except") " ✓" else ""
+            "👥 ناس معينة من أصدقائي..." + if (mode == "only") " ✓" else "",
+            "🚫 كل أصدقائي إلا ناس معينة..." + if (mode == "except") " ✓" else ""
         )
         MaterialAlertDialogBuilder(activity)
             .setTitle("👁 مين يشوف الحالة؟")
+            .setMessage("الحالة بتتبعت للأصدقاء بس — أي حد مش صاحبك مش بيشوفها 🔒")
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> {
@@ -72,6 +73,7 @@ object StatusPublisher {
             val people = LinkedHashMap<String, String>()
             when (val res = SupabaseApi.listFriends(store.getMyPhoneHash(), store.getAuthTokenHash())) {
                 is ApiResult.Success -> {
+                    store.cacheAcceptedFriends(res.data)
                     for (f in res.data) {
                         people[f.phoneHash] = store.getCustomName(f.phoneHash)
                             .ifBlank { f.displayName.ifBlank { "صديق" } }
@@ -80,9 +82,15 @@ object StatusPublisher {
                 is ApiResult.Error -> Unit
             }
             if (people.isEmpty()) {
-                // Offline: the chats we already have are the best guess
-                // we have. The server drops every key that is not for an
-                // accepted friend anyway, so this can never leak.
+                // Offline: the friends of the last successful answer are
+                // the best guess we have. The server drops every key that
+                // is not for an accepted friend anyway, so this can
+                // never leak.
+                for (f in store.getCachedAcceptedFriends()) {
+                    if (f.phoneHash.isBlank()) continue
+                    people[f.phoneHash] = store.getCustomName(f.phoneHash)
+                        .ifBlank { f.displayName.ifBlank { "صديق" } }
+                }
                 for (room in store.getRooms()) {
                     if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && !room.blockedMe) {
                         people[room.partnerPhoneHash] =
@@ -142,42 +150,48 @@ object StatusPublisher {
                     CryptoManager.encryptString(content.toJson(), CryptoManager.deriveAesKey(secret, keySalt))
                 }
 
+                // The audience of a state is the FRIENDS — and only the
+                // friends. A contact that never accepted the friendship
+                // is not an audience, so the keys are never wrapped for
+                // them. The server drops any key that is not for an
+                // accepted friend as well; this is the first wall.
                 val friends = LinkedHashMap<String, String>()
-                // The accepted friends come first — they are the real
-                // audience of a status. The server drops every key that
-                // is not for an accepted friend, so the local list is
-                // only a convenience, never the rule.
                 when (val res = SupabaseApi.listFriends(myHash, store.getAuthTokenHash())) {
                     is ApiResult.Success -> {
+                        store.cacheAcceptedFriends(res.data)
                         for (f in res.data) {
                             if (f.identityPubSpki.isNotBlank()) friends[f.phoneHash] = f.identityPubSpki
                         }
                     }
                     is ApiResult.Error -> Unit
                 }
-                // Offline (or a friend the server did not answer for
-                // yet): the people we already know locally are added, so
-                // the status is not published to nobody.
-                for (room in store.getRooms()) {
-                    if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && !room.blockedMe) {
-                        friends.putIfAbsent(room.partnerPhoneHash, room.partnerPubSpki)
+                // Offline: the friends of the last successful answer are
+                // used, so the state still goes to the right people.
+                if (friends.isEmpty()) {
+                    for (f in store.getCachedAcceptedFriends()) {
+                        if (f.identityPubSpki.isNotBlank()) friends[f.phoneHash] = f.identityPubSpki
                     }
                 }
-                for (m in store.getFriendSuggestions()) {
-                    if (m.user.identityPubSpki.isNotBlank()) {
-                        friends.putIfAbsent(m.user.phoneHash, m.user.identityPubSpki)
+                // A friend of a group room counts as a friend too (the
+                // server knows the friendship, the room only knows the
+                // person).
+                for (room in store.getRooms()) {
+                    if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && !room.blockedMe &&
+                        !friends.containsKey(room.partnerPhoneHash)
+                    ) {
+                        friends.putIfAbsent(room.partnerPhoneHash, room.partnerPubSpki)
                     }
                 }
                 // status privacy: keys are wrapped ONLY for the chosen audience
                 val (audMode, audSet) = store.getStatusAudience()
                 if (audMode == "only") {
                     val kept = friends.keys.filter { audSet.contains(it) }
-                    // If the chosen list and the people we know do not
-                    // overlap (an old choice, or an offline phone), the
-                    // audience is not emptied — a status for nobody is
-                    // worse than a status for the wrong few, and the
-                    // server still drops every key that is not for an
-                    // accepted friend.
+                    // If the chosen list and the friends do not overlap
+                    // (an old choice, or an offline phone), the audience
+                    // is not emptied — a state for nobody is worse than
+                    // a state for the wrong few, and the server still
+                    // drops every key that is not for an accepted
+                    // friend.
                     if (kept.isNotEmpty() || friends.isEmpty()) {
                         friends.keys.retainAll(audSet)
                     }

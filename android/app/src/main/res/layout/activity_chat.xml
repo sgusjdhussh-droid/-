@@ -97,6 +97,14 @@
                 android:text="جاري الاتصال..."
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
+
+            <!-- The states of this person, as little clouds rising
+                 out of their picture under their name. -->
+            <com.wesal.chat.StatusBubbleView
+                android:id="@+id/partnerStatusBubbles"
+                android:layout_width="match_parent"
+                android:layout_height="24dp"
+                android:visibility="gone" />
         </LinearLayout>
 
         <!-- Search stays visible; share/info lives in the menu and on the title tap. -->

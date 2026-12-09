@@ -809,7 +809,9 @@ class MessagesAdapter(
             }
             tvFileName.text = m.fileName.ifBlank { "ملف مرفق" }
             val stateText = when (m.sendState) {
-                SendState.SENDING -> "جاري الرفع والتشفير…"
+                SendState.SENDING -> if (m.sendProgress > 0 && (m.msgType == "file" || m.msgType == "image" || isVideo)) {
+                    "جاري الرفع والتشفير… ${m.sendProgress.coerceIn(0, 99)}٪"
+                } else "جاري الرفع والتشفير…"
                 SendState.FAILED -> "فشل الإرسال — اضغط لإعادة المحاولة"
                 SendState.SENT -> "اضغط للتنزيل والفتح"
             }

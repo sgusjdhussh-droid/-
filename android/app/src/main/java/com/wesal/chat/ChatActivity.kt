@@ -2818,9 +2818,13 @@ class ChatActivity : AppCompatActivity() {
         }
         val idx = messages.indexOfFirst { it.clientMsgId == clientMsgId }
         if (idx < 0) return
-        // The sending bar is gone, so the number is only kept in the
-        // model — no re-render, no flicker on every chunk.
         messages[idx] = messages[idx].copy(sendProgress = progress)
+        // Rebind only this bubble so its existing status line can show real
+        // transfer progress; rebuilding the full conversation per batch flickers.
+        val adapterPosition = adapter.currentList.indexOfFirst { row ->
+            row is ChatRow.Msg && row.message.clientMsgId == clientMsgId
+        }
+        if (adapterPosition >= 0) adapter.notifyItemChanged(adapterPosition)
     }
 
     /** Stops a message that is still on its way (from the message menu). */

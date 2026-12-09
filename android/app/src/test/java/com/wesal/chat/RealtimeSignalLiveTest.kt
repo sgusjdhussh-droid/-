@@ -120,8 +120,12 @@ class RealtimeSignalLiveTest {
             }
             assertTrue("websocket did not connect", connected)
 
-            // Give the join a moment to be processed by the server.
+            // Give the join a moment to be processed by the server, then
+            // remember the baseline. JOIN phx_reply frames before this point
+            // are not heartbeat evidence; a real heartbeat may arrive while
+            // the message ping is being awaited below.
             Thread.sleep(1_200L)
+            val heartbeatFrameStart = frames.size
 
             val sent = rpc(
                 "wesal_send_message",
@@ -151,9 +155,8 @@ class RealtimeSignalLiveTest {
             // The heartbeat reply is what proves the fast path is really
             // alive (it comes every 25s whether or not anybody writes).
             // Without it the app would keep the polling at full speed.
-            // Observe replies only after the incoming ping; the JOIN
-            // itself also receives phx_reply and must not count as a heartbeat.
-            val heartbeatFrameStart = frames.size
+            // Ignore JOIN replies but include heartbeats that arrived while
+            // waiting for the message ping above.
             val heartbeatDeadline = System.currentTimeMillis() + 35_000L
             fun heartbeatReplySeen(): Boolean = frames.drop(heartbeatFrameStart).any {
                 it.contains("topic=realtime:$topic") && it.contains("event=phx_reply")
@@ -168,7 +171,7 @@ class RealtimeSignalLiveTest {
                         "frames=" + frames.takeLast(6).joinToString(" ||| ")
                 )
             }
-            assertTrue("no heartbeat reply arrived within 40s", heartbeatSeen)
+            assertTrue("no heartbeat reply arrived within the test deadline", heartbeatSeen)
         } catch (e: Throwable) {
             println(
                 "::error title=Realtime live test::exception " + e.javaClass.simpleName +

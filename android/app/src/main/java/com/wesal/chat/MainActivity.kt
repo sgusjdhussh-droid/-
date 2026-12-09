@@ -764,8 +764,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (pinRaw.isNotBlank() && (pinRaw.length != 4 || !pinRaw.all { it.isDigit() })) {
-            b.etOnboardPin.error = "يجب أن يكون 4 أرقام"
+        // The account password is the user's own: four characters or
+        // more, and they may be letters, digits, symbols or Arabic —
+        // the server only ever sees the hash of it.
+        if (pinRaw.isNotBlank() && pinRaw.trim().length < 4) {
+            b.etOnboardPin.error = "كلمة السر لازم تكون 4 حروف أو أكتر"
             return
         }
 
@@ -848,8 +851,20 @@ class MainActivity : AppCompatActivity() {
                         lifecycleScope.launch {
                             pollPhoneDmsOnce()
                         }
-                        offerContactsDiscovery()
-                        showWelcomeSetup()
+                        // An account that already existed is not a new
+                        // account: everything about it is already saved
+                        // (the name, the picture, the friends). Asking
+                        // again would be noise — the user made it clear.
+                        if (result.mode == "registered") {
+                            offerContactsDiscovery()
+                            showWelcomeSetup()
+                        } else {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "حسابك رجع زي ما هو — كل حاجة محفوظة فيه ✓",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 }
                 res.second != null -> {
@@ -1940,6 +1955,9 @@ class MainActivity : AppCompatActivity() {
             maybeAutoSyncContacts(force = true, showToast = true)
             return
         }
+        // The phonebook was already matched before (the user did this
+        // already): asking again is the noise the user complained about.
+        if (store.getLastContactsSyncMs() > 0L) return
         MaterialAlertDialogBuilder(this)
             .setTitle("لاقي أصدقاءك فوراً ✨")
             .setMessage("هنطابق أرقام جهات اتصالك (بعد تشفيرها SHA-256 على جهازك) ونظهرلك مين من صحابك على وصال — من غير ما تبحث عن حد يدوياً.")

@@ -6268,7 +6268,11 @@ class ChatActivity : AppCompatActivity() {
     private fun updateRoomSummaryFromMessages() {
         val last = messages.lastOrNull() ?: return
         val maxId = messages.maxOfOrNull { it.id } ?: 0L
-        val preview = last.summaryPreview().take(120)
+        // A locked chat keeps its placeholder: the content never lands
+        // in the recents.
+        val preview = if (store.isChatLocked(room.roomHash)) {
+            store.lockedChatPreview()
+        } else last.summaryPreview().take(120)
         val mineLast = last.senderDeviceId == deviceId
         val readLast = mineLast && last.id > 0L && last.id <= (partnerStatus?.lastReadMsgId ?: 0L)
         room = room.copy(

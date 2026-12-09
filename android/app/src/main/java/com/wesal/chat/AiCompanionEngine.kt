@@ -227,7 +227,10 @@ object AiCompanionEngine {
             store.setAiCompanionLastHandledId(room.roomHash, candidates.maxOf { it.id })
             store.updateRoom(room.roomHash) { current ->
                 current.copy(
-                    lastPreview = "🤖 ${answer.take(110)}",
+                    // A locked chat shows nothing of its content.
+                    lastPreview = if (store.isChatLocked(room.roomHash)) {
+                        store.lockedChatPreview()
+                    } else "🤖 ${answer.take(110)}",
                     lastMessageAt = maxOf(current.lastMessageAt, saved.createdAtMs),
                     lastMessageId = maxOf(current.lastMessageId, saved.id),
                     lastMsgMine = true,

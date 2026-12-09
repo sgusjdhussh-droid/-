@@ -98,25 +98,15 @@ jobs:
           fi
           exit $CODE
 
-      - name: Boot Android emulator and smoke-test Debug APK
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          script: |
-            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            adb shell monkey -p com.wesal.chat.debug 1
-            sleep 8
-            adb shell pidof com.wesal.chat.debug
-            if adb logcat -d -t 200 | grep -E 'FATAL EXCEPTION|AndroidRuntime'; then exit 1; fi
-
       - name: Publish installable Debug APK artifact
+        if: always()
         run: |
+          test -f android/app/build/outputs/apk/debug/app-debug.apk
           cp android/app/build/outputs/apk/debug/app-debug.apk Wesal-debug.apk
           sha256sum Wesal-debug.apk | tee Wesal-debug.apk.sha256
-      - uses: actions/upload-artifact@v4
+      - name: Upload Debug APK artifact
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: Wesal-debug-apk
           path: |
@@ -124,13 +114,31 @@ jobs:
             Wesal-debug.apk.sha256
           retention-days: 90
 
+      - name: Boot Android emulator and smoke-test Debug APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell monkey -p com.wesal.chat.debug 1
+            sleep 8
+            adb shell pidof com.wesal.chat.debug
+            if adb logcat -d -t 200 | grep -E 'FATAL EXCEPTION|AndroidRuntime'; then exit 1; fi
+
       - name: Restore signing cache
+        if: github.ref == 'refs/heads/main'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/wesal-signing-cache
           key: wesal-signing-v1
 
       - name: Prepare Android signing keystore
+        if: github.ref == 'refs/heads/main'
         working-directory: android
         env:
           GH_TOKEN: ${{ github.token }}
@@ -246,10 +254,12 @@ jobs:
           fi
 
       - name: Build signed Release APK
+        if: github.ref == 'refs/heads/main'
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Verify APK signature and metadata
+        if: github.ref == 'refs/heads/main'
         working-directory: android
         run: |
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
@@ -286,6 +296,7 @@ jobs:
           fi
 
       - name: Upload APK workflow artifact
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: Wesal-v1.125.3-apk
@@ -296,6 +307,7 @@ jobs:
           retention-days: 90
 
       - name: Publish public GitHub Release for direct Android download
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

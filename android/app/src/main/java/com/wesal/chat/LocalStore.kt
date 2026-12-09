@@ -560,6 +560,7 @@ class LocalStore(context: Context) {
 
     fun setDataSaver(value: Boolean) {
         prefs.edit().putBoolean(KEY_DATA_SAVER, value).apply()
+        accountSettingChanged()
     }
 
     fun setSendSoundEnabled(value: Boolean) {
@@ -825,6 +826,7 @@ class LocalStore(context: Context) {
 
     fun setDarkMode(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_DARK_MODE, enabled).apply()
+        accountSettingChanged()
     }
 
     // --- Privacy controls ---
@@ -852,6 +854,18 @@ class LocalStore(context: Context) {
 
     fun setSyncSpeed(speed: DeliveryPolicy.Speed) {
         prefs.edit().putString(KEY_SYNC_SPEED, speed.name).apply()
+        accountSettingChanged()
+    }
+
+    // --- The preferences that live in the account ---
+    /**
+     * Called when a preference that belongs to the account changes, so
+     * the account can be updated. The PIN of the app lock and the key
+     * of the chat lock never come through here: they stay on the
+     * device.
+     */
+    private fun accountSettingChanged() {
+        onAccountSettingChanged?.invoke()
     }
 
     // --- The colour of the status bubbles ---
@@ -861,6 +875,7 @@ class LocalStore(context: Context) {
 
     fun setStatusBubbleColor(color: Int) {
         prefs.edit().putInt(KEY_STATUS_BUBBLE_COLOR, color).apply()
+        accountSettingChanged()
     }
 
     /**
@@ -887,6 +902,7 @@ class LocalStore(context: Context) {
 
     fun setHideTyping(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_HIDE_TYPING, enabled).apply()
+        accountSettingChanged()
     }
 
     /**
@@ -1452,6 +1468,7 @@ class LocalStore(context: Context) {
 
     fun setLiveBgEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_LIVE_BG, enabled).apply()
+        accountSettingChanged()
     }
 
     fun isAutoOpenEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_OPEN, true)
@@ -1818,6 +1835,15 @@ class LocalStore(context: Context) {
     }
 
     companion object {
+        /**
+         * Set by the app: it is called when a preference of the
+         * account changes, so the change is saved in the account and
+         * follows the user to the other phone.
+         */
+        @Volatile
+        @JvmStatic
+        var onAccountSettingChanged: (() -> Unit)? = null
+
         /**
          * How many bytes of cached media are put back into memory when
          * a chat is opened. The rest stays on the disk and is read when

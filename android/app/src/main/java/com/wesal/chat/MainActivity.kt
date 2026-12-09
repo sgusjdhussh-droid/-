@@ -427,6 +427,11 @@ class MainActivity : AppCompatActivity() {
         applyWideScreenLayout()
         measureColdStart()
 
+        // The preferences of the account follow the account: a change
+        // here is saved in the account, and the account's preferences
+        // are pulled in when the app opens.
+        LocalStore.onAccountSettingChanged = { pushAccountSettings() }
+
         didAutoOpenChat = savedInstanceState?.getBoolean(STATE_DID_AUTO_OPEN, false) ?: false
         isInPairMode = savedInstanceState?.getBoolean(STATE_IN_PAIR_MODE, false) ?: false
         activeHostPin = savedInstanceState?.getString(STATE_HOST_PIN)
@@ -1170,6 +1175,8 @@ class MainActivity : AppCompatActivity() {
         updateToolbarButtons()
         startHomePolling()
         maybeAutoSyncContacts()
+        // The preferences of the account come with the account.
+        pullAccountSettings()
     }
 
     private var lastRoomsUiSnapshot: List<SavedRoom>? = null
@@ -1738,6 +1745,49 @@ class MainActivity : AppCompatActivity() {
                 }
                 // Data saver also slows the home poll down.
                 delay(DeliveryPolicy.homeIntervalMs(store.isDataSaver(), store.getSyncSpeed()))
+            }
+        }
+    }
+
+    // --- The preferences of the account ---
+    private var pushingAccountSettings = false
+
+    /** Saves the preferences of this phone in the account. */
+    private fun pushAccountSettings() {
+        if (pushingAccountSettings) return
+        if (!store.isPhoneRegistered()) return
+        pushingAccountSettings = true
+        lifecycleScope.launch {
+            try {
+                SupabaseApi.setAccountSettings(
+                    store.getMyPhoneHash(),
+                    store.getAuthTokenHash(),
+                    AccountSettings.collect(store)
+                )
+            } catch (_: Throwable) {
+                // Offline: the next change (or the next start) tries
+                // again.
+            } finally {
+                pushingAccountSettings = false
+            }
+        }
+    }
+
+    /** Takes the preferences of the account and applies them here. */
+    private fun pullAccountSettings() {
+        if (!store.isPhoneRegistered()) return
+        lifecycleScope.launch {
+            when (val res = SupabaseApi.getAccountSettings(store.getMyPhoneHash(), store.getAuthTokenHash())) {
+                is ApiResult.Success -> {
+                    val changed = AccountSettings.apply(store, res.data)
+                    // The look of the app may have changed (the dark
+                    // mode), so the screen is rebuilt — but only for
+                    // that, so the app never restarts itself in a loop.
+                    if (changed.contains(AccountSettings.KEY_DARK_MODE)) {
+                        recreate()
+                    }
+                }
+                is ApiResult.Error -> Unit
             }
         }
     }
@@ -3455,6 +3505,15 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
         sb.btnFileSettings.setOnClickListener { showFileSettingsDialog() }
+        // The exact format of a voice note — so the user can bring
+        // their own recording.
+        sb.btnVoiceFormat.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("🎤 صيغة الرسالة الصوتية")
+                .setMessage(VoiceFormat.explain())
+                .setPositiveButton("تمام", null)
+                .show()
+        }
         fun refreshAppLockButton() {
             sb.btnAppLock.text = if (store.isAppLockEnabled()) "🔒 قفل التطبيق: مفعّل — اضغط للإدارة" else "🔓 قفل التطبيق: غير مفعّل — اضغط للتفعيل"
         }

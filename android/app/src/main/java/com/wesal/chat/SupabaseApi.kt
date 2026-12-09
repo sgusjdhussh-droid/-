@@ -1102,6 +1102,38 @@ object SupabaseApi {
         }
     }
 
+    /** Saves the preferences of the account, so they follow it. */
+    suspend fun setAccountSettings(
+        myPhoneHash: String,
+        authTokenHash: String,
+        settings: org.json.JSONObject
+    ): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_settings", settings)
+        }
+        return when (val res = callRpc("wesal_set_account_settings", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("ok", false))
+            is ApiResult.Error -> res
+        }
+    }
+
+    /** The preferences of the account. */
+    suspend fun getAccountSettings(
+        myPhoneHash: String,
+        authTokenHash: String
+    ): ApiResult<org.json.JSONObject> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+        }
+        return when (val res = callRpc("wesal_get_account_settings", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optJSONObject("settings") ?: org.json.JSONObject())
+            is ApiResult.Error -> res
+        }
+    }
+
     /** The people that were removed — they stay out of the friends list. */
     suspend fun listRemovedFriends(
         myPhoneHash: String,

@@ -5711,6 +5711,21 @@ class ChatActivity : AppCompatActivity() {
             Toast.makeText(this, "مفيش صوت في الرسالة دي", Toast.LENGTH_SHORT).show()
             return
         }
+        // The format is written down: the user may want to replace the
+        // clip with their own recording.
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🎤 ابعت الصوت لمين؟")
+            .setMessage(
+                "الصوت المرسل بصيغة: ${VoiceFormat.short()}\n\n" +
+                    "عايز تبعت تسجيلك انت؟ اختار «📎 ← ملف» وابعث الملف مباشرة."
+            )
+            .setPositiveButton("تمام") { _, _ -> pickAudioTarget(msg) }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** The picker of the person the clip goes to. */
+    private fun pickAudioTarget(msg: ChatMessage) {
         PeoplePicker.pick(this, "🎤 ابعت الصوت لمين؟") { user ->
             lifecycleScope.launch {
                 val base64 = withContext(Dispatchers.IO) {

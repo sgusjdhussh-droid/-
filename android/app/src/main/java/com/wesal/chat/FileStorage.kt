@@ -23,6 +23,19 @@ import javax.crypto.spec.SecretKeySpec
  * Downloads still fall back to the legacy private bucket `wesal-files` so
  * files sent by older app versions keep opening.
  */
+internal class UploadProgressTracker(
+    private val totalBytes: Long,
+    private val onProgress: ((Float) -> Unit)?
+) {
+    private var completedBytes = 0L
+
+    @Synchronized
+    fun addCompleted(bytes: Long) {
+        completedBytes = (completedBytes + bytes).coerceAtMost(totalBytes)
+        onProgress?.invoke((completedBytes.toFloat() / totalBytes).coerceIn(0f, 1f))
+    }
+}
+
 object FileStorage {
     const val BUCKET = "wesal-files"
     const val MAX_FILE_BYTES: Long = 50L * 1024L * 1024L
@@ -63,16 +76,19 @@ object FileStorage {
         return try {
             val total = encryptedFile.length()
             if (total <= 0L) return false
-            val futures = mutableListOf<java.util.concurrent.Future<Boolean>>()
+            val futures = mutableListOf<Pair<java.util.concurrent.Future<Boolean>, Long>>()
+            val progress = UploadProgressTracker(total, onProgress)
             var idx = 0
             var batch = JSONArray()
+            var batchBytes = 0L
             fun flush() {
                 if (batch.length() == 0) return
                 val payload = batch.toString()
+                val requestBytes = batchBytes
                 batch = JSONArray()
-                futures.add(executor.submit<Boolean> { postChunksJson(payload) })
+                batchBytes = 0L
+                futures.add(executor.submit<Boolean> { postChunksJson(payload) } to requestBytes)
             }
-            var readBytes = 0L
             FileInputStream(encryptedFile).use { input ->
                 val buf = ByteArray(CHUNK_BYTES)
                 while (true) {
@@ -93,8 +109,7 @@ object FileStorage {
                             .put("data", Base64.encodeToString(data, Base64.NO_WRAP))
                     )
                     idx++
-                    readBytes += read
-                    onProgress?.invoke((readBytes.toFloat() / total).coerceIn(0f, 1f))
+                    batchBytes += read
                     if (batch.length() >= CHUNKS_PER_REQUEST) flush()
                     if (read < buf.size) break
                 }
@@ -104,12 +119,14 @@ object FileStorage {
             // never answers must not keep the upload waiting for ever.
             // The first failure ends the wait — the rest of the chunks
             // are stopped by the shutdown below.
-            idx > 0 && futures.all {
-                try {
-                    it.get(CHUNK_WAIT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+            idx > 0 && futures.all { (future, requestBytes) ->
+                val uploaded = try {
+                    future.get(CHUNK_WAIT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
                 } catch (_: Throwable) {
                     false
                 }
+                if (uploaded) progress.addCompleted(requestBytes)
+                uploaded
             }
         } catch (_: Throwable) {
             false

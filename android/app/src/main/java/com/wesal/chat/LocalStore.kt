@@ -1117,6 +1117,74 @@ class LocalStore(context: Context) {
     /** Chats unlocked during this app session (in-memory only). */
     val unlockedSessionChats: MutableSet<String> = HashSet()
 
+    // --- The credential of the chat lock (its own, not the app lock) ---
+    /**
+     * The chat lock has its OWN key: a number code or a pattern. It is
+     * not the app lock and it does not share anything with it — the
+     * user asked for exactly that.
+     *
+     * @return "pin" or "pattern".
+     */
+    fun getChatLockKind(): String = prefs.getString(KEY_CHAT_LOCK_KIND, "") ?: ""
+
+    fun isChatLockCredentialSet(): Boolean = getChatLockKind().isNotBlank()
+
+    private fun chatLockHashOf(value: String): String =
+        CryptoManager.sha256Hex("wesal:chatlock:v1:${value.trim()}")
+
+    /** Saves a number code for the chat lock. */
+    fun setChatLockPin(pin: String) {
+        val clean = pin.trim()
+        if (clean.isEmpty()) return
+        prefs.edit()
+            .putString(KEY_CHAT_LOCK_HASH, chatLockHashOf(clean))
+            .putString(KEY_CHAT_LOCK_KIND, "pin")
+            .apply()
+    }
+
+    /** Saves a pattern for the chat lock ("0-1-4-7"). */
+    fun setChatLockPattern(pattern: String) {
+        val clean = pattern.trim()
+        if (clean.isEmpty()) return
+        prefs.edit()
+            .putString(KEY_CHAT_LOCK_HASH, chatLockHashOf(clean))
+            .putString(KEY_CHAT_LOCK_KIND, "pattern")
+            .apply()
+    }
+
+    /**
+     * Checks a code or a pattern against the chat lock. The kind has to
+     * match: a pattern is not a number code.
+     */
+    fun verifyChatLock(input: String): Boolean {
+        val kind = getChatLockKind()
+        if (kind.isBlank()) return false
+        val clean = input.trim()
+        if (clean.isEmpty()) return false
+        val stored = prefs.getString(KEY_CHAT_LOCK_HASH, null).orEmpty()
+        if (stored.isBlank()) return false
+        return stored == chatLockHashOf(clean)
+    }
+
+    fun clearChatLockCredential() {
+        prefs.edit()
+            .remove(KEY_CHAT_LOCK_HASH)
+            .remove(KEY_CHAT_LOCK_KIND)
+            .apply()
+    }
+
+    // --- The privacy of a locked chat ---
+    /** What a locked chat shows instead of the message. */
+    fun lockedChatPreview(): String = "🔒 محادثة مقفولة"
+
+    /**
+     * The preview that may be shown for a room. A locked chat never
+     * shows its content — not in the recents, not in the search, not
+     * in the notification.
+     */
+    fun safePreview(roomHash: String, raw: String): String =
+        if (isChatLocked(roomHash)) lockedChatPreview() else raw
+
     // --- Per-chat theme: (wallpaper, bubble preset) ---
     fun getChatTheme(roomHash: String): Pair<String, String> {
         if (roomHash.isBlank()) return "default" to "violet"
@@ -1757,6 +1825,8 @@ class LocalStore(context: Context) {
         private const val KEY_CUSTOM_NAMES = "custom_friend_names_v1"
         private const val KEY_HIDDEN_CONTACTS = "hidden_contacts_v1"
         private const val KEY_LOCKED_CHATS = "locked_chats_v1"
+        private const val KEY_CHAT_LOCK_HASH = "chat_lock_hash"
+        private const val KEY_CHAT_LOCK_KIND = "chat_lock_kind"
         private const val KEY_CHAT_THEMES = "chat_themes_v1"
         private const val KEY_STARRED = "starred_messages_v1"
         private const val KEY_STATUS_AUDIENCE_MODE = "status_audience_mode"

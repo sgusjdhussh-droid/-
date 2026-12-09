@@ -68,7 +68,10 @@ class NotificationReplyReceiver : BroadcastReceiver() {
                         store.saveCachedMessages(room.roomHash, cached)
                         store.updateRoom(room.roomHash) { r ->
                             r.copy(
-                                lastPreview = msg.summaryPreview(),
+                                // A locked chat keeps its placeholder: the
+                                // content never lands in the recents.
+                                lastPreview = if (store.isChatLocked(room.roomHash))
+                                    store.lockedChatPreview() else msg.summaryPreview(),
                                 lastMessageAt = saved.createdAtMs,
                                 lastMessageId = maxOf(r.lastMessageId, saved.id),
                                 unreadCount = 0

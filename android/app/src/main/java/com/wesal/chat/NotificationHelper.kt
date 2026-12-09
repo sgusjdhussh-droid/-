@@ -360,7 +360,7 @@ object NotificationHelper {
 
                     val key = CryptoManager.deriveAesKey(secret, dm.roomHash)
                     val preview = when {
-                        store.isChatLocked(dm.roomHash) -> "🔒 رسالة جديدة في محادثة مقفلة"
+                        store.isChatLocked(dm.roomHash) -> store.lockedChatPreview()
                         dm.iBlocked -> "🚫 قمت بحظر هذا الرقم"
                         dm.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
                         dm.latestDeleted -> "🚫 رسالة محذوفة"
@@ -503,6 +503,7 @@ object NotificationHelper {
                     val groupName = CryptoManager.decryptString(g.groupNameEnc, groupKey)
                         ?.ifBlank { null } ?: existing?.groupName?.ifBlank { null } ?: "مجموعة وصال 👥"
                     val preview = when {
+                        store.isChatLocked(g.roomHash) -> store.lockedChatPreview()
                         g.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
                         g.latestDeleted -> "🚫 رسالة محذوفة"
                         g.latestMsgType == "image" -> "📷 صورة"

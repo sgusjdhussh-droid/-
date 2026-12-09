@@ -532,6 +532,12 @@ class MainActivity : AppCompatActivity() {
             intent.removeExtra(EXTRA_OPEN_CREATE_GROUP)
             if (::b.isInitialized && store.isPhoneRegistered()) showCreateGroupSheet()
         }
+        // The bottom bar of the other screens asks for a new chat from
+        // here: the sheet belongs to this screen.
+        if (intent.getBooleanExtra(EXTRA_OPEN_NEW_CHAT, false)) {
+            intent.removeExtra(EXTRA_OPEN_NEW_CHAT)
+            if (::b.isInitialized && store.isPhoneRegistered()) showAddFriendSheet()
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -626,15 +632,15 @@ class MainActivity : AppCompatActivity() {
         Motion.pressable(b.btnBell)
         Motion.pressable(b.btnSettings)
         Motion.pressable(b.btnTheme)
-        Motion.pressable(b.btnAi)
+        Motion.pressable(b.bottomNav.navAi)
         // Subtle scale feedback on the home actions + bottom nav
         // (pressable never consumes the click).
-        Motion.pressable(b.navChats)
-        Motion.pressable(b.navFriends)
-        Motion.pressable(b.navGroups)
-        Motion.pressable(b.navDiscover)
-        Motion.pressable(b.navStatus)
-        Motion.pressable(b.btnNavNewChat)
+        Motion.pressable(b.bottomNav.navFriends)
+        Motion.pressable(b.bottomNav.navGroups)
+        Motion.pressable(b.bottomNav.navDiscover)
+        Motion.pressable(b.bottomNav.navStatus)
+        Motion.pressable(b.bottomNav.navChats)
+        Motion.pressable(b.bottomNav.btnNavNewChat)
         b.btnAddFriend.setOnClickListener { showAddFriendSheet() }
         b.btnContacts.setOnClickListener {
             startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_CONTACTS))
@@ -1039,39 +1045,22 @@ class MainActivity : AppCompatActivity() {
                 else -> null
             }
         }
+        adapter.storeProvider = { store }
         b.rvRooms.layoutManager = LinearLayoutManager(this)
         b.rvRooms.adapter = adapter
 
-        b.btnAi.setOnClickListener {
-            startActivity(Intent(this, AiChatActivity::class.java))
-            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
         showChatsHome()
-        // Bottom navigation order: chats (current) | friends | new chat | groups |
-        // discover | statuses.
-        b.navChats.setOnClickListener {
+        // The bottom bar: one in the middle (the chats, the one that is
+        // highlighted), three on the right and three on the left. The
+        // same bar is on every other screen.
+        BottomNav.wire(
+            activity = this,
+            nav = b.bottomNav,
+            current = "chats"
+        ) { showAddFriendSheet() }
+        b.bottomNav.navChats.setOnClickListener {
             b.rvRooms.scrollToPosition(0)
         }
-        b.navFriends.setOnClickListener {
-            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_FRIENDS))
-            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
-        b.navGroups.setOnClickListener {
-            startActivity(Intent(this, GroupsActivity::class.java))
-            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
-        b.navDiscover.setOnClickListener {
-            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_DISCOVER))
-            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
-        // The statuses have their own tab: they used to be a thin strip
-        // under the chat list, which is why nobody found them.
-        b.navStatus.setOnClickListener {
-            startActivity(StatusesActivity.intent(this))
-            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
-        b.navNewChat.setOnClickListener { showAddFriendSheet() }
-        b.btnNavNewChat.setOnClickListener { showAddFriendSheet() }
         // The same action, right on the chats list.
         b.fabNewChat.setOnClickListener { showAddFriendSheet() }
         Motion.pressable(b.fabNewChat)
@@ -1816,10 +1805,29 @@ class MainActivity : AppCompatActivity() {
                             Toast.makeText(this, "اتخفت 🙈 — هتلاقيها في الأصدقاء ← المخفيين (برمزك السري)", Toast.LENGTH_LONG).show()
                         }
                         2 -> {
-                            val nowLocked = !store.isChatLocked(room.roomHash)
-                            store.setChatLocked(room.roomHash, nowLocked)
-                            if (nowLocked) store.unlockedSessionChats.remove(room.roomHash)
-                            Toast.makeText(this, if (nowLocked) "المحادثة بقت مقفلة 🔒" else "اتفتح القفل 🔓", Toast.LENGTH_SHORT).show()
+                            // The chat lock has its own key (number code
+                            // or pattern) — not the app lock.
+                            if (store.isChatLocked(room.roomHash)) {
+                                ChatLockManager.unlockChat(
+                                    activity = this,
+                                    store = store,
+                                    roomHash = room.roomHash,
+                                    onUnlocked = {
+                                        store.setChatLocked(room.roomHash, false)
+                                        applyRoomFilter()
+                                        Toast.makeText(this, "اتفتح القفل 🔓", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                            } else {
+                                ChatLockManager.lockChat(
+                                    activity = this,
+                                    store = store,
+                                    roomHash = room.roomHash
+                                ) {
+                                    applyRoomFilter()
+                                    Toast.makeText(this, "المحادثة بقت مقفلة 🔒", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
                         3 -> showAutoPairedInfoDialog(room)
                         4 -> toggleArchiveRoom(room)
@@ -2124,10 +2132,10 @@ class MainActivity : AppCompatActivity() {
             isSeen = { store.isStatusOwnerSeen(it) }
         )
         if (unseen > 0) {
-            b.tvStatusBadge.text = if (unseen > 99) "99+" else unseen.toString()
-            b.tvStatusBadge.visibility = View.VISIBLE
+            b.bottomNav.tvStatusBadge.text = if (unseen > 99) "99+" else unseen.toString()
+            b.bottomNav.tvStatusBadge.visibility = View.VISIBLE
         } else {
-            b.tvStatusBadge.visibility = View.GONE
+            b.bottomNav.tvStatusBadge.visibility = View.GONE
         }
     }
 
@@ -2801,6 +2809,84 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * The chat lock: its own key, its own door. It is NOT the app lock
+     * — the user asked for it to be independent of it.
+     */
+    private fun showChatLockDialog(onChanged: () -> Unit) {
+        if (!store.isChatLockCredentialSet()) {
+            ChatLockManager.askKind(
+                activity = this,
+                title = "🔐 قفل المحادثات"
+            ) { onPin ->
+                ChatLockManager.askNewPin(this, store, "رقم قفل المحادثات") { onChanged() }
+            } { onPattern ->
+                ChatLockManager.askNewPattern(this, store) { onChanged() }
+            }
+            return
+        }
+        val lockedChats = store.getLockedChats().size
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🔐 قفل المحادثات")
+            .setItems(arrayOf("✏️ تغيير المفتاح", "🔓 فك قفل كل المحادثات", "🗑 حذف المفتاح")) { _, which ->
+                when (which) {
+                    0 -> ChatLockManager.askKey(
+                        activity = this,
+                        store = store,
+                        title = "🔐 تأكيد المفتاح الحالي",
+                        message = "اكتب المفتاح الحالي عشان نقدر نغيره.",
+                        onOk = {
+                            ChatLockManager.askKind(
+                                activity = this,
+                                title = "🔐 اختار المفتاح الجديد"
+                            ) { onPin ->
+                                ChatLockManager.askNewPin(this, store, "رقم قفل المحادثات الجديد") { onChanged() }
+                            } { onPattern ->
+                                ChatLockManager.askNewPattern(this, store) { onChanged() }
+                            }
+                        }
+                    )
+                    1 -> {
+                        // Every locked chat is opened with the key.
+                        ChatLockManager.askKey(
+                            activity = this,
+                            store = store,
+                            title = "🔓 فك قفل كل المحادثات",
+                            message = "اكتب المفتاح بتاعك عشان نفتح كل المحادثات المقفولة.",
+                            onOk = {
+                                for (hash in store.getLockedChats()) {
+                                    store.setChatLocked(hash, false)
+                                    store.unlockedSessionChats.add(hash)
+                                }
+                                applyRoomFilter()
+                                Toast.makeText(this, "اتفتحت كل المحادثات المقفولة 🔓", Toast.LENGTH_SHORT).show()
+                                onChanged()
+                            }
+                        )
+                    }
+                    2 -> {
+                        ChatLockManager.askKey(
+                            activity = this,
+                            store = store,
+                            title = "🔐 تأكيد المفتاح",
+                            message = "اكتب المفتاح بتاعك عشان نحذفه.",
+                            onOk = {
+                                store.clearChatLockCredential()
+                                for (hash in store.getLockedChats()) {
+                                    store.setChatLocked(hash, false)
+                                }
+                                applyRoomFilter()
+                                Toast.makeText(this, "اتمسح مفتاح قفل المحادثات", Toast.LENGTH_SHORT).show()
+                                onChanged()
+                            }
+                        )
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     private fun promptCurrentAppLockPin(onOk: () -> Unit) {
         val input = EditText(this).apply {
             hint = "رمز القفل الحالي"
@@ -3330,6 +3416,15 @@ class MainActivity : AppCompatActivity() {
         }
         refreshAppLockButton()
         sb.btnAppLock.setOnClickListener { showAppLockDialog { refreshAppLockButton() } }
+        fun refreshChatLockButton() {
+            sb.btnChatLock.text = when {
+                !store.isChatLockCredentialSet() -> "🔐 قفل المحادثات: غير مفعّل — اضغط للتفعيل"
+                store.getChatLockKind() == "pattern" -> "🔐 قفل المحادثات: رسمة — اضغط للإدارة"
+                else -> "🔐 قفل المحادثات: رقم سري — اضغط للإدارة"
+            }
+        }
+        refreshChatLockButton()
+        sb.btnChatLock.setOnClickListener { showChatLockDialog { refreshChatLockButton() } }
         sb.btnPermissions.setOnClickListener { showPermissionsDialog() }
         fun refreshDayCycleButton() {
             sb.btnDayCycle.text = if (store.getDayCycleMode() == 1) {
@@ -3647,7 +3742,8 @@ class MainActivity : AppCompatActivity() {
             }
         val filtered = if (q.isBlank()) visible else visible.filter {
             it.effectiveTitle().contains(q, ignoreCase = true) ||
-                it.lastPreview.contains(q, ignoreCase = true) ||
+                // The content of a locked chat is not searchable.
+                (!store.isChatLocked(it.roomHash) && it.lastPreview.contains(q, ignoreCase = true)) ||
                 it.partnerPhoneDisplay.contains(q)
         }
         adapter.submitList(filtered)
@@ -3685,6 +3781,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_STAY_HOME = "extra_stay_home"
         const val EXTRA_OPEN_CREATE_GROUP = "extra_open_create_group"
+
+        /** Asked by the bottom bar of the other screens. */
+        const val EXTRA_OPEN_NEW_CHAT = "wesal_open_new_chat"
         private const val STATE_DID_AUTO_OPEN = "state_did_auto_open"
         private const val STATE_IN_PAIR_MODE = "state_in_pair_mode"
         private const val STATE_HOST_PIN = "state_host_pin"

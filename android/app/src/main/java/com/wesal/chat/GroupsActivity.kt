@@ -41,6 +41,14 @@ class GroupsActivity : AppCompatActivity() {
         b.btnGroupsBack.setOnClickListener { finish() }
         b.rvGroups.layoutManager = LinearLayoutManager(this)
         b.rvGroups.adapter = adapter
+
+        // The bottom bar of the home screen is here from the first
+        // moment: nothing is buried any more.
+        BottomNav.wire(
+            activity = this,
+            nav = b.bottomNav,
+            current = "groups"
+        ) { openNewChat() }
         b.btnCreateGroupTop.backgroundTintList = null
         b.btnCreateGroupTop.setBackgroundResource(R.drawable.bg_btn_3d)
         b.btnCreateGroupTop.setTextColor(android.graphics.Color.WHITE)
@@ -52,6 +60,16 @@ class GroupsActivity : AppCompatActivity() {
             )
         }
         renderGroups()
+    }
+
+    /** The new-chat sheet belongs to the home screen. */
+    private fun openNewChat() {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN_NEW_CHAT, true)
+        )
+        overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
     }
 
     override fun onResume() {

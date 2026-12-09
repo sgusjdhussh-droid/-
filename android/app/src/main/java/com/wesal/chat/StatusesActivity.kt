@@ -66,6 +66,24 @@ class StatusesActivity : AppCompatActivity() {
 
         Motion.pressable(b.btnStatusesBack)
         Motion.pressable(b.btnAddStatusTop)
+
+        // The bottom bar of the home screen is here from the first
+        // moment: nothing is buried any more.
+        BottomNav.wire(
+            activity = this,
+            nav = b.bottomNav,
+            current = "status"
+        ) { openNewChat() }
+    }
+
+    /** The new-chat sheet belongs to the home screen. */
+    private fun openNewChat() {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN_NEW_CHAT, true)
+        )
+        overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
     }
 
     override fun onResume() {

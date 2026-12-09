@@ -57,7 +57,9 @@ class GlobalSearchActivity : AppCompatActivity() {
                 is Hit.RoomHit -> {
                     vb.tvHitTitle.text = "💬 محادثة"
                     vb.tvHitText.text = hit.room.effectiveTitle()
-                    vb.tvHitMeta.text = hit.room.lastPreview.take(80)
+                    vb.tvHitMeta.text = if (store.isChatLocked(hit.room.roomHash)) {
+                        store.lockedChatPreview()
+                    } else hit.room.lastPreview.take(80)
                     holder.itemView.setOnClickListener { openRoom(hit.room, 0L) }
                 }
                 is Hit.MsgHit -> {
@@ -201,6 +203,9 @@ class GlobalSearchActivity : AppCompatActivity() {
         }
         val msgHits = ArrayList<Hit.MsgHit>()
         for (room in rooms) {
+            // The content of a locked chat is not searchable — not in
+            // the recents, not here.
+            if (store.isChatLocked(room.roomHash)) continue
             val cached = try {
                 store.loadCachedMessages(room.roomHash)
             } catch (_: Throwable) {

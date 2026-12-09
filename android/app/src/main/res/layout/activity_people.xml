@@ -362,4 +362,12 @@
             </LinearLayout>
         </ScrollView>
     </FrameLayout>
+
+    <!-- The same bottom bar of the home screen: one button in the
+         middle, three on the right and three on the left. -->
+    <include
+        android:id="@+id/bottomNav"
+        layout="@layout/view_bottom_nav"
+        android:layout_width="match_parent"
+        android:layout_height="78dp" />
 </LinearLayout>

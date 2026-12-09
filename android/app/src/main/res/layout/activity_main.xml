@@ -76,17 +76,8 @@
             android:src="@drawable/ic_add"
             android:visibility="gone" />
 
-        <!-- Primary feature action first; utility actions follow it. -->
-        <ImageButton
-            android:id="@+id/btnAi"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginEnd="8dp"
-            android:background="@drawable/bg_circle_brand"
-            android:contentDescription="Wesal AI"
-            android:elevation="2dp"
-            android:padding="10dp"
-            android:src="@drawable/ic_ai" />
+        <!-- The AI lives in the bottom bar now: it was buried in the
+             top bar, where nobody looked for it. -->
 
         <ImageButton
             android:id="@+id/btnTheme"
@@ -621,161 +612,15 @@
                 android:clipToPadding="false"
                 android:paddingTop="6dp"
                 android:paddingBottom="24dp" />
-            <!-- Bottom navigation: one solid bar. The new-chat button lives
-                 fully inside it (icon + label), never as a clipped overlay. -->
-            <LinearLayout
+            <!-- Bottom navigation: one solid bar, shared by every
+                 screen. One button in the middle (the chats), three on
+                 the right and three on the left. -->
+            <include
                 android:id="@+id/bottomNav"
+                layout="@layout/view_bottom_nav"
                 android:layout_width="match_parent"
-                android:layout_height="78dp"
-                android:layout_marginHorizontal="10dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_floating_nav"
-                android:elevation="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="6dp"
-                android:paddingVertical="5dp">
+                android:layout_height="78dp" />
 
-                <!-- RTL order: current section, friends, new chat, groups,
-                     discover, statuses. -->
-                <LinearLayout
-                    android:id="@+id/navChats"
-                    style="@style/Widget.Wesal.BottomNavItem"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_nav_active">
-
-                    <ImageView
-                        android:layout_width="25dp"
-                        android:layout_height="25dp"
-                        android:contentDescription="المحادثات"
-                        android:src="@drawable/ic_chat_nav" />
-
-                    <TextView
-                        style="@style/Widget.Wesal.BottomNavLabel"
-                        android:text="المحادثات"
-                        android:textColor="@color/brand_primary"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/navFriends"
-                    style="@style/Widget.Wesal.BottomNavItem"
-                    android:layout_weight="1">
-
-                    <ImageView
-                        android:layout_width="25dp"
-                        android:layout_height="25dp"
-                        android:contentDescription="الأصدقاء"
-                        android:src="@drawable/ic_contacts" />
-
-                    <TextView
-                        style="@style/Widget.Wesal.BottomNavLabel"
-                        android:text="الأصدقاء" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/navNewChat"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginHorizontal="2dp"
-                    android:layout_weight="1.18"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <ImageButton
-                        android:id="@+id/btnNavNewChat"
-                        android:layout_width="50dp"
-                        android:layout_height="50dp"
-                        android:background="@drawable/bg_fab_pink"
-                        android:contentDescription="محادثة جديدة"
-                        android:elevation="4dp"
-                        android:padding="14dp"
-                        android:src="@drawable/ic_chat_new" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:autoSizeMaxTextSize="10.5sp"
-                        android:autoSizeMinTextSize="8sp"
-                        android:autoSizeTextType="uniform"
-                        android:ellipsize="end"
-                        android:gravity="center"
-                        android:maxLines="1"
-                        android:text="محادثة جديدة"
-                        android:textColor="@color/accent_pink"
-                        android:textSize="10.5sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/navGroups"
-                    style="@style/Widget.Wesal.BottomNavItem"
-                    android:layout_weight="1">
-
-                    <ImageView
-                        android:layout_width="25dp"
-                        android:layout_height="25dp"
-                        android:contentDescription="المجموعات"
-                        android:src="@drawable/ic_group" />
-
-                    <TextView
-                        style="@style/Widget.Wesal.BottomNavLabel"
-                        android:text="المجموعات" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/navDiscover"
-                    style="@style/Widget.Wesal.BottomNavItem"
-                    android:layout_weight="1">
-
-                    <ImageView
-                        android:layout_width="25dp"
-                        android:layout_height="25dp"
-                        android:contentDescription="اكتشف الأشخاص"
-                        android:src="@drawable/ic_discover" />
-
-                    <TextView
-                        style="@style/Widget.Wesal.BottomNavLabel"
-                        android:text="اكتشف" />
-                </LinearLayout>
-
-                <!-- The statuses: their own tab, so they are not buried
-                     under the chat list any more. -->
-                <LinearLayout
-                    android:id="@+id/navStatus"
-                    style="@style/Widget.Wesal.BottomNavItem"
-                    android:layout_weight="1">
-
-                    <FrameLayout
-                        android:layout_width="30dp"
-                        android:layout_height="26dp">
-
-                        <ImageView
-                            android:layout_width="25dp"
-                            android:layout_height="25dp"
-                            android:contentDescription="الحالات"
-                            android:src="@drawable/ic_status_nav" />
-
-                        <TextView
-                            android:id="@+id/tvStatusBadge"
-                            android:layout_width="15dp"
-                            android:layout_height="15dp"
-                            android:layout_gravity="top|end"
-                            android:background="@drawable/bg_bell_badge"
-                            android:gravity="center"
-                            android:textColor="#FFFFFF"
-                            android:textSize="9sp"
-                            android:textStyle="bold"
-                            android:visibility="gone" />
-                    </FrameLayout>
-
-                    <TextView
-                        style="@style/Widget.Wesal.BottomNavLabel"
-                        android:text="الحالة" />
-                </LinearLayout>
-            </LinearLayout>
         </LinearLayout>
 
         <!-- 3. OPTIONAL LEGACY NEARBY RADAR AUTO-PAIRING (reachable from Settings / Skip link) -->

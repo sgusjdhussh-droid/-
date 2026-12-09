@@ -118,7 +118,9 @@ class NotificationsActivity : AppCompatActivity() {
                 for (room in unreadRooms) {
                     rowCard {
                         addView(line(room.effectiveTitle(), bold = true))
-                        val preview = room.lastPreview.ifBlank { "محادثة جديدة" }
+                        val preview = if (store.isChatLocked(room.roomHash)) {
+                            store.lockedChatPreview()
+                        } else room.lastPreview.ifBlank { "محادثة جديدة" }
                         addView(subLine("$preview • ${room.unreadCount} رسالة"))
                         val btn = MaterialButton(this@NotificationsActivity).apply {
                             text = "فتح المحادثة"

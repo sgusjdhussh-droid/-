@@ -171,10 +171,34 @@ class PeopleActivity : AppCompatActivity() {
             )
         }
 
-        when (intent.getStringExtra(EXTRA_TAB)) {
+        val startTab = intent.getStringExtra(EXTRA_TAB)
+        when (startTab) {
             TAB_DISCOVER -> selectTab(b.tabDiscoverPpl)
             TAB_CONTACTS -> selectTab(b.tabContactsPpl)
             else -> selectTab(b.tabFriendsPpl)
+        }
+
+        // The same bottom bar as the home screen: it is there the
+        // moment the screen opens, so nothing is buried any more.
+        BottomNav.wire(
+            activity = this,
+            nav = b.bottomNav,
+            current = if (startTab == TAB_DISCOVER) "discover" else "friends"
+        ) {
+            showAddFriendSheet()
+        }
+    }
+
+    /** The sheet that starts a new chat with a friend. */
+    private fun showAddFriendSheet() {
+        try {
+            val intent = Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN_NEW_CHAT, true)
+            startActivity(intent)
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        } catch (_: Throwable) {
+            Toast.makeText(this, "تعذر فتح المحادثات الجديدة", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -204,6 +228,7 @@ class PeopleActivity : AppCompatActivity() {
                 id = room.partnerPhoneHash,
                 title = store.getCustomName(room.partnerPhoneHash).ifBlank { room.effectiveTitle() },
                 subtitle = when {
+                    store.isChatLocked(room.roomHash) -> store.lockedChatPreview()
                     room.partnerOnline -> "متصل الآن 🟢"
                     room.lastPreview.isNotBlank() -> room.lastPreview
                     else -> room.partnerAbout

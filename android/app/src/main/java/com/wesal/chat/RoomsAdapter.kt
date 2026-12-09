@@ -18,6 +18,12 @@ class RoomsAdapter(
     var avatarProvider: ((SavedRoom) -> android.graphics.Bitmap?)? = null
 
     /**
+     * The store of the host — needed to know whether a chat is locked
+     * (a locked chat shows nothing of its content in the recents).
+     */
+    var storeProvider: (() -> LocalStore?)? = null
+
+    /**
      * «الطي» (fold-lite): scale down, tilt 15°, a paper crease slides
      * across, then it glides out — no 3D physics. Used for archiving so
      * the row feels like paper folded away, not a row being deleted.
@@ -123,7 +129,11 @@ class RoomsAdapter(
             b.viewOnline.visibility = if (room.partnerOnline) View.VISIBLE else View.GONE
             if (room.partnerOnline) UiKit.startPulse(b.viewOnline) else UiKit.stopPulse(b.viewOnline)
 
+            val store = storeProvider?.invoke()
             val preview = when {
+                // A locked chat shows nothing of its content in the
+                // recents — only that there is something there.
+                store?.isChatLocked(room.roomHash) == true -> store.lockedChatPreview()
                 room.lastPreview.isNotBlank() -> room.lastPreview
                 room.partnerName.isNotBlank() -> "تم الربط — ابدأ المحادثة 👋"
                 else -> "في انتظار انضمام الطرف الآخر • ${room.displayCode}"

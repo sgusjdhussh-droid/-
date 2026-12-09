@@ -5535,51 +5535,85 @@ class ChatActivity : AppCompatActivity() {
     private fun toggleChatLock() {
         val locked = store.isChatLocked(room.roomHash)
         if (locked) {
-            store.setChatLocked(room.roomHash, false)
-            Toast.makeText(this, "اتفتح قفل المحادثة 🔓", Toast.LENGTH_SHORT).show()
+            // The chat lock has its OWN key — it is not the key of the
+            // app lock.
+            ChatLockManager.unlockChat(
+                activity = this,
+                store = store,
+                roomHash = room.roomHash,
+                onUnlocked = {
+                    store.setChatLocked(room.roomHash, false)
+                    Toast.makeText(this, "اتفتح قفل المحادثة 🔓", Toast.LENGTH_SHORT).show()
+                    refreshLockedChatUi()
+                },
+                onFail = { }
+            )
         } else {
-            store.setChatLocked(room.roomHash, true)
-            store.unlockedSessionChats.remove(room.roomHash)
-            Toast.makeText(this, "المحادثة بقت مقفلة برمزك السري 🔒", Toast.LENGTH_SHORT).show()
-            finish()
+            ChatLockManager.lockChat(
+                activity = this,
+                store = store,
+                roomHash = room.roomHash
+            ) {
+                Toast.makeText(this, "المحادثة بقت مقفلة 🔒", Toast.LENGTH_SHORT).show()
+                finish()
+            }
+        }
+    }
+
+    /** Hides the content of the chat while it is locked. */
+    private fun refreshLockedChatUi() {
+        val locked = store.isChatLocked(room.roomHash)
+        if (locked) {
+            messages.clear()
+            renderMessages(scrollToEnd = false)
+            b.rvMessages.visibility = android.view.View.GONE
+            b.emptyChatHint.visibility = android.view.View.GONE
+        } else {
+            b.rvMessages.visibility = android.view.View.VISIBLE
+            val cached = store.loadCachedMessages(room.roomHash)
+            if (cached.isNotEmpty()) {
+                messages.clear()
+                messages.addAll(cached)
+            }
+            renderMessages(scrollToEnd = false)
         }
     }
 
     private fun enforceChatLock() {
         if (!store.isChatLocked(room.roomHash)) return
         if (store.unlockedSessionChats.contains(room.roomHash)) return
-        val input = EditText(this).apply {
-            hint = if (store.isAppLockEnabled()) "الرمز السري" else "اعمل رمز سري (4 أرقام على الأقل)"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            setSingleLine(true)
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
-            addView(input)
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("🔒 محادثة مقفلة")
-            .setMessage(if (store.isAppLockEnabled()) "دخل رمزك السري عشان تفتح المحادثة دي." else "المحادثة دي مقفلة. اعمل رمز سري دلوقتي وهيبقى رمز قفل التطبيق والمحادثات.")
-            .setView(container)
-            .setCancelable(false)
-            .setPositiveButton("فتح") { _, _ ->
-                val pin = input.text?.toString()?.trim().orEmpty()
-                val okPin = if (store.isAppLockEnabled()) {
-                    store.verifyAppLockPin(pin)
-                } else if (pin.length >= 4) {
-                    store.setAppLockPin(pin)
-                    true
-                } else false
-                if (okPin) {
+        // The chat lock has its own key: a number code or a pattern.
+        // It is NOT the app lock.
+        if (!store.isChatLockCredentialSet()) {
+            // A chat that was locked before the key existed: the key is
+            // created now, and the chat opens with it.
+            ChatLockManager.askKind(
+                activity = this,
+                title = "🔐 اختار مفتاح قفل المحادثات"
+            ) { onPin ->
+                ChatLockManager.askNewPin(this, store, "رقم قفل المحادثات") {
                     store.unlockedSessionChats.add(room.roomHash)
-                } else {
-                    Toast.makeText(this, "الرمز غلط ❌", Toast.LENGTH_SHORT).show()
-                    finish()
+                    refreshLockedChatUi()
+                }
+            } { onPattern ->
+                ChatLockManager.askNewPattern(this, store) {
+                    store.unlockedSessionChats.add(room.roomHash)
+                    refreshLockedChatUi()
                 }
             }
-            .setNegativeButton("رجوع") { _, _ -> finish() }
-            .show()
+            return
+        }
+        ChatLockManager.askKey(
+            activity = this,
+            store = store,
+            title = "🔒 محادثة مقفلة",
+            message = "المحادثة دي مقفلة. ارسم نمطك أو اكتب رقمك السري عشان تفتحها.",
+            onOk = {
+                store.unlockedSessionChats.add(room.roomHash)
+                refreshLockedChatUi()
+            },
+            onFail = { finish() }
+        )
     }
 
     // ------- starred messages -------

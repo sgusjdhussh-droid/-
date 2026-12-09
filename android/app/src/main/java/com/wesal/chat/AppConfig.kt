@@ -28,17 +28,38 @@ object AppConfig {
     // event missed.
 
     /** Open chat, the event path is alive: the safety net is generous. */
-    const val CHAT_SAFETY_SYNC_MS = 20_000L
+    const val CHAT_SAFETY_SYNC_MS = 10_000L
 
     /** Open chat, the event path is NOT proven alive: fall back to a real poll. */
-    const val CHAT_SAFETY_SYNC_MS_DEGRADED = 4_000L
+    const val CHAT_SAFETY_SYNC_MS_DEGRADED = 2_000L
 
     /** Open chat, nobody is typing and the event path is alive. */
-    const val CHAT_IDLE_SAFETY_SYNC_MS = 60_000L
+    const val CHAT_IDLE_SAFETY_SYNC_MS = 25_000L
 
     /** The home list: a safety net only. */
-    const val HOME_SAFETY_SYNC_MS = 90_000L
-    const val HOME_SAFETY_SYNC_MS_DATA_SAVER = 240_000L
+    const val HOME_SAFETY_SYNC_MS = 30_000L
+    const val HOME_SAFETY_SYNC_MS_DATA_SAVER = 120_000L
+
+    // ── The three speeds the user picks ───────────────────────────────
+    //
+    // "سريع" is the default: the complaint was that the messages came
+    // with the ordinary sync and that it was slow. The event path still
+    // does the real work — these numbers only decide how quickly the
+    // safety net notices that the event path is NOT working.
+
+    /** The fastest setting: the safety net is barely a safety net. */
+    const val CHAT_SAFETY_SYNC_MS_FAST = 5_000L
+    const val CHAT_SAFETY_SYNC_MS_DEGRADED_FAST = 1_200L
+    const val CHAT_IDLE_SAFETY_SYNC_MS_FAST = 12_000L
+    const val HOME_SAFETY_SYNC_MS_FAST = 12_000L
+    const val HOME_SAFETY_SYNC_MS_DATA_SAVER_FAST = 60_000L
+
+    /** The careful setting: the phone sleeps as much as it can. */
+    const val CHAT_SAFETY_SYNC_MS_SAVER = 30_000L
+    const val CHAT_SAFETY_SYNC_MS_DEGRADED_SAVER = 8_000L
+    const val CHAT_IDLE_SAFETY_SYNC_MS_SAVER = 120_000L
+    const val HOME_SAFETY_SYNC_MS_SAVER = 180_000L
+    const val HOME_SAFETY_SYNC_MS_DATA_SAVER_SAVER = 300_000L
 
     /** The last-resort background sweep (the phone may not be running at all). */
     const val BACKGROUND_FALLBACK_MINUTES = 30L

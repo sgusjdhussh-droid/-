@@ -944,16 +944,16 @@ class ChatActivity : AppCompatActivity() {
                 scheduleTypingStripHide()
             }
             else -> {
-                // Away: hollow still ring. No ambient last-seen clock —
-                // the exact time lives behind a long-press on the header.
+                // Away: hollow still ring. The last-seen time is RIGHT
+                // THERE under the name — the user asked for it, and
+                // "مش متاح" told them nothing at all.
                 b.viewOnlineDot.visibility = View.VISIBLE
                 presenceStaticDot = true
                 tintPresenceDot(3)
                 b.tvPartnerStatus.text = when {
-                    lastSeenRevealed && ps.lastSeenMs > 0L ->
+                    ps.lastSeenMs > 0L ->
                         "آخر ظهور: " + TimeFormatter.formatLastSeen(ps.lastSeenMs, lastServerNowMs)
-                    lastSeenRevealed -> "آخر ظهور مخفي 🌫️"
-                    else -> "مش متاح دلوقتي 💤"
+                    else -> "آخر ظهور مخفي من الطرف التاني 🌫️"
                 }
                 b.tvPartnerStatus.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
                 scheduleTypingStripHide()
@@ -992,7 +992,10 @@ class ChatActivity : AppCompatActivity() {
     private fun deliveryBarText(): String? {
         if (consecutiveFailures >= 2) return offlineBarText()
         if (!DeliveryHealth.isDegraded()) return null
-        return "التوصيل الفوري مش متاح دلوقتي — الرسائل بتيجي بالمزامنة الاعتيادية (أبطأ)"
+        // The truth, plus what is already working: the ordinary sync
+        // runs at the speed the user picked.
+        val speed = DeliveryPolicy.speedLabel(store.getSyncSpeed())
+        return "التوصيل الفوري مش متاح دلوقتي — المزامنة الاعتيادية شغالة ($speed)"
     }
 
     /** Applies the delivery strip (visible only when something is off). */
@@ -1004,6 +1007,11 @@ class ChatActivity : AppCompatActivity() {
             b.tvOfflineBar.visibility = View.VISIBLE
             b.tvOfflineBar.text = text
         }
+        // The truth about the other side: a person who blocked this
+        // account cannot receive anything and cannot answer. The user
+        // deserves to know instead of watching a one-sided chat.
+        b.tvBlockedMeBar.visibility =
+            if (room.blockedMe && !room.iBlocked) View.VISIBLE else View.GONE
     }
 
     private fun setupWaitingBanner() {
@@ -2823,7 +2831,8 @@ class ChatActivity : AppCompatActivity() {
                     else -> DeliveryPolicy.chatIntervalMs(
                         fastPathAlive = DeliveryHealth.isFastPathAlive(),
                         partnerTyping = partnerIsTyping(),
-                        idleMs = idleMs
+                        idleMs = idleMs,
+                        speed = store.getSyncSpeed()
                     )
                 }
                 delay(delayMs)
@@ -2890,6 +2899,22 @@ class ChatActivity : AppCompatActivity() {
                         room = room.copy(partnerName = decryptedName)
                         store.updateRoom(room.roomHash) { it.copy(partnerName = decryptedName) }
                     }
+                }
+
+                // The block state lives in the room list (the listing is
+                // what knows it). The open chat has to pick it up, or a
+                // block that happened while the chat was open stays
+                // invisible until the chat is closed and opened again.
+                val freshRoom = store.getRoom(room.roomHash)
+                if (freshRoom != null &&
+                    (freshRoom.blockedMe != room.blockedMe || freshRoom.iBlocked != room.iBlocked)
+                ) {
+                    room = room.copy(
+                        blockedMe = freshRoom.blockedMe,
+                        iBlocked = freshRoom.iBlocked
+                    )
+                    updateHeaderText()
+                    updateComposerState()
                 }
 
                 var changed = false

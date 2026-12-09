@@ -163,6 +163,13 @@
                 <TextView android:id="@+id/btnClearMood" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="🗑️ امسح تاريخ المزاج (٩٠ يوم كحد أقصى، على جهازك بس)" android:textColor="@color/status_danger" android:textSize="12.5sp" />
                 <LinearLayout style="@style/Widget.Wesal.SettingRow">
                     <LinearLayout style="@style/Widget.Wesal.SettingRowText">
+                        <TextView style="@style/Widget.Wesal.SettingTitle" android:text="⚡ سرعة المزامنة" />
+                        <TextView android:id="@+id/tvSyncSpeed" style="@style/Widget.Wesal.SettingHint" android:text="سريع — الرسالة بتيجي في أقل من ثانية" />
+                    </LinearLayout>
+                    <com.google.android.material.button.MaterialButton android:id="@+id/btnSyncSpeed" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="wrap_content" android:layout_height="42dp" android:layout_marginStart="8dp" android:minWidth="0dp" android:paddingHorizontal="14dp" android:text="تغيير" android:textColor="@color/brand_primary" android:textSize="13sp" app:cornerRadius="12dp" app:strokeColor="@color/brand_primary" app:strokeWidth="1.5dp" />
+                </LinearLayout>
+                <LinearLayout style="@style/Widget.Wesal.SettingRow">
+                    <LinearLayout style="@style/Widget.Wesal.SettingRowText">
                         <TextView style="@style/Widget.Wesal.SettingTitle" android:text="الرد التلقائي عند الغياب 🌙" />
                         <TextView style="@style/Widget.Wesal.SettingHint" android:text="لو حد بعتلك رسالة وانت قافل، هيوصله رد «قافل دلوقتي» — مرة واحدة بس في كل شات." />
                     </LinearLayout>

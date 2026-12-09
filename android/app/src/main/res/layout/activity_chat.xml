@@ -235,6 +235,20 @@
             app:cornerRadius="10dp" />
     </LinearLayout>
 
+    <!-- "This person blocked you" strip -->
+    <TextView
+        android:id="@+id/tvBlockedMeBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#8A2A2A"
+        android:gravity="center"
+        android:paddingVertical="6dp"
+        android:text="🚫 الشخص ده حظرك — مش هيقدر يبعتلك ولا يرد عليك"
+        android:textColor="#FFFFFF"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <!-- Offline/Error strip -->
     <TextView
         android:id="@+id/tvOfflineBar"

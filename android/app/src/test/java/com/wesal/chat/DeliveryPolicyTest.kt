@@ -25,9 +25,47 @@ class DeliveryPolicyTest {
         val fast = DeliveryPolicy.chatIntervalMs(
             fastPathAlive = true,
             partnerTyping = false,
-            idleMs = 0L
+            idleMs = 0L,
+            speed = DeliveryPolicy.Speed.BALANCED
         )
-        assertTrue("the safety net must not be a poll", fast >= 20_000L)
+        assertTrue("the safety net must not be a poll", fast >= 10_000L)
+    }
+
+    @Test
+    fun theFastSettingIsTheMostEagerAndTheSaverTheMostCareful() {
+        val fast = DeliveryPolicy.chatIntervalMs(true, false, 0L, DeliveryPolicy.Speed.FAST)
+        val balanced = DeliveryPolicy.chatIntervalMs(true, false, 0L, DeliveryPolicy.Speed.BALANCED)
+        val saver = DeliveryPolicy.chatIntervalMs(true, false, 0L, DeliveryPolicy.Speed.SAVER)
+        assertTrue("the fast setting must check sooner", fast < balanced)
+        assertTrue("the saver must check later", saver > balanced)
+    }
+
+    @Test
+    fun theFastSettingStillNoticesADeadEventPathQuickly() {
+        // The whole point of the fast setting: when the event path is
+        // NOT working, the ordinary sync has to take over at once.
+        val degradedFast = DeliveryPolicy.chatIntervalMs(
+            fastPathAlive = false,
+            partnerTyping = false,
+            idleMs = 0L,
+            speed = DeliveryPolicy.Speed.FAST
+        )
+        assertTrue(
+            "a dead event path must not wait long",
+            degradedFast <= 2_000L
+        )
+    }
+
+    @Test
+    fun everySpeedKeepsTheHomeListQuieterThanAChat() {
+        for (speed in DeliveryPolicy.Speed.values()) {
+            val home = DeliveryPolicy.homeIntervalMs(dataSaver = false, speed = speed)
+            val chat = DeliveryPolicy.chatIntervalMs(true, false, 0L, speed)
+            assertTrue(
+                "the home list must not poll harder than the open chat ($speed)",
+                home >= chat
+            )
+        }
     }
 
     @Test
@@ -53,6 +91,15 @@ class DeliveryPolicyTest {
     }
 
     @Test
+    fun theDefaultSpeedIsTheFastOne() {
+        // The user asked for messages that do not wait for the
+        // ordinary sync — so "fast" is what a fresh install gets.
+        val default = DeliveryPolicy.chatIntervalMs(true, false, 0L)
+        val fast = DeliveryPolicy.chatIntervalMs(true, false, 0L, DeliveryPolicy.Speed.FAST)
+        assertEquals("the default must be the fast setting", fast, default)
+    }
+
+    @Test
     fun theTypingIndicatorDoesNotBringThePollBack() {
         val typing = DeliveryPolicy.chatIntervalMs(true, true, 0L)
         val quiet = DeliveryPolicy.chatIntervalMs(true, false, 0L)
@@ -67,7 +114,7 @@ class DeliveryPolicyTest {
     fun theHomeListOnlyChecksByItselfEveryOnceInAWhile() {
         val normal = DeliveryPolicy.homeIntervalMs(dataSaver = false)
         val saver = DeliveryPolicy.homeIntervalMs(dataSaver = true)
-        assertTrue("the home list must not be a poll", normal >= 60_000L)
+        assertTrue("the home list must not be a poll", normal >= 10_000L)
         assertTrue("the data saver has to be slower", saver > normal)
     }
 

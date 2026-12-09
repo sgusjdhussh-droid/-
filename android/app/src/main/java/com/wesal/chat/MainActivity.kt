@@ -1732,7 +1732,7 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Throwable) {
                 }
                 // Data saver also slows the home poll down.
-                delay(DeliveryPolicy.homeIntervalMs(store.isDataSaver()))
+                delay(DeliveryPolicy.homeIntervalMs(store.isDataSaver(), store.getSyncSpeed()))
             }
         }
     }
@@ -3035,6 +3035,30 @@ class MainActivity : AppCompatActivity() {
         }
 
         sb.etDisplayName.setText(store.getDisplayName())
+        // The sync speed: the user decides how eager the phone is.
+        val syncSpeedLabel = DeliveryPolicy::speedLabel
+        sb.tvSyncSpeed.text = DeliveryPolicy.speedHint(store.getSyncSpeed())
+        sb.btnSyncSpeed.setOnClickListener {
+            val options = listOf(
+                DeliveryPolicy.Speed.FAST,
+                DeliveryPolicy.Speed.BALANCED,
+                DeliveryPolicy.Speed.SAVER
+            )
+            val current = store.getSyncSpeed()
+            val labels = options.map { syncSpeedLabel(it) }.toTypedArray()
+            val picked = MaterialAlertDialogBuilder(this)
+                .setTitle("⚡ سرعة المزامنة")
+                .setSingleChoiceItems(labels, options.indexOf(current)) { dialog, which ->
+                    store.setSyncSpeed(options[which])
+                    sb.tvSyncSpeed.text = syncSpeedLabel(options[which])
+                    Toast.makeText(this, "سرعة المزامنة: ${labels[which]}", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+            picked
+        }
+
         sb.swLiveBg.isChecked = store.isLiveBgEnabled()
         sb.swDarkMode.isChecked = store.isDarkMode()
         sb.swDarkMode.setOnCheckedChangeListener { _, checked ->

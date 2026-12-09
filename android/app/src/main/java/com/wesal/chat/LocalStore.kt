@@ -834,6 +834,26 @@ class LocalStore(context: Context) {
         prefs.edit().putBoolean(KEY_HIDE_LAST_SEEN, enabled).apply()
     }
 
+    // --- How eager the phone is about checking by itself ---
+    /**
+     * The sync speed the user picked. "FAST" is the default: the whole
+     * point of the setting is that the messages must not wait for the
+     * ordinary sync.
+     */
+    fun getSyncSpeed(): DeliveryPolicy.Speed {
+        val raw = prefs.getString(KEY_SYNC_SPEED, null).orEmpty()
+        return try {
+            if (raw.isBlank()) DeliveryPolicy.Speed.FAST
+            else DeliveryPolicy.Speed.valueOf(raw)
+        } catch (_: Throwable) {
+            DeliveryPolicy.Speed.FAST
+        }
+    }
+
+    fun setSyncSpeed(speed: DeliveryPolicy.Speed) {
+        prefs.edit().putString(KEY_SYNC_SPEED, speed.name).apply()
+    }
+
     fun isHideTyping(): Boolean = prefs.getBoolean(KEY_HIDE_TYPING, false)
 
     fun setHideTyping(enabled: Boolean) {
@@ -1627,6 +1647,7 @@ class LocalStore(context: Context) {
         private const val KEY_LIVE_BG = "live_bg"
         private const val KEY_HIDE_LAST_SEEN = "privacy_hide_last_seen"
         private const val KEY_HIDE_TYPING = "privacy_hide_typing"
+        private const val KEY_SYNC_SPEED = "delivery_sync_speed"
         private const val KEY_BLOCK_SCREEN_CAPTURE = "privacy_block_screen_capture"
         private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
         private const val KEY_SCHEDULED = "scheduled_messages_v1"

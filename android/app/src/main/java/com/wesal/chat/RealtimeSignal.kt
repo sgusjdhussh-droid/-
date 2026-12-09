@@ -89,6 +89,13 @@ class RealtimeSignal(
             } else {
                 connect()
             }
+        } else if (!connected && !closed) {
+            // The topic set did not change, but the socket is not open:
+            // the phone probably slept and the network dropped the
+            // connection without a close frame. The ear has to be
+            // opened again — otherwise the app stays on the slow
+            // ordinary sync for good.
+            connect()
         }
     }
 
@@ -111,7 +118,18 @@ class RealtimeSignal(
 
     private fun connect() {
         if (closed) return
-        if (socket != null) return
+        if (socket != null) {
+            // A socket that is still around but not open is a dead one:
+            // the phone slept, the network changed, and the connection
+            // died without a close frame. It has to go, otherwise the
+            // app never opens the ear again.
+            if (connected) return
+            try {
+                socket?.close()
+            } catch (_: Throwable) {
+            }
+            socket = null
+        }
         val host = baseUrl
             .removePrefix("https://")
             .removePrefix("http://")
@@ -173,6 +191,11 @@ class RealtimeSignal(
                     put("heartbeat")
                     put(JSONObject())
                 }.toString())
+            } else if (!closed) {
+                // The ear is closed: open it again. The heartbeat is
+                // the only thing that runs for as long as the app
+                // lives, so it is the natural watchdog.
+                scheduleReconnect()
             }
         }, 25, 25, TimeUnit.SECONDS)
     }

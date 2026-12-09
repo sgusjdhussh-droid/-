@@ -14,6 +14,31 @@ package com.wesal.chat
 object DeliveryPolicy {
 
     /**
+     * How eager the phone is about checking by itself.
+     *
+     * The user picks this: some people want the message the second it
+     * lands (and do not mind the battery), others want the phone to
+     * sleep as long as it can. The event path is what really delivers
+     * the message — these numbers only decide how fast the safety net
+     * notices that the event path is NOT working.
+     */
+    enum class Speed { FAST, BALANCED, SAVER }
+
+    /** The name of a speed, in the user's own words. */
+    fun speedLabel(speed: Speed): String = when (speed) {
+        Speed.FAST -> "سريع ⚡"
+        Speed.BALANCED -> "متوازن"
+        Speed.SAVER -> "موفر 🔋"
+    }
+
+    /** The sentence the settings sheet shows under the speed. */
+    fun speedHint(speed: Speed): String = when (speed) {
+        Speed.FAST -> "سريع — الرسالة بتيجي في أقل من ثانية"
+        Speed.BALANCED -> "متوازن — توصيل فوري مع شوية راحة للبطارية"
+        Speed.SAVER -> "موفر — الموبايل بينام أكتر والده على حساب السرعة"
+    }
+
+    /**
      * How long an open chat waits before it checks by itself.
      *
      * @param fastPathAlive true when the server proved the event path is
@@ -21,26 +46,59 @@ object DeliveryPolicy {
      *        the heartbeat). Only then is it safe to stay quiet.
      * @param partnerTyping true while the partner is typing.
      * @param idleMs how long nobody touched the screen.
+     * @param speed how eager the phone should be.
      */
     fun chatIntervalMs(
         fastPathAlive: Boolean,
         partnerTyping: Boolean,
-        idleMs: Long
+        idleMs: Long,
+        speed: Speed = Speed.FAST
     ): Long {
         // Without a working event path this loop is the only thing that
         // brings the messages, so it has to be a real poll.
-        if (!fastPathAlive) return AppConfig.CHAT_SAFETY_SYNC_MS_DEGRADED
+        if (!fastPathAlive) {
+            return when (speed) {
+                Speed.FAST -> AppConfig.CHAT_SAFETY_SYNC_MS_DEGRADED_FAST
+                Speed.BALANCED -> AppConfig.CHAT_SAFETY_SYNC_MS_DEGRADED
+                Speed.SAVER -> AppConfig.CHAT_SAFETY_SYNC_MS_DEGRADED_SAVER
+            }
+        }
         // The typing indicator has its own event; the read receipt that
         // follows it is worth a quick look.
-        if (partnerTyping) return AppConfig.CHAT_SAFETY_SYNC_MS
-        if (idleMs < 25_000L) return AppConfig.CHAT_SAFETY_SYNC_MS
-        return AppConfig.CHAT_IDLE_SAFETY_SYNC_MS
+        if (partnerTyping) {
+            return when (speed) {
+                Speed.FAST -> AppConfig.CHAT_SAFETY_SYNC_MS_FAST
+                Speed.BALANCED -> AppConfig.CHAT_SAFETY_SYNC_MS
+                Speed.SAVER -> AppConfig.CHAT_SAFETY_SYNC_MS_SAVER
+            }
+        }
+        if (idleMs < 25_000L) {
+            return when (speed) {
+                Speed.FAST -> AppConfig.CHAT_SAFETY_SYNC_MS_FAST
+                Speed.BALANCED -> AppConfig.CHAT_SAFETY_SYNC_MS
+                Speed.SAVER -> AppConfig.CHAT_SAFETY_SYNC_MS_SAVER
+            }
+        }
+        return when (speed) {
+            Speed.FAST -> AppConfig.CHAT_IDLE_SAFETY_SYNC_MS_FAST
+            Speed.BALANCED -> AppConfig.CHAT_IDLE_SAFETY_SYNC_MS
+            Speed.SAVER -> AppConfig.CHAT_IDLE_SAFETY_SYNC_MS_SAVER
+        }
     }
 
     /** How long the home list waits before it checks by itself. */
-    fun homeIntervalMs(dataSaver: Boolean): Long =
-        if (dataSaver) AppConfig.HOME_SAFETY_SYNC_MS_DATA_SAVER
-        else AppConfig.HOME_SAFETY_SYNC_MS
+    fun homeIntervalMs(dataSaver: Boolean, speed: Speed = Speed.FAST): Long = when {
+        dataSaver -> when (speed) {
+            Speed.FAST -> AppConfig.HOME_SAFETY_SYNC_MS_DATA_SAVER_FAST
+            Speed.BALANCED -> AppConfig.HOME_SAFETY_SYNC_MS_DATA_SAVER
+            Speed.SAVER -> AppConfig.HOME_SAFETY_SYNC_MS_DATA_SAVER_SAVER
+        }
+        else -> when (speed) {
+            Speed.FAST -> AppConfig.HOME_SAFETY_SYNC_MS_FAST
+            Speed.BALANCED -> AppConfig.HOME_SAFETY_SYNC_MS
+            Speed.SAVER -> AppConfig.HOME_SAFETY_SYNC_MS_SAVER
+        }
+    }
 
     /**
      * Whether the conversation listing has to ask for the whole list

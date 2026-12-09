@@ -1,0 +1,43 @@
+# Wesal technical audit — initial findings
+
+## Scope and evidence
+
+This is the initial static/live-service audit before repairs. It examined the Android source/manifest/build configuration and existing unit tests; all tracked Supabase migration files and Edge Function inventory; live Supabase service health, migration history, and selected table/RLS metadata; and the existing GitHub Actions build evidence. It is not a claim that every screen, device size, account journey, and media-transfer combination has been exercised on physical devices.
+
+Live Supabase project `rwxfdtlsllzdgxrujcsb` reported Auth, Postgres, Realtime, REST, and Storage as `ACTIVE_HEALTHY`. Its migration history includes the file-chunk storage and the later social/call/message changes. The local branch's recent CI run confirms JDK/Wrapper checks, `testDebugUnitTest`, and `assembleDebug` passed and a Debug artifact was uploaded; the Android emulator step failed to boot, so install/launch was not verified.
+
+## Findings by severity
+
+### P1 — Calls can present a false connected state; no media engine is wired
+
+**Evidence:** `CallManager.startCall()` and `accept()` deliberately run in `engine == null` signalling-only mode, send empty SDP, and transition to `ACTIVE` after a timer. `WebRtcEngine.kt` has `TODO()` for every media operation and returns mock stats. No production caller attaches an engine. **Impact:** a user can see a call as active although no audio is being transmitted; mute/speaker/quality and network recovery cannot be real media controls. This is a product correctness issue, not a missing test alone.
+
+### P1 — Android system backup exports account secrets in cleartext preferences
+
+**Evidence:** `LocalStore` writes the account auth token and ECDH private key into ordinary `SharedPreferences`. `backup_rules.xml` and `data_extraction_rules.xml` explicitly include all shared preferences for cloud backup and device transfer, while the manifest sets `allowBackup=true`. **Impact:** OS-managed backup/transfer can copy reusable account credentials and private identity material outside the app's intended password-encrypted backup flow.
+
+### P1 — File-chunk RLS authorizes by identifier format, not message ownership
+
+**Evidence:** live `wesal_file_chunks` policies allow anon/authenticated SELECT, INSERT, and DELETE whenever room hash/message ID match simple regular expressions; the policies do not establish room membership, sender ownership, or an authorization token. The chunk table stores ciphertext, but a participant or anyone who obtains identifiers can read, replace, or delete chunk rows. **Impact:** attachment confidentiality still depends on end-to-end key secrecy, but attachment integrity/availability is not protected by per-sender authorization. A safe fix must preserve the current chunk protocol or coordinate client and database migration; changing only a SQL predicate would break uploads.
+
+### P1 — Push delivery is configuration-dependent and unavailable in the checked-in build
+
+**Evidence:** `PushManager` only enables FCM when `google-services.json` is present as an asset or a Firebase default app exists. The checked-in assets contain only a README placeholder, not Firebase config. **Impact:** the app can continue using Realtime and scheduled fallback while alive, but cannot rely on FCM to wake a force-stopped process. The configuration is project-specific and cannot be safely fabricated in source.
+
+### P2 — CI builds but the Android runtime smoke test is blocked by emulator startup
+
+**Evidence:** recent Actions runs passed Wrapper/JDK setup, Kotlin unit tests, Debug assembly, and artifact upload, then failed at “Timeout waiting for emulator to boot” on two Android emulator images. **Impact:** no CI-backed APK installation, process launch, orientation, permission, or crash-log test has passed. This is an infrastructure/test coverage blocker; it does not prove the APK itself crashes.
+
+### P2 — Legacy passphrase derivation uses 10,000 PBKDF2 iterations
+
+**Evidence:** `CryptoManager` documents and uses 10,000 iterations for legacy room passphrases and PIN-derived private-key backup encryption. New ECDH rooms do not rely on this password derivation. **Impact:** if an old low-entropy code or backup password is obtained with ciphertext, offline guessing is cheaper than with modern work factors. Increasing the value requires versioned cross-client compatibility and must not silently make old rooms unreadable.
+
+## Areas not yet validated end-to-end
+
+- Registration/login/logout and restore flows across a clean install and a second device.
+- Real-time delivery, edits/deletes/reactions/read receipts across two signed-in devices and offline/reconnect conditions.
+- Upload/download and decryption for image, video, audio, GIF, PDF, and arbitrary files; retry/resume/cancel; server-side chunk integrity.
+- Friends/blocks/status/groups, notification states, permission prompts, call media, battery/data behavior, and keyboard/orientation/accessibility matrices.
+- Per-screen UI interactions and Firebase push delivery in foreground/background/force-stopped states.
+
+These are explicitly unverified rather than marked passed. The first code repair is to stop Android OS backup from exporting the unencrypted identity/session preference file while preserving Wesal's explicit password-encrypted backup/import feature. The file-storage authorization and call-media findings require coordinated behavioral tests and remain blockers until tested on devices or a functioning emulator.

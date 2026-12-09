@@ -236,7 +236,7 @@ object StatusPublisher {
                 // progress follows the bytes that really went out.
                 onProgress(PublishState.Working(0))
                 val res = SupabaseApi.postStatus(
-                    myHash = myHash,
+                    myPhoneHash = myHash,
                     authTokenHash = store.getAuthTokenHash(),
                     payloadEnc = payloadEnc,
                     keySalt = keySalt,

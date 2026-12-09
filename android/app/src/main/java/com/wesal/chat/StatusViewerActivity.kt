@@ -502,7 +502,7 @@ class StatusViewerActivity : AppCompatActivity() {
                 )
                 applySocial(bundle)
             } else if (res is ApiResult.Error && res.code == "own_status") {
-                Toast.makeText(this, "لايع على حالتك بنفسك 🙂", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@StatusViewerActivity, "لايع على حالتك بنفسك 🙂", Toast.LENGTH_SHORT).show()
             }
         }
     }

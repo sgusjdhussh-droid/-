@@ -156,7 +156,7 @@ class StatusesActivity : AppCompatActivity() {
                     store.setStatusBubbleColor(ownerHash, color)
                     dotViews.forEachIndexed { i, v -> v.alpha = if (i == index) 1f else 0.35f }
                     adapter.notifyDataSetChanged()
-                    Toast.makeText(this, "لون الفقاعات اتغيّر ✓", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@StatusesActivity, "لون الفقاعات اتغيّر ✓", Toast.LENGTH_SHORT).show()
                 }
             }
             dot.alpha = if (color == current) 1f else 0.35f

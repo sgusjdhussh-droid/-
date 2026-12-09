@@ -34,11 +34,22 @@ class CameraActivity : AppCompatActivity() {
     private lateinit var b: ActivityCameraBinding
     private var imageCapture: ImageCapture? = null
     private var preview: Preview? = null
+    private var camera: androidx.camera.core.Camera? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private var lensFacing: Int = CameraSelector.LENS_FACING_BACK
     private var flashOn: Boolean = false
     private var capturedFile: File? = null
     private lateinit var cameraExecutor: ExecutorService
+
+    /** The zoom the camera is at right now (1 = no zoom). */
+    private var zoomRatio: Float = 1f
+
+    /** What the lens really has: the pinch never goes past it. */
+    private var minZoomRatio: Float = 1f
+    private var maxZoomRatio: Float = 1f
+
+    /** The pinch: two fingers spreading = closer. */
+    private var scaleDetector: android.view.ScaleGestureDetector? = null
 
     /**
      * The way the phone is held right now.
@@ -104,6 +115,7 @@ class CameraActivity : AppCompatActivity() {
         }
 
         watchOrientation()
+        setupPinchToZoom()
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
@@ -171,8 +183,21 @@ class CameraActivity : AppCompatActivity() {
                     .build()
                 val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
                 provider.unbindAll()
-                provider.bindToLifecycle(this, selector, previewUseCase, imageCapture)
+                camera = provider.bindToLifecycle(this, selector, previewUseCase, imageCapture)
                 preview = previewUseCase
+                // What the lens has: the pinch is limited by the real
+                // zoom range, so the picture never turns to mush.
+                try {
+                    camera?.cameraInfo?.zoomState?.observe(this) { state ->
+                        minZoomRatio = state.minZoomRatio
+                        maxZoomRatio = state.maxZoomRatio
+                        if (zoomRatio <= 1f) zoomRatio = state.zoomRatio
+                    }
+                } catch (_: Throwable) {
+                }
+                // The zoom starts where the camera is now, so the pinch
+                // never jumps.
+                zoomRatio = camera?.cameraInfo?.zoomState?.value ?: 1f
                 // The hint goes away the moment the picture is really
                 // on the screen (not after a fixed delay).
                 waitForFirstFrame()
@@ -233,7 +258,11 @@ class CameraActivity : AppCompatActivity() {
                 // The photo is turned the right way up — and it is NOT
                 // mirrored: the picture that comes out is exactly the
                 // one that was on the screen.
-                MediaHelper.straightenPhoto(file, mirror = false)
+                MediaHelper.straightenPhoto(
+                    file,
+                    mirror = false,
+                    frontLens = lensFacing == CameraSelector.LENS_FACING_FRONT
+                )
                 capturedFile = file
                 runOnUiThread { showConfirmMode(file) }
             }
@@ -272,6 +301,40 @@ class CameraActivity : AppCompatActivity() {
         orientationListener = null
         super.onDestroy()
         if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
+    }
+
+    /**
+     * The pinch that zooms.
+     *
+     * Two fingers spreading bring the scene closer, pinching pushes it
+     * away — the way every camera app behaves. The zoom is limited to
+     * what the lens really has, so it never turns the picture into
+     * mush.
+     */
+    private fun setupPinchToZoom() {
+        val detector = android.view.ScaleGestureDetector(
+            this,
+            object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
+                    val cam = camera ?: return false
+                    val next = (zoomRatio * d.scaleFactor).coerceIn(minZoomRatio, maxZoomRatio)
+                    if (next == zoomRatio) return true
+                    zoomRatio = next
+                    try {
+                        cam.cameraControl.setZoomRatio(next)
+                    } catch (_: Throwable) {
+                    }
+                    return true
+                }
+            }
+        )
+        scaleDetector = detector
+        b.cameraPreview.setOnTouchListener { _, event ->
+            // The detector has to see EVERY event (even the first one),
+            // so the listener always reports "handled".
+            detector.onTouchEvent(event)
+            true
+        }
     }
 
     /**

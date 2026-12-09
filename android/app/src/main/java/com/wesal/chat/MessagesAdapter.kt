@@ -15,7 +15,6 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
@@ -59,8 +58,6 @@ class MessagesAdapter(
     private val onVoiceSpeed: (ChatMessage) -> Unit = {},
     private val onReplyClick: (Long) -> Unit,
     private val onRetryClick: (ChatMessage) -> Unit,
-    /** The X on a picture that is still on its way. */
-    private val onCancelSend: (ChatMessage) -> Unit = {},
     private val onSwipeReply: (ChatMessage) -> Unit = {},
     private val onPollVote: (ChatMessage, String) -> Unit = { _, _ -> },
     private val onDoubleTapReact: (ChatMessage) -> Unit = {},
@@ -293,9 +290,6 @@ class MessagesAdapter(
                 tvReplyText = b.tvReplyText,
                 ivPhoto = b.ivPhoto,
                 photoBox = b.photoBox,
-                sendOverlay = b.sendOverlay,
-                pbSend = b.pbSend,
-                btnCancelSend = b.btnCancelSend,
                 tvVideoMark = b.tvVideoMark,
                 voiceBox = b.voiceBox,
                 btnPlayVoice = b.btnPlayVoice,
@@ -400,9 +394,6 @@ class MessagesAdapter(
                 tvReplyText = b.tvReplyText,
                 ivPhoto = b.ivPhoto,
                 photoBox = b.photoBox,
-                sendOverlay = null,
-                pbSend = null,
-                btnCancelSend = null,
                 tvVideoMark = b.tvVideoMark,
                 voiceBox = b.voiceBox,
                 btnPlayVoice = b.btnPlayVoice,
@@ -443,9 +434,6 @@ class MessagesAdapter(
         tvReplyText: TextView,
         ivPhoto: ImageView,
         photoBox: FrameLayout?,
-        sendOverlay: View?,
-        pbSend: ProgressBar?,
-        btnCancelSend: View?,
         tvVideoMark: TextView?,
         voiceBox: LinearLayout,
         btnPlayVoice: ImageButton,
@@ -675,18 +663,10 @@ class MessagesAdapter(
             ivPhoto.setOnClickListener(null)
         }
 
-        // The sending bar: it is on top of my own picture while it is
-        // still going up, and the X stops it right there.
-        val sending = m.sendState == SendState.SENDING && m.sendProgress < 100
-        if (sending && photoBox != null && sendOverlay != null && pbSend != null && btnCancelSend != null) {
-            photoBox.visibility = View.VISIBLE
-            sendOverlay.visibility = View.VISIBLE
-            pbSend.progress = m.sendProgress.coerceIn(0, 100)
-            btnCancelSend.setOnClickListener { onCancelSend(m) }
-        } else {
-            sendOverlay?.visibility = View.GONE
-            btnCancelSend?.setOnClickListener(null)
-        }
+        // NO sending bar over the picture: the user asked for it to go
+        // away completely. The bubble still shows that the message is
+        // on its way (the clock in its time row), and stopping it lives
+        // in the message menu ("إلغاء الإرسال").
 
         // Voice note
         if (m.msgType == "voice" && (m.mediaBase64.isNotEmpty() || m.mediaFile.isNotBlank())) {

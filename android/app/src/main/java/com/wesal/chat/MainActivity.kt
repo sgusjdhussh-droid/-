@@ -1057,6 +1057,9 @@ class MainActivity : AppCompatActivity() {
         }
         b.navNewChat.setOnClickListener { showAddFriendSheet() }
         b.btnNavNewChat.setOnClickListener { showAddFriendSheet() }
+        // The same action, right on the chats list.
+        b.fabNewChat.setOnClickListener { showAddFriendSheet() }
+        Motion.pressable(b.fabNewChat)
         b.etRoomSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
@@ -1125,6 +1128,7 @@ class MainActivity : AppCompatActivity() {
             b.onboardingView.visibility = View.GONE
             b.autoPairView.visibility = View.VISIBLE
             b.roomsView.visibility = View.GONE
+            b.fabNewChat.visibility = View.GONE
             b.btnBackToRooms.visibility =
                 if (isPhoneRegistered || rooms.isNotEmpty()) View.VISIBLE else View.GONE
             showWaitingRadarUi(activeHostPin)
@@ -1137,6 +1141,7 @@ class MainActivity : AppCompatActivity() {
             b.onboardingView.visibility = View.VISIBLE
             b.autoPairView.visibility = View.GONE
             b.roomsView.visibility = View.GONE
+            b.fabNewChat.visibility = View.GONE
             if (name.isNotBlank()) {
                 b.etOnboardName.setText(name)
             }
@@ -1153,6 +1158,9 @@ class MainActivity : AppCompatActivity() {
         b.onboardingView.visibility = View.GONE
         b.autoPairView.visibility = View.GONE
         b.roomsView.visibility = View.VISIBLE
+        // The new-chat button sits on the chats list itself: the one in
+        // the bottom bar is easy to miss.
+        b.fabNewChat.visibility = View.VISIBLE
         refreshRoomsUi()
         updateHeaderMeta()
         updateToolbarButtons()
@@ -2274,6 +2282,15 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "سجّل برقم الهاتف أولاً", Toast.LENGTH_SHORT).show()
             return
         }
+        // Starting a new chat must never take the app down.
+        try {
+            showAddFriendSheetSafe()
+        } catch (_: Throwable) {
+            Toast.makeText(this, "مقدرناش نفتح شاشة المحادثة الجديدة", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showAddFriendSheetSafe() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetAddFriendBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)

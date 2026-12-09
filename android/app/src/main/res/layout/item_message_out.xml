@@ -100,41 +100,6 @@
                 android:textColor="#FFFFFF"
                 android:textSize="18sp"
                 android:visibility="gone" />
-
-            <!-- While the picture is on its way: a bar that follows the
-                 real upload, and an X that stops it. -->
-            <LinearLayout
-                android:id="@+id/sendOverlay"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="#5C000000"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <ProgressBar
-                    android:id="@+id/pbSend"
-                    style="?android:attr/progressBarStyleHorizontal"
-                    android:layout_width="130dp"
-                    android:layout_height="6dp"
-                    android:max="100"
-                    android:progress="0"
-                    android:progressBackgroundTint="#66FFFFFF"
-                    android:progressTint="#FFFFFF" />
-
-                <TextView
-                    android:id="@+id/btnCancelSend"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:layout_marginTop="10dp"
-                    android:background="@drawable/bg_circle_brand"
-                    android:contentDescription="إلغاء الإرسال"
-                    android:gravity="center"
-                    android:text="✕"
-                    android:textColor="#FFFFFF"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
         </FrameLayout>
 
 

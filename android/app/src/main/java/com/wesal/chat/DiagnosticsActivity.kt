@@ -90,7 +90,10 @@ class DiagnosticsActivity : AppCompatActivity() {
             }
             "$mark ${line.title}: ${line.value}"
         }
-        return head + body + "\n\n" + "التاريخ: " + TimeFormatter.formatDateHeader(System.currentTimeMillis())
+        val crash = CrashGuard.lastCrashReport(this)
+        val crashPart = if (crash.contains("مفيش")) "" else "\n\n══ آخر خطأ (التفاصيل) ══\n$crash\n"
+        return head + body + crashPart +
+            "\n\n" + "التاريخ: " + TimeFormatter.formatDateHeader(System.currentTimeMillis())
     }
 
     private fun summaryOf(lines: List<Line>): String {
@@ -150,6 +153,15 @@ class DiagnosticsActivity : AppCompatActivity() {
             "📦 الإصدار",
             if (pkg == null) "مش معروف" else "${pkg.versionName} (رقم ${pkg.versionCode})",
             pkg != null
+        )
+
+        // 1b) the last crash — the one line that says WHY the app died.
+        val crash = CrashGuard.lastCrashLine(this)
+        out += Line(
+            "🧯 آخر خطأ",
+            crash,
+            crash.contains("مفيش"),
+            warn = !crash.contains("مفيش")
         )
 
         // 2) the signature: the update can only install over the old

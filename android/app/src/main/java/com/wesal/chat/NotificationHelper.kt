@@ -382,6 +382,34 @@ object NotificationHelper {
                         !store.isChatLocked(dm.roomHash) &&
                         (CryptoManager.decryptString(dm.latestPayloadEnc, key)
                             ?.let { isCallSignalPayload(it) } == true)
+
+                    // A CALL IS NOT A MESSAGE: it must ring the phone, even
+                    // when the app is in the background and no chat screen
+                    // is open. Before, the offer was quietly dropped here
+                    // and the caller rang an empty room.
+                    if (latestIsCall && isFromPartner && !dm.iBlocked && !dm.latestDeleted) {
+                        val plain = CryptoManager.decryptString(dm.latestPayloadEnc, key)
+                        val callJson = try {
+                            JSONObject(plain ?: "{}").optJSONObject("call")?.toString()
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        if (!callJson.isNullOrBlank()) {
+                            val peerName = dm.partnerName.ifBlank {
+                                contactNames[dm.partnerPhoneHash].orEmpty()
+                            }
+                            runCatching {
+                                CallSignalRouter.route(
+                                    context = context,
+                                    store = store,
+                                    roomHash = dm.roomHash,
+                                    peerName = peerName,
+                                    callJson = callJson,
+                                    roomSecret = secret
+                                )
+                            }
+                        }
+                    }
                     val shouldAlert = !latestIsCall && !dm.iBlocked &&
                         isFromPartner &&
                         dm.unreadCount > 0 &&

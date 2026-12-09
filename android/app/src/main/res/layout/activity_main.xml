@@ -1024,5 +1024,21 @@
                     android:textSize="13sp" />
             </LinearLayout>
         </ScrollView>
+
+        <!-- The button that starts a new chat, right on the chats list
+             (the one in the bottom bar is easy to miss). -->
+        <com.google.android.material.floatingactionbutton.FloatingActionButton
+            android:id="@+id/fabNewChat"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:layout_marginEnd="18dp"
+            android:layout_marginBottom="100dp"
+            android:contentDescription="محادثة جديدة"
+            android:src="@drawable/ic_chat_new"
+            android:visibility="gone"
+            app:backgroundTint="@color/brand_primary"
+            app:elevation="6dp"
+            app:tint="@color/brand_on_primary" />
     </FrameLayout>
 </LinearLayout>

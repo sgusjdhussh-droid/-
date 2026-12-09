@@ -1016,7 +1016,6 @@ class ChatActivity : AppCompatActivity() {
             onVoiceSpeed = { msg -> cycleVoiceSpeed(msg) },
             onReplyClick = { targetId -> jumpToMessage(targetId) },
             onRetryClick = { msg -> retryFailedMessage(msg) },
-            onCancelSend = { msg -> cancelSend(msg.clientMsgId) },
             onSwipeReply = { msg -> startReply(msg) },
             onPollVote = { msg, emoji -> votePoll(msg, emoji) },
             onDoubleTapReact = { msg -> if (!msg.isDeleted && msg.id > 0L) sendReaction(msg, "❤️") },
@@ -2646,14 +2645,12 @@ class ChatActivity : AppCompatActivity() {
         }
         val idx = messages.indexOfFirst { it.clientMsgId == clientMsgId }
         if (idx < 0) return
-        val current = messages[idx].sendProgress
-        // The row is only re-rendered when the bar really moved.
-        if (progress < 95 && progress - current < 2) return
+        // The sending bar is gone, so the number is only kept in the
+        // model — no re-render, no flicker on every chunk.
         messages[idx] = messages[idx].copy(sendProgress = progress)
-        renderMessages(scrollToEnd = false)
     }
 
-    /** The X on a picture that is still going up: it stops it right now. */
+    /** Stops a message that is still on its way (from the message menu). */
     private fun cancelSend(clientMsgId: String) {
         uploadJobs.remove(clientMsgId)?.cancel()
         val idx = messages.indexOfFirst { it.clientMsgId == clientMsgId }
@@ -3485,6 +3482,14 @@ class ChatActivity : AppCompatActivity() {
             dlg.dismiss()
             forwardAudioToPerson(msg)
         }
+        // The sending bar is gone (the user asked for it), so stopping
+        // a message that is still on its way lives here instead.
+        val stillSending = msg.sendState == SendState.SENDING
+        sb.actCancelSend.visibility = if (stillSending) View.VISIBLE else View.GONE
+        sb.actCancelSend.setOnClickListener {
+            dlg.dismiss()
+            cancelSend(msg.clientMsgId)
+        }
         val canAdminDelete = room.isGroup && !msg.isDeleted &&
             (myGroupRole == "admin" || myGroupRole == "owner") && msg.senderDeviceId != deviceId
         sb.actAdminDelete.visibility = if (canAdminDelete) View.VISIBLE else View.GONE
@@ -3878,6 +3883,10 @@ class ChatActivity : AppCompatActivity() {
 
     /** Wires CallManager's transport + end-of-call logging to this room. */
     private fun setupCallTransport() {
+        // The background router may have installed a transport of its
+        // own (a call that rang while the app was away). It is kept as
+        // a fallback so a signal for ANOTHER room still goes out.
+        val fallback = CallManager.transport
         CallManager.transport = { targetRoom, callJson, isPing ->
             if (targetRoom == room.roomHash) {
                 val msg = ChatMessage(
@@ -3891,6 +3900,8 @@ class ChatActivity : AppCompatActivity() {
                     sendState = SendState.SENDING
                 )
                 uploadMessage(msg)
+            } else {
+                fallback?.invoke(targetRoom, callJson, isPing)
             }
         }
         CallManager.onCallEnded = { reason, callId, wasCaller, endedRoom, durationMs ->
@@ -4159,16 +4170,22 @@ class ChatActivity : AppCompatActivity() {
     // ---------- v1.8: pin / edit / journey / polls / scheduling ----------
 
     private fun pinMessage(msg: ChatMessage?) {
-        val id = msg?.id ?: 0L
-        val preview = msg?.summaryPreview()?.take(90).orEmpty()
-        room = room.copy(pinnedMsgId = id, pinnedPreview = preview)
-        store.updateRoom(room.roomHash) { it.copy(pinnedMsgId = id, pinnedPreview = preview) }
-        updatePinnedBar()
-        Toast.makeText(
-            this,
-            if (msg == null) "تم إلغاء التثبيت" else "تم تثبيت الرسالة 📌",
-            Toast.LENGTH_SHORT
-        ).show()
+        // The pin must never take the screen down: whatever goes wrong
+        // inside, the user gets a message and keeps talking.
+        try {
+            val id = msg?.id ?: 0L
+            val preview = msg?.summaryPreview()?.take(90).orEmpty()
+            room = room.copy(pinnedMsgId = id, pinnedPreview = preview)
+            store.updateRoom(room.roomHash) { it.copy(pinnedMsgId = id, pinnedPreview = preview) }
+            updatePinnedBar()
+            Toast.makeText(
+                this,
+                if (msg == null) "تم إلغاء التثبيت" else "تم تثبيت الرسالة 📌",
+                Toast.LENGTH_SHORT
+            ).show()
+        } catch (_: Throwable) {
+            Toast.makeText(this, "مقدرناش نثبّت الرسالة — جرّب تاني", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun updatePinnedBar() {

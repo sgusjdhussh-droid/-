@@ -36,21 +36,35 @@ object MediaHelper {
      * who opens it later (the editor, the chat, the status) sees the
      * picture the user actually took.
      *
-     * @param mirror true for the front camera: the preview is a mirror,
-     *   so the picture has to be one too.
+     * @param mirror true to force a horizontal flip (the picture has to
+     *   become a mirror of the scene).
+     * @param frontLens true when the picture came from the selfie
+     *   camera. The selfie sensor is mirrored, so the camera writes a
+     *   "flip me" hint into the EXIF — following it would turn the
+     *   photo the wrong way round (right became left). The hint is
+     *   therefore ignored: the picture stays exactly as the scene was.
      */
-    fun straightenPhoto(file: File, mirror: Boolean): Boolean {
+    fun straightenPhoto(file: File, mirror: Boolean, frontLens: Boolean = false): Boolean {
         return try {
             val exif = ExifInterface(file.absolutePath)
             val orientation = exif.getAttributeInt(
                 ExifInterface.TAG_ORIENTATION,
                 ExifInterface.ORIENTATION_NORMAL
             )
-            if (orientation == ExifInterface.ORIENTATION_NORMAL && !mirror) return true
+            // The selfie hint must not flip the picture: the selfie
+            // lens already delivers the scene as it really is.
+            val effective = if (frontLens &&
+                orientation == ExifInterface.ORIENTATION_FLIP_HORIZONTAL
+            ) {
+                ExifInterface.ORIENTATION_NORMAL
+            } else {
+                orientation
+            }
+            if (effective == ExifInterface.ORIENTATION_NORMAL && !mirror) return true
 
             val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return false
             val matrix = Matrix()
-            when (orientation) {
+            when (effective) {
                 ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
                 ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
                 ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)

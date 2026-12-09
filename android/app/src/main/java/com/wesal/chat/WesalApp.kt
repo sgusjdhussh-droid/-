@@ -28,6 +28,9 @@ class WesalApp : Application() {
         store = LocalStore(this)
         VoicePlayback.appContext = applicationContext
         applySavedTheme(store.isDarkMode())
+        // The net under every screen: a crash must not take the app
+        // down silently.
+        CrashGuard.install(this)
         NotificationHelper.ensureChannels(this)
         // The push channel goes first: when it is there, the last-resort
         // sweep is not needed at all.
@@ -51,6 +54,7 @@ class WesalApp : Application() {
         if (store.isAppLockEnabled()) appLocked = true
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
+                currentActivity = activity
                 if (startedActivities == 0) {
                     isForeground = true
                     // App came to foreground: re-lock after 45s away (or on cold start)
@@ -70,6 +74,7 @@ class WesalApp : Application() {
                     startedActivities = 0
                     isForeground = false
                     lastBackgroundMs = System.currentTimeMillis()
+                    currentActivity = null
                 }
             }
 
@@ -105,6 +110,16 @@ class WesalApp : Application() {
          */
         @Volatile
         var isForeground: Boolean = false
+
+        /**
+         * The screen on top right now.
+         *
+         * The crash guard needs it: a crash that happens on a click
+         * leaves the screen alive, so the user can be told what went
+         * wrong instead of watching the app die.
+         */
+        @Volatile
+        var currentActivity: Activity? = null
 
         /** Launches the lock screen if the app is currently locked. Call from Activity.onResume. */
         fun guardWithLock(activity: Activity) {

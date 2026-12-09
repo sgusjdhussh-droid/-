@@ -1725,6 +1725,18 @@ class ChatActivity : AppCompatActivity() {
 
     private fun handleSelectedFile(uri: Uri) {
         try {
+            handleSelectedFileInternal(uri)
+        } catch (e: Exception) {
+            Toast.makeText(
+                this,
+                "تعذر قراءة الملف المختار: ${e.localizedMessage ?: "تحقق من صلاحية الملف وحاول مجددًا"}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun handleSelectedFileInternal(uri: Uri) {
+        try {
             contentResolver.takePersistableUriPermission(
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -2097,7 +2109,11 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun handleSelectedImage(uri: Uri, fromCamera: Boolean = false) {
-        showImageEditorSheet(uri, fromCamera)
+        try {
+            showImageEditorSheet(uri, fromCamera)
+        } catch (e: Exception) {
+            Toast.makeText(this, "تعذر فتح الصورة المختارة: ${e.localizedMessage ?: "جرّب صورة أخرى"}", Toast.LENGTH_LONG).show()
+        }
     }
 
     /** WhatsApp-style image editor: preview, caption, and text burned onto the photo itself. */
@@ -2139,16 +2155,18 @@ class ChatActivity : AppCompatActivity() {
         }
         sheetPreviewRefresh = { renderPreview() }
         lifecycleScope.launch {
+            // Never decode a full camera-resolution original just to draw
+            // a 240dp preview: 48MP images can otherwise OOM the process
+            // before the user even taps Send. The full-resolution source is
+            // compressed separately in sendPreparedImage().
             val bmp = withContext(Dispatchers.IO) {
-                try {
-                    contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
-                } catch (_: Throwable) {
-                    null
-                }
+                MediaHelper.decodeUriBitmap(this@ChatActivity, uri, maxPx = 1280)
             }
             if (bmp != null) {
                 sourceBmp = bmp
                 renderPreview()
+            } else if (!isFinishing && !isDestroyed) {
+                Toast.makeText(this@ChatActivity, "تعذر عرض معاينة الصورة، جرّب اختيار صورة أخرى", Toast.LENGTH_LONG).show()
             }
         }
         if (fromCamera) {
@@ -2251,6 +2269,13 @@ class ChatActivity : AppCompatActivity() {
         }
         root.addView(btnSend)
         sheet.setOnDismissListener {
+            // Release the sampled preview promptly; the editor override, if
+            // any, is owned by the editor result and may be used by the send.
+            preview.setImageDrawable(null)
+            sourceBmp?.let { if (!it.isRecycled) it.recycle() }
+            shownBmp?.let { if (it !== sourceBmp && !it.isRecycled) it.recycle() }
+            sourceBmp = null
+            shownBmp = null
             editorOverrideBmp = null
             sheetPreviewRefresh = null
         }

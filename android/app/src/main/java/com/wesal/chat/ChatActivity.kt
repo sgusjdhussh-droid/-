@@ -3475,6 +3475,16 @@ class ChatActivity : AppCompatActivity() {
             dlg.dismiss()
             showForwardSheet(msg)
         }
+        // A voice note that already lives in a chat is not a status:
+        // it gets its own action, and it travels to a PERSON — the
+        // clip is picked out of the room (memory or the cached file)
+        // and lands in their chat as a voice note.
+        sb.actForwardAudio.visibility =
+            if (ChatAudioForward.isForwardable(msg)) View.VISIBLE else View.GONE
+        sb.actForwardAudio.setOnClickListener {
+            dlg.dismiss()
+            forwardAudioToPerson(msg)
+        }
         val canAdminDelete = room.isGroup && !msg.isDeleted &&
             (myGroupRole == "admin" || myGroupRole == "owner") && msg.senderDeviceId != deviceId
         sb.actAdminDelete.visibility = if (canAdminDelete) View.VISIBLE else View.GONE
@@ -5487,6 +5497,84 @@ class ChatActivity : AppCompatActivity() {
     }
 
     // ------- forward (WhatsApp-style, to any chat) -------
+
+    /**
+     * Sends a chat voice note to another person.
+     *
+     * The clip is picked out of THIS room — from memory, or from the
+     * cached media file when the message is old — and then sealed with
+     * the key of the OTHER chat, so only the two of them can open it.
+     */
+    private fun forwardAudioToPerson(msg: ChatMessage) {
+        if (!ChatAudioForward.isForwardable(msg)) {
+            Toast.makeText(this, "مفيش صوت في الرسالة دي", Toast.LENGTH_SHORT).show()
+            return
+        }
+        PeoplePicker.pick(this, "🎤 ابعت الصوت لمين؟") { user ->
+            lifecycleScope.launch {
+                val base64 = withContext(Dispatchers.IO) {
+                    val cached = if (msg.mediaBase64.isEmpty()) {
+                        store.cachedMediaBytes(room.roomHash, msg.mediaFile)
+                    } else null
+                    ChatAudioForward.base64Of(msg, cached)
+                }
+                if (base64.isEmpty()) {
+                    Toast.makeText(
+                        this@ChatActivity,
+                        "تعذر قراءة الصوت — اتأكد إن الرسالة اتحمّلت بالكامل",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                val roomHash = DmLauncher.ensureDmRoom(store, user, user.displayName)
+                if (roomHash == null) {
+                    Toast.makeText(
+                        this@ChatActivity,
+                        "تعذر فتح المحادثة — اتأكد من الإنترنت",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                val target = store.getRooms().firstOrNull { it.roomHash == roomHash }
+                if (target == null) {
+                    Toast.makeText(
+                        this@ChatActivity,
+                        "تعذر فتح المحادثة — اتأكد من الإنترنت",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                val forwarded = ChatAudioForward.forwardedMessage(
+                    clientMsgId = UUID.randomUUID().toString(),
+                    senderDeviceId = deviceId,
+                    source = msg,
+                    mediaBase64 = base64
+                )
+                val encrypted = withContext(Dispatchers.Default) {
+                    val key = CryptoManager.deriveAesKey(target.normalizedSecret, target.roomHash)
+                    CryptoManager.encryptString(forwarded.toPayloadJson(), key)
+                }
+                when (SupabaseApi.sendMessage(
+                    target.roomHash,
+                    deviceId,
+                    forwarded.clientMsgId,
+                    forwarded.msgType,
+                    encrypted
+                )) {
+                    is ApiResult.Success -> Toast.makeText(
+                        this@ChatActivity,
+                        "اتبعت الصوت إلى «${user.displayName.ifBlank { "صديق" }}» 🎤",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    is ApiResult.Error -> Toast.makeText(
+                        this@ChatActivity,
+                        "تعذر إرسال الصوت — ممكن مفيش نت",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
 
     private fun showForwardSheet(msg: ChatMessage) {
         val targets = store.getRooms()

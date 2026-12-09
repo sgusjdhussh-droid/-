@@ -94,7 +94,7 @@ class RealtimeSignal(
         for (t in toJoin) topics[t] = nextRef()
         if (toLeave.isNotEmpty() || toJoin.isNotEmpty()) {
             if (connected) {
-                for (t in toLeave) sendLeave(t, leaveRefs[t])
+                for (t in toLeave) leaveRefs[t]?.let { ref -> sendLeave(t, ref) }
                 for (t in toJoin) sendJoin(t)
             } else {
                 connect()

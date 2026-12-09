@@ -452,12 +452,13 @@ class MainActivity : AppCompatActivity() {
             // The bottom navigation sits ON TOP of the system bar on
             // Android 15 — it moves up with the real inset, so nothing
             // is ever hidden behind the gesture bar.
-            val navLp = b.bottomNav.layoutParams as? android.widget.LinearLayout.LayoutParams
+            val navView = b.bottomNav.root
+            val navLp = navView.layoutParams as? android.widget.LinearLayout.LayoutParams
             if (navLp != null) {
                 val wanted = sys.bottom + dp(8)
                 if (navLp.bottomMargin != wanted) {
                     navLp.bottomMargin = wanted
-                    b.bottomNav.layoutParams = navLp
+                    navView.layoutParams = navLp
                 }
             }
             insets
@@ -2949,12 +2950,14 @@ class MainActivity : AppCompatActivity() {
         if (!store.isChatLockCredentialSet()) {
             ChatLockManager.askKind(
                 activity = this,
-                title = "🔐 قفل المحادثات"
-            ) { onPin ->
-                ChatLockManager.askNewPin(this, store, "رقم قفل المحادثات") { onChanged() }
-            } { onPattern ->
-                ChatLockManager.askNewPattern(this, store) { onChanged() }
-            }
+                title = "🔐 قفل المحادثات",
+                onPin = {
+                    ChatLockManager.askNewPin(this, store, "رقم قفل المحادثات") { onChanged() }
+                },
+                onPattern = {
+                    ChatLockManager.askNewPattern(this, store) { onChanged() }
+                }
+            )
             return
         }
         val lockedChats = store.getLockedChats().size
@@ -2970,12 +2973,14 @@ class MainActivity : AppCompatActivity() {
                         onOk = {
                             ChatLockManager.askKind(
                                 activity = this,
-                                title = "🔐 اختار المفتاح الجديد"
-                            ) { onPin ->
-                                ChatLockManager.askNewPin(this, store, "رقم قفل المحادثات الجديد") { onChanged() }
-                            } { onPattern ->
-                                ChatLockManager.askNewPattern(this, store) { onChanged() }
-                            }
+                                title = "🔐 اختار المفتاح الجديد",
+                                onPin = {
+                                    ChatLockManager.askNewPin(this, store, "رقم قفل المحادثات الجديد") { onChanged() }
+                                },
+                                onPattern = {
+                                    ChatLockManager.askNewPattern(this, store) { onChanged() }
+                                }
+                            )
                         }
                     )
                     1 -> {

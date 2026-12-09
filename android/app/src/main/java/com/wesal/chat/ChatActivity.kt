@@ -44,6 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
 import javax.crypto.spec.SecretKeySpec
@@ -2428,9 +2429,9 @@ class ChatActivity : AppCompatActivity() {
         canvas.drawText(text.take(60), w / 2f, h - paint.textSize * 0.52f, paint)
         // The text is burned onto the picture, and the result still has
         // to fit the budget of a message.
-        val bytes = ImageCompressor.compressToBudget(bmp)
+        val compressedBytes = ImageCompressor.compressToBudget(bmp)
             ?: return null
-        android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        android.util.Base64.encodeToString(compressedBytes, android.util.Base64.NO_WRAP)
     } catch (_: Throwable) {
         null
     }
@@ -2894,8 +2895,8 @@ class ChatActivity : AppCompatActivity() {
             val res = sendResult
                 ?: ApiResult.Error("timeout", PayloadBudget.TIMEOUT_MESSAGE)
             when (res) {
-                is ApiResult.Success -> {
-                    val saved = res.data
+                is ApiResult.Success<*> -> {
+                    val saved = res.data as? RemoteRawMessage ?: return@launch
                     uploadJobs.remove(msg.clientMsgId)
                     val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
                     if (idx >= 0) {
@@ -5827,18 +5828,20 @@ class ChatActivity : AppCompatActivity() {
             // created now, and the chat opens with it.
             ChatLockManager.askKind(
                 activity = this,
-                title = "🔐 اختار مفتاح قفل المحادثات"
-            ) { onPin ->
-                ChatLockManager.askNewPin(this, store, "رقم قفل المحادثات") {
-                    store.unlockedSessionChats.add(room.roomHash)
-                    refreshLockedChatUi()
+                title = "🔐 اختار مفتاح قفل المحادثات",
+                onPin = {
+                    ChatLockManager.askNewPin(this, store, "رقم قفل المحادثات") {
+                        store.unlockedSessionChats.add(room.roomHash)
+                        refreshLockedChatUi()
+                    }
+                },
+                onPattern = {
+                    ChatLockManager.askNewPattern(this, store) {
+                        store.unlockedSessionChats.add(room.roomHash)
+                        refreshLockedChatUi()
+                    }
                 }
-            } { onPattern ->
-                ChatLockManager.askNewPattern(this, store) {
-                    store.unlockedSessionChats.add(room.roomHash)
-                    refreshLockedChatUi()
-                }
-            }
+            )
             return
         }
         ChatLockManager.askKey(

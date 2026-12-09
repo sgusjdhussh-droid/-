@@ -255,19 +255,21 @@ object ChatLockManager {
     ) {
         if (!store.isChatLockCredentialSet()) {
             askKind(
-                activity,
-                title = "🔐 اختار مفتاح قفل المحادثات"
-            ) { onPin ->
-                askNewPin(activity, store, "رقم قفل المحادثات") {
-                    applyLock(store, roomHash)
-                    onLocked()
+                activity = activity,
+                title = "🔐 اختار مفتاح قفل المحادثات",
+                onPin = {
+                    askNewPin(activity, store, "رقم قفل المحادثات") {
+                        applyLock(store, roomHash)
+                        onLocked()
+                    }
+                },
+                onPattern = {
+                    askNewPattern(activity, store) {
+                        applyLock(store, roomHash)
+                        onLocked()
+                    }
                 }
-            } { onPattern ->
-                askNewPattern(activity, store) {
-                    applyLock(store, roomHash)
-                    onLocked()
-                }
-            }
+            )
             return
         }
         applyLock(store, roomHash)

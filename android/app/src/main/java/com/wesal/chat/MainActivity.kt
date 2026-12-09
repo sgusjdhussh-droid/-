@@ -2466,14 +2466,17 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        sb.pbFriend.visibility = View.VISIBLE
+        // No loading spinner here: the button itself says what is
+        // happening (the user asked for the circular bar to go).
+        val startLabel = sb.btnStartDm.text?.toString().orEmpty()
+        sb.btnStartDm.text = "⏳ جاري البحث…"
         sb.btnStartDm.isEnabled = false
         sb.tvFriendError.visibility = View.GONE
 
         lifecycleScope.launch {
             val res = SupabaseApi.lookupPhone(myPhoneHash, authTokenHash, targetPhoneHash)
             withContext(Dispatchers.Main) {
-                sb.pbFriend.visibility = View.GONE
+                sb.btnStartDm.text = startLabel
                 sb.btnStartDm.isEnabled = true
             }
 

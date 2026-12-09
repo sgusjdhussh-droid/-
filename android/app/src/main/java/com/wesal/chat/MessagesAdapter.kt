@@ -339,9 +339,11 @@ class MessagesAdapter(
             when {
                 m.isDeleted -> b.tvStatus.visibility = View.GONE
                 m.sendState == SendState.SENDING -> {
-                    b.tvStatus.visibility = View.VISIBLE
-                    b.tvStatus.text = "⏱"
-                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta))
+                    // No loading mark while the message is on its way:
+                    // the user asked for it to be gone, not restyled.
+                    // The bubble is already there, and the tick comes
+                    // the moment the message lands.
+                    b.tvStatus.visibility = View.GONE
                 }
                 m.sendState == SendState.FAILED -> {
                     b.tvStatus.visibility = View.VISIBLE

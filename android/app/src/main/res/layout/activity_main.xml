@@ -76,8 +76,30 @@
             android:src="@drawable/ic_add"
             android:visibility="gone" />
 
-        <!-- The AI lives in the bottom bar now: it was buried in the
-             top bar, where nobody looked for it. -->
+        <FrameLayout
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_ai_avatar_frame"
+            android:padding="3dp">
+
+            <ImageButton
+                android:id="@+id/btnAiCompanion"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_ai_avatar_clip"
+                android:clipToOutline="true"
+                android:contentDescription="افتح وصال AI"
+                android:padding="0dp"
+                android:scaleType="centerCrop"
+                android:src="@drawable/ai_companion_avatar" />
+
+            <View
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:layout_gravity="bottom|start"
+                android:background="@drawable/bg_ai_online_dot" />
+        </FrameLayout>
 
         <ImageButton
             android:id="@+id/btnTheme"
@@ -870,20 +892,5 @@
             </LinearLayout>
         </ScrollView>
 
-        <!-- The button that starts a new chat, right on the chats list
-             (the one in the bottom bar is easy to miss). -->
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/fabNewChat"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom|end"
-            android:layout_marginEnd="18dp"
-            android:layout_marginBottom="100dp"
-            android:contentDescription="محادثة جديدة"
-            android:src="@drawable/ic_chat_new"
-            android:visibility="gone"
-            app:backgroundTint="@color/brand_primary"
-            app:elevation="6dp"
-            app:tint="@color/brand_on_primary" />
     </FrameLayout>
 </LinearLayout>

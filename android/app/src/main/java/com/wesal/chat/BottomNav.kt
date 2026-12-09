@@ -8,10 +8,8 @@ import com.wesal.chat.databinding.ViewBottomNavBinding
 /**
  * The bottom bar of the app — the same one on every screen.
  *
- * The arrangement the user asked for: ONE button in the middle (the
- * chats, the one that is highlighted), THREE on the right and THREE on
- * the left. The AI is one of them: it used to hide in the top bar,
- * where nobody looked for it.
+ * The requested order is chats, groups, statuses, friends, discover.
+ * The AI entry lives in the top bar, and new-chat creation is in Settings.
  *
  * Every screen that shows the bar calls [wire] once, and the bar
  * takes the user anywhere from anywhere.
@@ -24,21 +22,17 @@ object BottomNav {
      * @param current the section the screen belongs to ("chats",
      *   "friends", "groups", "discover", "status"): it stays in its
      *   place and does nothing when it is pressed again.
-     * @param onNewChat what to do when the new-chat button is pressed.
      */
     fun wire(
         activity: AppCompatActivity,
         nav: ViewBottomNavBinding,
-        current: String,
-        onNewChat: () -> Unit
+        current: String
     ) {
         Motion.pressable(nav.navChats)
         Motion.pressable(nav.navFriends)
         Motion.pressable(nav.navGroups)
         Motion.pressable(nav.navDiscover)
         Motion.pressable(nav.navStatus)
-        Motion.pressable(nav.navAi)
-        Motion.pressable(nav.btnNavNewChat)
 
         // The middle one: the chats.
         nav.navChats.setOnClickListener {
@@ -74,16 +68,7 @@ object BottomNav {
             activity.overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
 
-        nav.navAi.setOnClickListener {
-            activity.startActivity(Intent(activity, AiChatActivity::class.java))
-            activity.overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
-
-        nav.navNewChat.setOnClickListener { onNewChat() }
-        nav.btnNavNewChat.setOnClickListener { onNewChat() }
-
-        // The section the user is in is the highlighted one — the
-        // middle button is the chats, and it is the one that shines.
+        // The current section is highlighted in the reordered five-item bar.
         val active = when (current) {
             "chats" -> nav.navChats
             "friends" -> nav.navFriends

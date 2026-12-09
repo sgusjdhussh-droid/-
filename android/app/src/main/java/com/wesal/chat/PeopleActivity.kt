@@ -186,9 +186,7 @@ class PeopleActivity : AppCompatActivity() {
             activity = this,
             nav = b.bottomNav,
             current = if (startTab == TAB_DISCOVER) "discover" else "friends"
-        ) {
-            showAddFriendSheet()
-        }
+        )
     }
 
     /** The sheet that starts a new chat with a friend. */

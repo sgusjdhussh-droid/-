@@ -1,42 +1,61 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  The bottom bar of the app, shared by every screen.
-
-  The arrangement the user asked for: ONE button in the middle (the
-  chats, the one that is highlighted), THREE on the right and THREE
-  on the left. The AI lives here too — it used to hide in the top bar
-  where nobody looked for it.
--->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="78dp"
+    android:layoutDirection="rtl"
     android:layout_marginHorizontal="10dp"
     android:layout_marginBottom="8dp"
     android:background="@drawable/bg_floating_nav"
     android:elevation="6dp"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingHorizontal="5dp"
+    android:paddingHorizontal="8dp"
     android:paddingVertical="5dp">
 
-    <!-- ===== the right side (3) ===== -->
+    <!-- RTL visual order, from the right: chats, groups, statuses, friends, discover. -->
+    <LinearLayout
+        android:id="@+id/navChats"
+        style="@style/Widget.Wesal.BottomNavItem"
+        android:layout_weight="1.1"
+        android:background="@drawable/bg_nav_active">
+        <ImageView
+            android:layout_width="25dp"
+            android:layout_height="25dp"
+            android:contentDescription="المحادثات"
+            android:src="@drawable/ic_chat_nav" />
+        <TextView
+            style="@style/Widget.Wesal.BottomNavLabel"
+            android:text="المحادثات"
+            android:textColor="@color/brand_primary"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/navGroups"
+        style="@style/Widget.Wesal.BottomNavItem"
+        android:layout_weight="1">
+        <ImageView
+            android:layout_width="25dp"
+            android:layout_height="25dp"
+            android:contentDescription="المجموعات"
+            android:src="@drawable/ic_group" />
+        <TextView
+            style="@style/Widget.Wesal.BottomNavLabel"
+            android:text="المجموعات" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/navStatus"
         style="@style/Widget.Wesal.BottomNavItem"
         android:layout_weight="1">
-
         <FrameLayout
             android:layout_width="30dp"
             android:layout_height="26dp">
-
             <ImageView
                 android:layout_width="25dp"
                 android:layout_height="25dp"
                 android:contentDescription="الحالات"
                 android:src="@drawable/ic_status_nav" />
-
             <TextView
                 android:id="@+id/tvStatusBadge"
                 android:layout_width="15dp"
@@ -49,118 +68,36 @@
                 android:textStyle="bold"
                 android:visibility="gone" />
         </FrameLayout>
-
         <TextView
             style="@style/Widget.Wesal.BottomNavLabel"
-            android:text="الحالة" />
+            android:text="الحالات" />
     </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/navDiscover"
-        style="@style/Widget.Wesal.BottomNavItem"
-        android:layout_weight="1">
-
-        <ImageView
-            android:layout_width="25dp"
-            android:layout_height="25dp"
-            android:contentDescription="اكتشف الأشخاص"
-            android:src="@drawable/ic_discover" />
-
-        <TextView
-            style="@style/Widget.Wesal.BottomNavLabel"
-            android:text="اكتشف" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/navGroups"
-        style="@style/Widget.Wesal.BottomNavItem"
-        android:layout_weight="1">
-
-        <ImageView
-            android:layout_width="25dp"
-            android:layout_height="25dp"
-            android:contentDescription="المجموعات"
-            android:src="@drawable/ic_group" />
-
-        <TextView
-            style="@style/Widget.Wesal.BottomNavLabel"
-            android:text="المجموعات" />
-    </LinearLayout>
-
-    <!-- ===== the middle (1): the chats, the highlighted one ===== -->
-
-    <LinearLayout
-        android:id="@+id/navChats"
-        style="@style/Widget.Wesal.BottomNavItem"
-        android:layout_weight="1.15"
-        android:background="@drawable/bg_nav_active">
-
-        <ImageView
-            android:layout_width="25dp"
-            android:layout_height="25dp"
-            android:contentDescription="المحادثات"
-            android:src="@drawable/ic_chat_nav" />
-
-        <TextView
-            style="@style/Widget.Wesal.BottomNavLabel"
-            android:text="المحادثات"
-            android:textColor="@color/brand_primary"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- ===== the left side (3) ===== -->
 
     <LinearLayout
         android:id="@+id/navFriends"
         style="@style/Widget.Wesal.BottomNavItem"
         android:layout_weight="1">
-
         <ImageView
             android:layout_width="25dp"
             android:layout_height="25dp"
             android:contentDescription="الأصدقاء"
             android:src="@drawable/ic_contacts" />
-
         <TextView
             style="@style/Widget.Wesal.BottomNavLabel"
             android:text="الأصدقاء" />
     </LinearLayout>
 
     <LinearLayout
-        android:id="@+id/navAi"
+        android:id="@+id/navDiscover"
         style="@style/Widget.Wesal.BottomNavItem"
         android:layout_weight="1">
-
         <ImageView
             android:layout_width="25dp"
             android:layout_height="25dp"
-            android:contentDescription="Wesal AI"
-            android:src="@drawable/ic_ai" />
-
+            android:contentDescription="اكتشف"
+            android:src="@drawable/ic_discover" />
         <TextView
             style="@style/Widget.Wesal.BottomNavLabel"
-            android:text="AI" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/navNewChat"
-        style="@style/Widget.Wesal.BottomNavItem"
-        android:layout_weight="1">
-
-        <ImageView
-            android:id="@+id/btnNavNewChat"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:background="@drawable/bg_fab_pink"
-            android:contentDescription="محادثة جديدة"
-            android:elevation="3dp"
-            android:padding="8dp"
-            android:src="@drawable/ic_chat_new" />
-
-        <TextView
-            style="@style/Widget.Wesal.BottomNavLabel"
-            android:text="محادثة جديدة"
-            android:textColor="@color/accent_pink"
-            android:textStyle="bold" />
+            android:text="اكتشف" />
     </LinearLayout>
 </LinearLayout>

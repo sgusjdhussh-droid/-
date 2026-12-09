@@ -18,7 +18,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -30,10 +30,16 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Gradle
+      - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
+
+      - name: Verify JDK and Gradle Wrapper
+        working-directory: android
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME"
+          java -version
+          test -x ./gradlew
+          ./gradlew --version
 
       - name: Prepare the test-report helper
         run: |
@@ -76,8 +82,12 @@ jobs:
           WESAL_LIVE: '1'
         run: |
           set +e
-          gradle testDebugUnitTest --no-daemon > /tmp/test.log 2>&1
+          ./gradlew testDebugUnitTest --no-daemon --stacktrace > /tmp/test.log 2>&1
           CODE=$?
+          if [ $CODE -eq 0 ]; then
+            ./gradlew assembleDebug --no-daemon --stacktrace >> /tmp/test.log 2>&1
+            CODE=$?
+          fi
           tail -n 40 /tmp/test.log
           if [ $CODE -ne 0 ]; then
             echo "### Kotlin/unit test failure log (tail)" >> "$GITHUB_STEP_SUMMARY"
@@ -87,6 +97,32 @@ jobs:
             python3 /tmp/report_tests.py
           fi
           exit $CODE
+
+      - name: Boot Android emulator and smoke-test Debug APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell monkey -p com.wesal.chat.debug 1
+            sleep 8
+            adb shell pidof com.wesal.chat.debug
+            if adb logcat -d -t 200 | grep -E 'FATAL EXCEPTION|AndroidRuntime'; then exit 1; fi
+
+      - name: Publish installable Debug APK artifact
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk Wesal-debug.apk
+          sha256sum Wesal-debug.apk | tee Wesal-debug.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wesal-debug-apk
+          path: |
+            Wesal-debug.apk
+            Wesal-debug.apk.sha256
+          retention-days: 90
 
       - name: Restore signing cache
         uses: actions/cache@v4
@@ -211,7 +247,7 @@ jobs:
 
       - name: Build signed Release APK
         working-directory: android
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Verify APK signature and metadata
         working-directory: android

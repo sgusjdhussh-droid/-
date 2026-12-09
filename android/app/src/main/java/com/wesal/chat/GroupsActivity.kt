@@ -48,7 +48,7 @@ class GroupsActivity : AppCompatActivity() {
             activity = this,
             nav = b.bottomNav,
             current = "groups"
-        ) { openNewChat() }
+        )
         b.btnCreateGroupTop.backgroundTintList = null
         b.btnCreateGroupTop.setBackgroundResource(R.drawable.bg_btn_3d)
         b.btnCreateGroupTop.setTextColor(android.graphics.Color.WHITE)

@@ -638,7 +638,11 @@ class MainActivity : AppCompatActivity() {
         Motion.pressable(b.btnBell)
         Motion.pressable(b.btnSettings)
         Motion.pressable(b.btnTheme)
-        Motion.pressable(b.bottomNav.navAi)
+        Motion.pressable(b.btnAiCompanion)
+        b.btnAiCompanion.setOnClickListener {
+            startActivity(Intent(this, AiChatActivity::class.java))
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
         // Subtle scale feedback on the home actions + bottom nav
         // (pressable never consumes the click).
         Motion.pressable(b.bottomNav.navFriends)
@@ -646,7 +650,6 @@ class MainActivity : AppCompatActivity() {
         Motion.pressable(b.bottomNav.navDiscover)
         Motion.pressable(b.bottomNav.navStatus)
         Motion.pressable(b.bottomNav.navChats)
-        Motion.pressable(b.bottomNav.btnNavNewChat)
         b.btnAddFriend.setOnClickListener { showAddFriendSheet() }
         b.btnContacts.setOnClickListener {
             startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_CONTACTS))
@@ -1063,13 +1066,10 @@ class MainActivity : AppCompatActivity() {
             activity = this,
             nav = b.bottomNav,
             current = "chats"
-        ) { showAddFriendSheet() }
+        )
         b.bottomNav.navChats.setOnClickListener {
             b.rvRooms.scrollToPosition(0)
         }
-        // The same action, right on the chats list.
-        b.fabNewChat.setOnClickListener { showAddFriendSheet() }
-        Motion.pressable(b.fabNewChat)
         b.etRoomSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
@@ -1138,7 +1138,6 @@ class MainActivity : AppCompatActivity() {
             b.onboardingView.visibility = View.GONE
             b.autoPairView.visibility = View.VISIBLE
             b.roomsView.visibility = View.GONE
-            b.fabNewChat.visibility = View.GONE
             b.btnBackToRooms.visibility =
                 if (isPhoneRegistered || rooms.isNotEmpty()) View.VISIBLE else View.GONE
             showWaitingRadarUi(activeHostPin)
@@ -1151,7 +1150,6 @@ class MainActivity : AppCompatActivity() {
             b.onboardingView.visibility = View.VISIBLE
             b.autoPairView.visibility = View.GONE
             b.roomsView.visibility = View.GONE
-            b.fabNewChat.visibility = View.GONE
             if (name.isNotBlank()) {
                 b.etOnboardName.setText(name)
             }
@@ -1168,9 +1166,6 @@ class MainActivity : AppCompatActivity() {
         b.onboardingView.visibility = View.GONE
         b.autoPairView.visibility = View.GONE
         b.roomsView.visibility = View.VISIBLE
-        // The new-chat button sits on the chats list itself: the one in
-        // the bottom bar is easy to miss.
-        b.fabNewChat.visibility = View.VISIBLE
         refreshRoomsUi()
         updateHeaderMeta()
         updateToolbarButtons()
@@ -3276,6 +3271,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         sb.etDisplayName.setText(store.getDisplayName())
+        sb.btnNewChatFromSettings.setOnClickListener {
+            dialog.dismiss()
+            showAddFriendSheet()
+        }
         // 📥 أرشفة كل المحادثات — one tap, but always with a
         // confirmation: it moves a lot of conversations at once.
         val archivableCount = store.getRooms().count { !it.archived }

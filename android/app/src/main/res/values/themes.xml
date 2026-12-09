@@ -151,8 +151,8 @@
     </style>
 
     <!--
-        The bottom bar has six items, so on a narrow phone the words
-        have to give way: the label shrinks instead of being cut.
+        The bottom bar has five ordered sections, so on a narrow phone
+        the words have to give way: the label shrinks instead of being cut.
     -->
     <style name="Widget.Wesal.BottomNavLabel" parent="">
         <item name="android:layout_width">match_parent</item>

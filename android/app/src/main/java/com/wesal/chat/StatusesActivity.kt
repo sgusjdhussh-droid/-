@@ -75,7 +75,7 @@ class StatusesActivity : AppCompatActivity() {
             activity = this,
             nav = b.bottomNav,
             current = "status"
-        ) { openNewChat() }
+        )
     }
 
     /** The new-chat sheet belongs to the home screen. */

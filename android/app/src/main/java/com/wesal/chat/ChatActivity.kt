@@ -1134,7 +1134,7 @@ class ChatActivity : AppCompatActivity() {
             scope = lifecycleScope,
             onLongPress = { msg -> showMessageActionsSheet(msg) },
             onImageClick = { msg -> openImageViewer(msg) },
-            onVideoClick = { msg -> handleFileClick(msg) },
+            onVideoClick = { msg -> handleVideoClick(msg) },
             onVoiceToggle = { msg -> toggleVoicePlayback(msg) },
             onVoiceSpeed = { msg -> cycleVoiceSpeed(msg) },
             onReplyClick = { targetId -> jumpToMessage(targetId) },
@@ -1808,6 +1808,16 @@ class ChatActivity : AppCompatActivity() {
         Toast.makeText(this, "جاري تشفير ورفع الملف 📎🔒", Toast.LENGTH_SHORT).show()
     }
 
+    private fun handleVideoClick(message: ChatMessage) {
+        val safeName = message.fileName.ifBlank { "video" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val localFile = File(File(cacheDir, "opened_files"), "${room.roomHash.take(12)}_${message.clientMsgId}_$safeName")
+        if (localFile.isFile && localFile.length() > 0L) {
+            openPlainFile(localFile, message.mediaMime)
+        } else {
+            handleFileClick(message)
+        }
+    }
+
     private fun handleFileClick(message: ChatMessage) {
         if (message.sendState == SendState.FAILED) {
             if (message.senderDeviceId == deviceId) retryFailedMessage(message)
@@ -1876,24 +1886,16 @@ class ChatActivity : AppCompatActivity() {
 
     private fun openPlainFile(file: File, mime: String) {
         try {
-            val uri = androidx.core.content.FileProvider.getUriForFile(
-                this,
-                packageName + ".fileprovider",
-                file
+            // Common media and document formats open in Wesal's own viewer;
+            // it hands only unsupported specialist formats to Android's app chooser.
+            startActivity(
+                Intent(this, FileViewerActivity::class.java)
+                    .putExtra(FileViewerActivity.EXTRA_PATH, file.absolutePath)
+                    .putExtra(FileViewerActivity.EXTRA_MIME, mime)
+                    .putExtra(FileViewerActivity.EXTRA_NAME, file.name.substringAfter('_').substringAfter('_').substringAfter('_'))
             )
-            // A generic/blank MIME makes Android claim "no app can open
-            // this" even for normal files; derive it from the extension.
-            val effectiveMime = mime.takeIf { it.isNotBlank() && it != "application/octet-stream" }
-                ?: android.webkit.MimeTypeMap.getSingleton()
-                    .getMimeTypeFromExtension(file.extension.lowercase())
-                ?: "*/*"
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, effectiveMime)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(Intent.createChooser(intent, "فتح الملف بـ…"))
-        } catch (_: Throwable) {
-            Toast.makeText(this, "مفيش تطبيق على الجهاز يقدر يفتح نوع الملف ده", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "تعذر فتح الملف داخل التطبيق", Toast.LENGTH_LONG).show()
         }
     }
 

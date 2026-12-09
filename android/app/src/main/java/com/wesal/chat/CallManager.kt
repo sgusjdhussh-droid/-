@@ -190,6 +190,12 @@ object CallManager {
 
     fun startCall(room: String, peer: String) {
         if (isBusy()) return
+        // Never send empty SDP or transition into a simulated call. Until a
+        // production media engine is installed, callers must be told plainly.
+        if (engine == null) {
+            listener?.onCallState(State.IDLE, "media_unavailable")
+            return
+        }
         roomHash = room
         peerName = peer
         isCaller = true
@@ -198,18 +204,9 @@ object CallManager {
         myOfferTs = System.currentTimeMillis()
         callId = "call_" + java.util.UUID.randomUUID().toString()
         setState(State.DIALING)
-        val eng = engine
-        if (eng != null) {
-            // The offer signal leaves when the engine produces the SDP
-            // (onLocalOffer -> RINGING + ring timeout).
-            eng.createOffer(callId)
-        } else {
-            // Signalling-only mode (no engine attached): empty SDP, the
-            // flow still exercises every state.
-            signal("offer") { it.put("sdp", "") }
-            setState(State.RINGING)
-            armRingTimeout()
-        }
+        // The offer signal leaves when the engine produces a real SDP
+        // (onLocalOffer -> RINGING + ring timeout).
+        engine?.createOffer(callId)
     }
 
     // ---------------- callee ----------------
@@ -234,6 +231,15 @@ object CallManager {
             "offer" -> {
                 // Stale offers never ring: over 35 s old = expired.
                 if (System.currentTimeMillis() - call.optLong("ts", 0L) > 35_000L) {
+                    return true
+                }
+                if (engine == null) {
+                    roomHash = room
+                    peerName = fromPeerName
+                    callId = id
+                    isCaller = false
+                    signal("failed") { it.put("reason", "media_unavailable") }
+                    finishLocal("media_unavailable")
                     return true
                 }
                 // GLARE: we are both calling each other right now. The
@@ -298,16 +304,9 @@ object CallManager {
                 // synchronously inside handleAnswer.
                 setState(State.CONNECTING)
                 engine?.handleAnswer(id, answerSdp)
-                // M1 has no ICE: treat the answer as connected shortly.
-                // M2 replaces this with the ICE-connected callback.
                 if (engine == null) {
-                    main.postDelayed({
-                        if (state == State.CONNECTING && callId == id) {
-                            activeSinceMs = System.currentTimeMillis()
-                            setState(State.ACTIVE)
-                            startHeartbeat()
-                        }
-                    }, 900L)
+                    signal("failed") { it.put("reason", "media_unavailable") }
+                    finishLocal("media_unavailable")
                 }
                 return true
             }
@@ -344,7 +343,7 @@ object CallManager {
                 return true
             }
             "failed" -> {
-                if (id == callId) finishLocal("failed")
+                if (id == callId) finishLocal(call.optString("reason", "failed").ifBlank { "failed" })
                 return true
             }
         }
@@ -356,27 +355,18 @@ object CallManager {
         disarmRingTimeout()
         setState(State.ACCEPTING)
         val eng = engine
-        if (eng != null) {
-            if (!SdpValidator.isValid(remoteOfferSdp)) {
-                signal("failed") { it.put("reason", "sdp_invalid") }
-                finishLocal("failed")
-                return
-            }
-            // The answer signal leaves via onLocalAnswer.
-            eng.handleOffer(callId, remoteOfferSdp)
+        if (eng == null) {
+            signal("failed") { it.put("reason", "media_unavailable") }
+            finishLocal("media_unavailable")
             return
         }
-        signal("answer") { it.put("sdp", "") }
-        setState(State.CONNECTING)
-        if (engine == null) {
-            main.postDelayed({
-                if (state == State.CONNECTING) {
-                    activeSinceMs = System.currentTimeMillis()
-                    setState(State.ACTIVE)
-                    startHeartbeat()
-                }
-            }, 900L)
+        if (!SdpValidator.isValid(remoteOfferSdp)) {
+            signal("failed") { it.put("reason", "sdp_invalid") }
+            finishLocal("failed")
+            return
         }
+        // The answer signal leaves via onLocalAnswer.
+        eng.handleOffer(callId, remoteOfferSdp)
     }
 
     fun decline(reason: String = "user") {
@@ -416,10 +406,11 @@ object CallManager {
             val eng = engine
             if (eng != null) {
                 eng.createOffer(callId)
-            } else {
-                signal("offer") { it.put("sdp", "") }
+                setState(State.CONNECTING)
+                return
             }
-            setState(State.CONNECTING)
+            signal("failed") { it.put("reason", "media_unavailable") }
+            finishLocal("media_unavailable")
             return
         }
         signal("failed") { it.put("reason", "ice_failed") }
@@ -505,6 +496,7 @@ object CallManager {
             reason == "busy" -> "📞 مكالمة صادرة • مشغول"
             reason == "lost" && durationMs > 0 -> "📞 مكالمة صوتية • انقطعت"
             reason == "lost" -> "📞 مكالمة صوتية • انقطعت"
+            reason == "media_unavailable" -> "⚠️ المكالمات الصوتية غير متاحة في هذا الإصدار"
             reason == "failed" -> "⚠️ فشل الاتصال — الشبكة غير مستقرة"
             isCaller -> "📞 مكالمة صوتية صادرة"
             else -> "📞 مكالمة صوتية واردة"

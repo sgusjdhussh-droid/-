@@ -165,6 +165,7 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
                         "missed" -> "مفيش رد"
                         "failed" -> "فشل الاتصال"
                         "lost" -> "انقطع الاتصال"
+                        "media_unavailable" -> "المكالمات الصوتية غير متاحة في هذا الإصدار"
                         else -> "انتهت المكالمة"
                     }
                     b.tvCallStatus.text = label

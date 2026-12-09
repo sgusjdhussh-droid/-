@@ -4231,6 +4231,10 @@ class ChatActivity : AppCompatActivity() {
 
     private fun startOutgoingCall() {
         if (room.isGroup) return
+        if (CallManager.engine == null) {
+            Toast.makeText(this, "المكالمات الصوتية غير متاحة حاليًا؛ لا يوجد محرك صوت مثبت", Toast.LENGTH_LONG).show()
+            return
+        }
         if (CallManager.isBusy()) {
             Toast.makeText(this, "في مكالمة شغالة بالفعل 📞", Toast.LENGTH_SHORT).show()
             return

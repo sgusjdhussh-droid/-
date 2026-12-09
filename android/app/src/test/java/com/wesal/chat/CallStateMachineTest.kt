@@ -48,6 +48,30 @@ class CallStateMachineTest {
         }.toString()
 
     @Test
+    fun noMediaEngineNeverStartsOrReportsAnOutgoingCall() {
+        CallManager.engine = null
+        CallManager.startCall("room1", "سارة")
+        assertEquals(CallManager.State.IDLE, CallManager.state)
+        assertTrue("No empty-SDP offer may be sent", sent.isEmpty())
+    }
+
+    @Test
+    fun incomingOfferIsRejectedClearlyWhenMediaEngineIsMissing() {
+        CallManager.engine = null
+        val handled = CallManager.onSignal(
+            "room1", "سارة",
+            signalJson("offer", "call_no_media", System.currentTimeMillis()) { put("sdp", "") }
+        )
+        assertTrue(handled)
+        assertEquals(CallManager.State.IDLE, CallManager.state)
+        assertEquals("media_unavailable", endedReason)
+        assertTrue(sent.any {
+            it.optString("type") == "failed" &&
+                it.optString("reason") == "media_unavailable"
+        })
+    }
+
+    @Test
     fun outgoingCallReachesRingingWithOffer() {
         CallManager.startCall("room1", "سارة")
         assertEquals(CallManager.State.RINGING, CallManager.state)

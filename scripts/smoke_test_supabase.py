@@ -2,6 +2,7 @@
 """End-to-end smoke test verifying Supabase REST RPC endpoints, auto-pairing, and RLS lock-down."""
 
 import hashlib
+from datetime import datetime
 import json
 import ssl
 import time
@@ -335,8 +336,33 @@ def test_privacy_controls() -> None:
     print("SUPABASE_PRIVACY_CONTROLS_OK")
 
 
+def parse_ts(raw: str) -> datetime:
+    """Postgres timestamps come as "2026-12-08T23:43:02.40153+00:00" —
+    the fraction can have any number of digits, so it is normalized
+    before `fromisoformat` sees it."""
+    text = raw.replace("Z", "+00:00")
+    if "." in text:
+        head, rest = text.split(".", 1)
+        digits = ""
+        for ch in rest:
+            if ch.isdigit():
+                digits += ch
+            else:
+                break
+        rest = rest[len(digits):]
+        text = f"{head}.{digits[:6].ljust(6, '0')}{rest}"
+    return datetime.fromisoformat(text)
+
+
 def test_statuses_flow() -> None:
-    """v1.7.0: E2EE statuses — post with per-friend wrapped keys, list, delete."""
+    """v1.7.0: E2EE statuses — post with per-friend wrapped keys, list, delete.
+
+    v1.123.0 added two rules this test now guards:
+      * the status lives EXACTLY 12 hours — whatever the phone asks for
+        in `p_expires_hours` is ignored on the server;
+      * the audience is the ACCEPTED friends only — a stranger never
+        gets a wrapped key, so the status is invisible to them.
+    """
     import secrets as _secrets
 
     def phone_hash(e164: str) -> str:
@@ -346,7 +372,7 @@ def test_statuses_flow() -> None:
         return hashlib.sha256(f"wesal:v3:auth:{_secrets.token_hex(32)}".encode("utf-8")).hexdigest()
 
     users = []
-    for i, prefix in enumerate(("2051", "2052")):
+    for i, prefix in enumerate(("2051", "2052", "2053")):
         digits = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
         phone = f"+{prefix}{digits}"
         h = phone_hash(phone)
@@ -356,23 +382,44 @@ def test_statuses_flow() -> None:
         assert r.get("ok") is True, r
         users.append((h, tok, acc))
 
-    (ha, ta, _acca), (hb, tb, _accb) = users
+    (ha, ta, _acca), (hb, tb, _accb), (hc, tc, _accc) = users
+
+    # A and B become friends, so B is a real audience for A's status.
+    # C stays a stranger — the status must never reach them.
+    sent = rpc("wesal_send_friend_request", {"p_phone_hash": hb, "p_auth_token_hash": tb, "p_target_hash": ha})
+    assert sent.get("ok") is True, sent
+    accepted = rpc("wesal_respond_friend_request", {"p_phone_hash": ha, "p_auth_token_hash": ta, "p_from_hash": hb, "p_accept": True})
+    assert accepted.get("ok") is True, accepted
+
     posted = rpc("wesal_post_status", {
         "p_phone_hash": ha, "p_auth_token_hash": ta,
         "p_payload_enc": "enc_status_payload", "p_key_salt": "wesal:status:ci",
+        # The phone still sends 24 — the server must ignore it.
         "p_expires_hours": 24,
         "p_keys": [
             {"viewer_hash": ha, "wrapped_key_enc": "selfwrapped"},
             {"viewer_hash": hb, "wrapped_key_enc": "wrapped_b"},
+            {"viewer_hash": hc, "wrapped_key_enc": "wrapped_stranger"},
         ],
     })
     assert posted.get("ok") is True and posted.get("id"), posted
+    # THE RULE: 12 hours, always — the requested length is ignored.
+    assert posted.get("expires_hours") == 12, posted
     sid = posted["id"]
 
     listed_b = rpc("wesal_list_statuses", {"p_phone_hash": hb, "p_auth_token_hash": tb})
     assert listed_b.get("ok") is True and len(listed_b["statuses"]) == 1, listed_b
     st = listed_b["statuses"][0]
     assert st["wrapped_key_enc"] == "wrapped_b" and st["mine"] is False and st["payload_enc"] == "enc_status_payload", st
+    # The lifetime really is 12 hours (11h59m … 12h01m).
+    created = parse_ts(st["created_at"])
+    expires = parse_ts(st["expires_at"])
+    hours = (expires - created).total_seconds() / 3600.0
+    assert 11.9 < hours < 12.1, (created, expires, hours)
+
+    # The stranger gets nothing — no key, no status.
+    listed_c = rpc("wesal_list_statuses", {"p_phone_hash": hc, "p_auth_token_hash": tc})
+    assert listed_c.get("ok") is True and len(listed_c["statuses"]) == 0, listed_c
 
     deleted = rpc("wesal_delete_status", {"p_phone_hash": ha, "p_auth_token_hash": ta, "p_status_id": sid})
     assert deleted.get("ok") is True, deleted

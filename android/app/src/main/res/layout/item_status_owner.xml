@@ -97,6 +97,15 @@
             android:maxLines="1"
             android:textColor="@color/text_secondary"
             android:textSize="12.5sp" />
+
+        <!-- Your own statuses: the count rises out of your picture as
+             little clouds. The colour is yours to pick. -->
+        <com.wesal.chat.StatusBubbleView
+            android:id="@+id/statusBubbles"
+            android:layout_width="match_parent"
+            android:layout_height="26dp"
+            android:layout_marginTop="2dp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <ImageView

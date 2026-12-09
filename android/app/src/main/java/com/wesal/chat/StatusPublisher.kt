@@ -96,20 +96,20 @@ object StatusPublisher {
                 onReady(content)
                 return@launch
             }
-            val hashes = people.keys.toList()
-            val names = people.values.toTypedArray()
+            // The audience is picked with the SAME sheet that is used
+            // when something is sent to a friend: the same people, the
+            // same search by name, the same look.
             val (_, current) = store.getStatusAudience()
-            val checked = BooleanArray(hashes.size) { current.contains(hashes[it]) }
-            MaterialAlertDialogBuilder(activity)
-                .setTitle(if (mode == "only") "👥 مين يشوف؟" else "🚫 مين مييشوفش؟")
-                .setMultiChoiceItems(names, checked) { _, which, isChecked -> checked[which] = isChecked }
-                .setPositiveButton("تمام") { _, _ ->
-                    val selected = hashes.filterIndexed { i, _ -> checked[i] }.toSet()
-                    store.setStatusAudience(mode, selected)
-                    onReady(content)
-                }
-                .setNegativeButton("إلغاء", null)
-                .show()
+            PeoplePicker.pickMany(
+                activity = activity,
+                title = if (mode == "only") "👥 مين يشوف الحالة؟" else "🚫 مين مييشوفش الحالة؟",
+                emptyHint = "مفيش أصدقاء لسه تختار منهم",
+                preSelected = current,
+                confirmLabel = "تمام — ابعت"
+            ) { selected ->
+                store.setStatusAudience(mode, selected)
+                onReady(content)
+            }
         }
     }
 

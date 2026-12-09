@@ -6,6 +6,8 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -58,6 +60,9 @@ class StatusesActivity : AppCompatActivity() {
 
         b.btnStatusesBack.setOnClickListener { finish() }
         b.btnAddStatusTop.setOnClickListener { openComposer() }
+        // The archive of the statuses you already posted (it used to
+        // hide behind a long press on your own row).
+        b.btnStatusArchive.setOnClickListener { showStatusArchive() }
 
         Motion.pressable(b.btnStatusesBack)
         Motion.pressable(b.btnAddStatusTop)
@@ -107,6 +112,44 @@ class StatusesActivity : AppCompatActivity() {
     }
 
     /** My past statuses (kept locally after they expire from the server). */
+    /**
+     * The colour of the bubbles that rise from the photo.
+     *
+     * The user picks it once and it is remembered: the clouds are
+     * theirs, exactly like the status ring is.
+     */
+    private fun showBubbleColorPicker() {
+        val dots = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+        }
+        val current = store.getStatusBubbleColor()
+        val dotViews = mutableListOf<TextView>()
+        StatusBubbleView.PALETTE.forEachIndexed { index, color ->
+            val dot = TextView(this).apply {
+                text = "⬤"
+                textSize = 30f
+                setTextColor(color)
+                setPadding(14, 4, 14, 4)
+                Motion.pressable(this)
+                setOnClickListener {
+                    store.setStatusBubbleColor(color)
+                    dotViews.forEachIndexed { i, v -> v.alpha = if (i == index) 1f else 0.35f }
+                    adapter.notifyDataSetChanged()
+                    Toast.makeText(this, "لون الفقاعات اتغيّر ✓", Toast.LENGTH_SHORT).show()
+                }
+            }
+            dot.alpha = if (color == current) 1f else 0.35f
+            dotViews.add(dot)
+            dots.addView(dot)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🎨 لون الفقاعات")
+            .setView(dots)
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     private fun showStatusArchive() {
         val entries = store.getStatusArchive()
         if (entries.isEmpty()) {
@@ -206,6 +249,19 @@ class StatusesActivity : AppCompatActivity() {
                     else -> "حالة جديدة — اضغط تشوفها"
                 }
 
+                // Your own statuses rise out of your picture as little
+                // clouds — one for every status you posted.
+                if (row.mine && row.itemCount > 0) {
+                    b.statusBubbles.visibility = View.VISIBLE
+                    b.statusBubbles.setCount(row.itemCount)
+                    b.statusBubbles.setBubbleColor(store.getStatusBubbleColor())
+                    b.statusBubbles.contentDescription =
+                        "${row.itemCount} حالة منشورة — دوس مطوّل عشان تغيّر لون الفقاعات"
+                } else {
+                    b.statusBubbles.visibility = View.GONE
+                    b.statusBubbles.setCount(0)
+                }
+
                 // The «+» only shows on your own row, and only when you
                 // have nothing posted right now.
                 b.tvStatusAdd.visibility = if (row.mine && !row.hasStatus) View.VISIBLE else View.GONE
@@ -213,11 +269,12 @@ class StatusesActivity : AppCompatActivity() {
                 b.root.setOnClickListener {
                     if (row.mine && !row.hasStatus) openComposer() else openViewer(row.ownerHash)
                 }
-                // A long press on your own row opens the archive of the
-                // statuses you already posted.
+                // A long press on your own row picks the colour of the
+                // bubbles; the archive of the statuses you already
+                // posted moved to the button in the top bar.
                 b.root.setOnLongClickListener {
                     if (row.mine) {
-                        showStatusArchive()
+                        showBubbleColorPicker()
                         true
                     } else {
                         false

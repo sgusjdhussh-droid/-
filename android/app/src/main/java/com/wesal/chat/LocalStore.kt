@@ -854,6 +854,15 @@ class LocalStore(context: Context) {
         prefs.edit().putString(KEY_SYNC_SPEED, speed.name).apply()
     }
 
+    // --- The colour of the status bubbles ---
+    /** The colour the user picked for the clouds that rise from the photo. */
+    fun getStatusBubbleColor(): Int =
+        prefs.getInt(KEY_STATUS_BUBBLE_COLOR, StatusBubbleView.DEFAULT_COLOR)
+
+    fun setStatusBubbleColor(color: Int) {
+        prefs.edit().putInt(KEY_STATUS_BUBBLE_COLOR, color).apply()
+    }
+
     fun isHideTyping(): Boolean = prefs.getBoolean(KEY_HIDE_TYPING, false)
 
     fun setHideTyping(enabled: Boolean) {
@@ -1648,6 +1657,7 @@ class LocalStore(context: Context) {
         private const val KEY_HIDE_LAST_SEEN = "privacy_hide_last_seen"
         private const val KEY_HIDE_TYPING = "privacy_hide_typing"
         private const val KEY_SYNC_SPEED = "delivery_sync_speed"
+        private const val KEY_STATUS_BUBBLE_COLOR = "status_bubble_color"
         private const val KEY_BLOCK_SCREEN_CAPTURE = "privacy_block_screen_capture"
         private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
         private const val KEY_SCHEDULED = "scheduled_messages_v1"

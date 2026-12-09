@@ -161,6 +161,10 @@ class StatusEditorActivity : AppCompatActivity() {
         }
         b.btnEditorLayout.setOnClickListener { pickCollage() }
         b.btnEditorText.setOnClickListener { askOverlayText() }
+        // The caption can be bigger or smaller: the user asked for the
+        // text to be as big as they want it.
+        b.btnCaptionBigger.setOnClickListener { bumpCaptionSize(1f) }
+        b.btnCaptionSmaller.setOnClickListener { bumpCaptionSize(-1f) }
         b.btnEditorDraw.setOnClickListener { openDrawEditor() }
         b.btnEditAi.setOnClickListener { askAiEdit() }
         b.chipRemove.setOnClickListener { clearTrack() }
@@ -338,6 +342,19 @@ class StatusEditorActivity : AppCompatActivity() {
     }
 
     /** A text overlay dropped on top of the media (drag to place it). */
+    /** The caption size, in steps of one sp. */
+    private var captionSizeSp = 14.5f
+
+    /** The size the user picked last time: they usually want the same. */
+    private var lastOverlaySizeSp = 22f
+
+    /** Makes the caption bigger or smaller, and says so. */
+    private fun bumpCaptionSize(deltaSp: Float) {
+        captionSizeSp = (captionSizeSp + deltaSp * 2f).coerceIn(11f, 34f)
+        b.etEditorCaption.textSize = captionSizeSp
+        toast("حجم النص: ${captionSizeSp.toInt()}")
+    }
+
     private fun askOverlayText() {
         val input = EditText(this).apply {
             hint = "اكتب النص... ✍️"
@@ -366,12 +383,71 @@ class StatusEditorActivity : AppCompatActivity() {
             dotViews.add(dot)
             dots.addView(dot)
         }
+        // The size of the text, with a live preview: the user asked to
+        // be able to make the text as big as they want it.
+        var sizeSp = lastOverlaySizeSp
+        val preview = TextView(this).apply {
+            setTextColor(color)
+            textSize = sizeSp
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(6), 0, dp(2))
+        }
+        val sizeLabel = TextView(this).apply {
+            textSize = 13f
+            setTextColor(0xFFCCCCCC.toInt())
+            gravity = android.view.Gravity.CENTER
+        }
+        fun refreshSize() {
+            sizeLabel.text = "الحجم: ${sizeSp.toInt()}"
+            preview.textSize = sizeSp
+            preview.setTextColor(color)
+            preview.text = input.text?.toString().orEmpty()
+        }
+        val smaller = TextView(this).apply {
+            text = "A−"
+            textSize = 18f
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            Motion.pressable(this)
+            setOnClickListener {
+                sizeSp = (sizeSp - 4f).coerceAtLeast(12f)
+                refreshSize()
+            }
+        }
+        val bigger = TextView(this).apply {
+            text = "A+"
+            textSize = 24f
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            Motion.pressable(this)
+            setOnClickListener {
+                sizeSp = (sizeSp + 4f).coerceAtMost(72f)
+                refreshSize()
+            }
+        }
+        val sizeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(sizeLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(smaller)
+            addView(bigger)
+        }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(4))
             addView(input)
             addView(dots)
+            addView(sizeRow)
+            addView(preview)
         }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                preview.text = s?.toString().orEmpty()
+            }
+        })
+        refreshSize()
         MaterialAlertDialogBuilder(this)
             .setTitle("✍️ نص على الحالة")
             .setView(container)
@@ -380,12 +456,14 @@ class StatusEditorActivity : AppCompatActivity() {
                 if (t.isBlank()) {
                     toast("اكتب النص الأول")
                 } else {
-                    addOverlay(t, color)
+                    lastOverlaySizeSp = sizeSp
+                    addOverlay(t, color, sizeSp)
                 }
             }
             .setNegativeButton("إلغاء", null)
             .show()
     }
+
 
     private fun addOverlay(text: String, color: Int, sizeSp: Float = 22f) {
         val tv = TextView(this).apply {

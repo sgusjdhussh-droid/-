@@ -151,12 +151,17 @@ class RealtimeSignalLiveTest {
             // The heartbeat reply is what proves the fast path is really
             // alive (it comes every 25s whether or not anybody writes).
             // Without it the app would keep the polling at full speed.
-            val heartbeatDeadline = System.currentTimeMillis() + 40_000L
-            while (System.currentTimeMillis() < heartbeatDeadline) {
-                if (frames.any { it.contains("topic=phoenix") && it.contains("phx_reply") }) break
+            // Observe replies only after the incoming ping; the JOIN
+            // itself also receives phx_reply and must not count as a heartbeat.
+            val heartbeatFrameStart = frames.size
+            val heartbeatDeadline = System.currentTimeMillis() + 35_000L
+            fun heartbeatReplySeen(): Boolean = frames.drop(heartbeatFrameStart).any {
+                it.contains("topic=realtime:$topic") && it.contains("event=phx_reply")
+            }
+            while (System.currentTimeMillis() < heartbeatDeadline && !heartbeatReplySeen()) {
                 Thread.sleep(500L)
             }
-            val heartbeatSeen = frames.any { it.contains("topic=phoenix") && it.contains("phx_reply") }
+            val heartbeatSeen = heartbeatReplySeen()
             if (!heartbeatSeen) {
                 println(
                     "::error title=Realtime live test::no heartbeat reply within 40s; " +

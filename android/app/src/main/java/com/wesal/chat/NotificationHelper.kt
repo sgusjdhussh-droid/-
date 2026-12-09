@@ -387,7 +387,11 @@ object NotificationHelper {
                     // when the app is in the background and no chat screen
                     // is open. Before, the offer was quietly dropped here
                     // and the caller rang an empty room.
-                    if (latestIsCall && isFromPartner && !dm.iBlocked && !dm.latestDeleted) {
+                    if (latestIsCall && isFromPartner && !dm.iBlocked && !dm.latestDeleted &&
+                        // An open chat handles the call by itself: two
+                        // paths ringing the same call is one too many.
+                        WesalApp.activeRoomHash != dm.roomHash
+                    ) {
                         val plain = CryptoManager.decryptString(dm.latestPayloadEnc, key)
                         val callJson = try {
                             JSONObject(plain ?: "{}").optJSONObject("call")?.toString()

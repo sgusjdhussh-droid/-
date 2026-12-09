@@ -34,6 +34,12 @@ object CallSignalRouter {
     /** The call ids that already rang here (a re-delivery must not ring twice). */
     private val handled = HashSet<String>()
 
+    /** The transport this router installed (null = nothing installed yet). */
+    private var routerTransport: ((String, String, Boolean) -> Unit)? = null
+
+    /** True once the end-of-call hook is in place. */
+    private var endHookInstalled = false
+
     /**
      * Handles one call signal that arrived while the app was away.
      *
@@ -70,7 +76,7 @@ object CallSignalRouter {
             if (handled.size > 200) handled.clear()
         }
 
-        installTransport(context, store, roomHash)
+        installTransport(context, store)
 
         val consumed = try {
             CallManager.onSignal(roomHash, peerName, callJson)
@@ -111,46 +117,53 @@ object CallSignalRouter {
      * The signal is encrypted with the room key and sent the same way
      * every other message goes — the caller cannot tell the difference.
      */
-    private fun installTransport(context: Context, store: LocalStore, roomHash: String) {
-        CallManager.transport = { targetRoom, callJson, isPing ->
-            scope.launch {
-                try {
-                    val room = store.getRoom(targetRoom) ?: return@launch
-                    val secret = room.normalizedSecret
-                    if (secret.isBlank()) return@launch
-                    val key = CryptoManager.deriveAesKey(secret, targetRoom)
-                    val deviceId = store.getOrCreateDeviceId()
-                    val msg = ChatMessage(
-                        id = 0L,
-                        rev = 0L,
-                        clientMsgId = UUID.randomUUID().toString(),
-                        senderDeviceId = deviceId,
-                        msgType = if (isPing) "call_ping" else "call_signal",
-                        callJson = callJson,
-                        createdAtMs = System.currentTimeMillis(),
-                        sendState = SendState.SENDING
-                    )
-                    val encrypted = CryptoManager.encryptString(msg.toPayloadJson(), key)
-                    SupabaseApi.sendMessage(
-                        roomHash = targetRoom,
-                        deviceId = deviceId,
-                        clientMsgId = msg.clientMsgId,
-                        msgType = msg.msgType,
-                        payloadEnc = encrypted
-                    )
-                } catch (_: Throwable) {
+    private fun installTransport(context: Context, store: LocalStore) {
+        // The transport of an open chat is better (it knows the room
+        // key and the local echo), so it is never replaced — the chat
+        // keeps the router's one as a fallback for the other rooms.
+        if (routerTransport == null) {
+            routerTransport = { targetRoom, callJson, isPing ->
+                scope.launch {
+                    try {
+                        val room = store.getRoom(targetRoom) ?: return@launch
+                        val secret = room.normalizedSecret
+                        if (secret.isBlank()) return@launch
+                        val key = CryptoManager.deriveAesKey(secret, targetRoom)
+                        val deviceId = store.getOrCreateDeviceId()
+                        val msg = ChatMessage(
+                            id = 0L,
+                            rev = 0L,
+                            clientMsgId = UUID.randomUUID().toString(),
+                            senderDeviceId = deviceId,
+                            msgType = if (isPing) "call_ping" else "call_signal",
+                            callJson = callJson,
+                            createdAtMs = System.currentTimeMillis(),
+                            sendState = SendState.SENDING
+                        )
+                        val encrypted = CryptoManager.encryptString(msg.toPayloadJson(), key)
+                        SupabaseApi.sendMessage(
+                            roomHash = targetRoom,
+                            deviceId = deviceId,
+                            clientMsgId = msg.clientMsgId,
+                            msgType = msg.msgType,
+                            payloadEnc = encrypted
+                        )
+                    } catch (_: Throwable) {
+                    }
                 }
             }
         }
-        // The chat screen sets its own transport when it opens; this one
-        // only fills the gap while the app is in the background.
+        if (CallManager.transport == null || CallManager.transport === routerTransport) {
+            CallManager.transport = routerTransport
+        }
         // The call-log line has to be written even when the call ended
         // with the app in the background (nobody is in a chat to do it).
-        val previousEnded = CallManager.onCallEnded
-        CallManager.onCallEnded = { reason, endedCallId, wasCaller, endedRoom, durationMs ->
-            if (endedRoom == roomHash) {
+        // The hook is installed once, and it covers every room.
+        if (!endHookInstalled) {
+            endHookInstalled = true
+            val previousEnded = CallManager.onCallEnded
+            CallManager.onCallEnded = { reason, endedCallId, wasCaller, endedRoom, durationMs ->
                 logCall(context, store, endedRoom, endedCallId, reason, wasCaller, durationMs)
-            } else {
                 previousEnded?.invoke(reason, endedCallId, wasCaller, endedRoom, durationMs)
             }
         }

@@ -56,6 +56,13 @@ class ChatActivity : AppCompatActivity() {
     private lateinit var layoutManager: LinearLayoutManager
 
     private lateinit var room: SavedRoom
+
+    /** The transport and the call hook that were in place before this chat. */
+    private var previousTransport: ((String, String, Boolean) -> Unit)? = null
+    private var previousCallEnd: ((String, String, Boolean, String, Long) -> Unit)? = null
+
+    /** True when this chat installed its own transport and hook. */
+    private var callTransportInstalled = false
     private lateinit var deviceId: String
     private var aesKey: SecretKeySpec? = null
 
@@ -530,6 +537,15 @@ class ChatActivity : AppCompatActivity() {
     override fun onDestroy() {
         aiCompanionJob?.cancel()
         if (::adapter.isInitialized) adapter.clearBitmapCache()
+        // The transport and the call hook belong to the app, not to
+        // this screen: whatever was there before goes back.
+        if (callTransportInstalled) {
+            CallManager.transport = previousTransport
+            CallManager.onCallEnded = previousCallEnd
+            previousTransport = null
+            previousCallEnd = null
+            callTransportInstalled = false
+        }
         super.onDestroy()
     }
 
@@ -3905,6 +3921,13 @@ class ChatActivity : AppCompatActivity() {
         // own (a call that rang while the app was away). It is kept as
         // a fallback so a signal for ANOTHER room still goes out.
         val fallback = CallManager.transport
+        val fallbackEnd = CallManager.onCallEnded
+        // What was there before this chat took over: it goes back
+        // when the chat closes, so a signal never goes out through a
+        // screen that is already gone.
+        previousTransport = fallback
+        previousCallEnd = fallbackEnd
+        callTransportInstalled = true
         CallManager.transport = { targetRoom, callJson, isPing ->
             if (targetRoom == room.roomHash) {
                 val msg = ChatMessage(
@@ -3925,6 +3948,10 @@ class ChatActivity : AppCompatActivity() {
         CallManager.onCallEnded = { reason, callId, wasCaller, endedRoom, durationMs ->
             if (endedRoom == room.roomHash) {
                 runOnUiThread { appendCallLog(reason, callId, wasCaller, durationMs) }
+            } else {
+                // A call that ended in ANOTHER room (it rang while this
+                // chat was open) still has to leave a log line.
+                fallbackEnd?.invoke(reason, callId, wasCaller, endedRoom, durationMs)
             }
         }
     }

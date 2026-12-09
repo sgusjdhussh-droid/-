@@ -76,6 +76,11 @@ jobs:
           tail = '\n'.join(log.splitlines()[-70:])
           tail = tail.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
           print('::error title=Gradle test log tail::' + tail[:3500])
+          diagnostic = [line for line in log.splitlines() if re.search(r'(?i)(^e: |error:|what went wrong|failure:|exception|caused by:|unresolved reference)', line)]
+          if diagnostic:
+              text = '\\n'.join(diagnostic[-40:])
+              text = text.replace('%', '%25').replace('\\r', '%0D').replace('\\n', '%0A')
+              print('::error title=Gradle diagnostic lines::' + text[:5000])
           REPORT_EOF
 
       - name: Run Kotlin unit tests

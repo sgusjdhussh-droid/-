@@ -186,7 +186,9 @@ class CameraActivity : AppCompatActivity() {
                 camera = provider.bindToLifecycle(this, selector, previewUseCase, imageCapture)
                 preview = previewUseCase
                 // What the lens has: the pinch is limited by the real
-                // zoom range, so the picture never turns to mush.
+                // zoom range, so the picture never turns to mush. The
+                // observer also carries the zoom the camera starts at,
+                // so the pinch never jumps.
                 try {
                     camera?.cameraInfo?.zoomState?.observe(this) { state ->
                         minZoomRatio = state.minZoomRatio
@@ -195,9 +197,6 @@ class CameraActivity : AppCompatActivity() {
                     }
                 } catch (_: Throwable) {
                 }
-                // The zoom starts where the camera is now, so the pinch
-                // never jumps.
-                zoomRatio = camera?.cameraInfo?.zoomState?.value ?: 1f
                 // The hint goes away the moment the picture is really
                 // on the screen (not after a fixed delay).
                 waitForFirstFrame()

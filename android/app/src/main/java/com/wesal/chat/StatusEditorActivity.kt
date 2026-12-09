@@ -166,6 +166,12 @@ class StatusEditorActivity : AppCompatActivity() {
         b.btnCaptionBigger.setOnClickListener { bumpCaptionSize(1f) }
         b.btnCaptionSmaller.setOnClickListener { bumpCaptionSize(-1f) }
         b.btnEditorDraw.setOnClickListener { openDrawEditor() }
+        // A long press on the picture looks at it up close before it is
+        // published.
+        b.ivEditorMedia.setOnLongClickListener {
+            openZoomPreview()
+            true
+        }
         b.btnEditAi.setOnClickListener { askAiEdit() }
         b.chipRemove.setOnClickListener { clearTrack() }
         b.chipPlay.setOnClickListener { togglePreview() }
@@ -323,6 +329,33 @@ class StatusEditorActivity : AppCompatActivity() {
     }
 
     // ---------------- tools ----------------
+
+    /**
+     * Looks at the picture of the status up close, before publishing it.
+     *
+     * A long press on the picture opens the zoom viewer (pinch, double
+     * tap, drag) — the same one the chats use. It is how the user
+     * checks a face, a number or a small text before the whole world
+     * sees it.
+     */
+    private fun openZoomPreview() {
+        if (photoUri.isBlank() || mediaKind != "photo") return
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                MediaHelper.copyUriToCacheFile(this@StatusEditorActivity, Uri.parse(photoUri), "wesal_status_zoom")
+            }
+            if (file == null) {
+                toast("تعذر تجهيز الصورة للتكبير")
+                return@launch
+            }
+            startActivity(
+                Intent(this@StatusEditorActivity, ImageViewerActivity::class.java)
+                    .putExtra(ImageViewerActivity.EXTRA_IMAGE_PATH, file.absolutePath)
+                    .putExtra(ImageViewerActivity.EXTRA_META, "معاينة الحالة")
+                    .putExtra(ImageViewerActivity.EXTRA_HIDE_SAVE, true)
+            )
+        }
+    }
 
     private fun openDrawEditor() {
         if (photoUri.isBlank()) return
@@ -651,6 +684,59 @@ class StatusEditorActivity : AppCompatActivity() {
 
     // ---------------- publish ----------------
 
+    /**
+     * The state of the publish, shown over the picture.
+     *
+     * The bar is the real one (the bytes that went out), a failure says
+     * so and offers a retry, and a success glows for a moment before
+     * the screen closes.
+     */
+    private fun showPublishState(state: StatusPublisher.PublishState) {
+        when (state) {
+            is StatusPublisher.PublishState.Working -> {
+                b.publishOverlay.visibility = View.VISIBLE
+                b.tvPublishState.text = if (state.percent <= 0) {
+                    "جاري تجهيز الحالة… ✨"
+                } else {
+                    "جاري الرفع… ${state.percent}%"
+                }
+                b.pbPublish.visibility = View.VISIBLE
+                b.pbPublish.progress = state.percent
+                b.tvPublishPercent.visibility = View.VISIBLE
+                b.tvPublishPercent.text = "${state.percent}%"
+                b.btnPublishRetry.visibility = View.GONE
+            }
+            is StatusPublisher.PublishState.Done -> {
+                b.publishOverlay.visibility = View.VISIBLE
+                b.tvPublishState.text = "✅ تم نشر حالتك"
+                b.pbPublish.visibility = View.GONE
+                b.tvPublishPercent.visibility = View.GONE
+                b.btnPublishRetry.visibility = View.GONE
+                // A short, warm glow: the screen is about to close and
+                // the user should SEE that it worked.
+                UiKit.pop(b.btnEditorSend)
+                b.ivEditorMedia.animate()
+                    .alpha(0.85f)
+                    .setDuration(220L)
+                    .withEndAction {
+                        b.ivEditorMedia.animate().alpha(1f).setDuration(260L).start()
+                    }
+                    .start()
+            }
+            is StatusPublisher.PublishState.Failed -> {
+                b.publishOverlay.visibility = View.VISIBLE
+                b.tvPublishState.text = "❌ ${state.message}"
+                b.pbPublish.visibility = View.GONE
+                b.tvPublishPercent.visibility = View.GONE
+                b.btnPublishRetry.visibility = View.VISIBLE
+                b.btnPublishRetry.setOnClickListener {
+                    b.publishOverlay.visibility = View.GONE
+                    send()
+                }
+            }
+        }
+    }
+
     private fun send() {
         b.btnEditorSend.isEnabled = false
         val caption = b.etEditorCaption.text?.toString()?.trim().orEmpty()
@@ -683,9 +769,21 @@ class StatusEditorActivity : AppCompatActivity() {
             )
             // No lifetime question: the status lives 12 hours and the
             // server takes it away by itself.
-            StatusPublisher.publish(this@StatusEditorActivity, store, content) { ok ->
-                if (ok) finish()
-                else b.btnEditorSend.isEnabled = true
+            StatusPublisher.publish(
+                activity = this@StatusEditorActivity,
+                store = store,
+                content = content,
+                onProgress = { state ->
+                    runOnUiThread { showPublishState(state) }
+                }
+            ) { ok ->
+                if (ok) {
+                    // The success stays on the picture for a moment, so
+                    // the user really sees it before the screen closes.
+                    b.publishOverlay.postDelayed({ finish() }, 700L)
+                } else {
+                    b.btnEditorSend.isEnabled = true
+                }
             }
         }
     }

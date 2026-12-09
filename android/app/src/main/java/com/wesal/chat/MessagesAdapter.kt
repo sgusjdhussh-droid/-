@@ -44,7 +44,13 @@ sealed class ChatRow {
         val voiceProgress: Int,
         val voicePositionSec: Int,
         /** Partner device is online / has the message: renders ✓✓ (grey). */
-        val isDeliveredToPartner: Boolean = false
+        val isDeliveredToPartner: Boolean = false,
+        /**
+         * How many people opened this message (server truth). It is
+         * part of the row, so the list diff knows when the counter
+         * changed and rebinds exactly that bubble.
+         */
+        val viewCount: Int = 0
     ) : ChatRow()
 }
 
@@ -333,6 +339,16 @@ class MessagesAdapter(
             }
             if (starredIds.contains(m.clientMsgId)) {
                 b.tvTime.text = b.tvTime.text.toString() + " ⭐"
+            }
+
+            // 👁 the server's count of the people who opened this message.
+            // Nothing is shown until somebody actually looked.
+            val seenCount = row.viewCount
+            if (seenCount > 0) {
+                b.tvViews.visibility = View.VISIBLE
+                b.tvViews.text = "👁 $seenCount"
+            } else {
+                b.tvViews.visibility = View.GONE
             }
 
             // Delivery & Read receipt indicator

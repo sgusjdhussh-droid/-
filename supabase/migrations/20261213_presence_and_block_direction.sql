@@ -522,3 +522,177 @@ begin
   return jsonb_build_object('ok', true, 'dms', v_dms, 'server_now', now());
 end;
 $function$;
+
+
+-- ---------------------------------------------------------------------
+-- 4. Looking a number up, and opening a chat with it.
+-- ---------------------------------------------------------------------
+--
+-- The same two things as above:
+--
+--  * opening a chat with somebody who blocked me says WHO blocked
+--    ("blocked_by_them"), not a flat "blocked";
+--
+--  * the lookup answers the truth about the last seen: the hidden
+--    flag and whether there is one at all.
+
+CREATE OR REPLACE FUNCTION public.wesal_open_dm_by_phone(
+  p_phone_hash text,
+  p_auth_token_hash text,
+  p_target_phone_hash text,
+  p_my_name_enc text,
+  p_target_name_enc text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_me public.wesal_users%ROWTYPE;
+  v_target public.wesal_users%ROWTYPE;
+  v_a TEXT;
+  v_b TEXT;
+  v_dm_hash TEXT;
+  v_i_blocked BOOLEAN;
+  v_blocked_me BOOLEAN;
+  v_is_friend BOOLEAN;
+  v_role_me SMALLINT;
+  v_role_target SMALLINT;
+BEGIN
+  SELECT * INTO v_me FROM public.wesal_users WHERE phone_hash = p_phone_hash AND auth_token_hash = p_auth_token_hash;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'unauthorized');
+  END IF;
+
+  IF p_target_phone_hash = p_phone_hash THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'self_phone');
+  END IF;
+
+  SELECT * INTO v_target FROM public.wesal_users WHERE phone_hash = p_target_phone_hash;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'user_not_found');
+  END IF;
+
+  SELECT EXISTS(SELECT 1 FROM public.wesal_blocks WHERE blocker_hash = p_phone_hash AND blocked_hash = p_target_phone_hash) INTO v_i_blocked;
+  SELECT EXISTS(SELECT 1 FROM public.wesal_blocks WHERE blocker_hash = p_target_phone_hash AND blocked_hash = p_phone_hash) INTO v_blocked_me;
+  IF v_blocked_me THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'blocked_by_them');
+  END IF;
+
+  v_a := LEAST(p_phone_hash, p_target_phone_hash);
+  v_b := GREATEST(p_phone_hash, p_target_phone_hash);
+  v_dm_hash := encode(sha256(convert_to('wesal:v3:dm:' || v_a || ':' || v_b, 'UTF8')), 'hex');
+
+  SELECT EXISTS(SELECT 1 FROM public.wesal_friend_requests
+    WHERE status = 'accepted'
+      AND ((from_hash = p_phone_hash AND to_hash = p_target_phone_hash)
+        OR (from_hash = p_target_phone_hash AND to_hash = p_phone_hash))) INTO v_is_friend;
+
+  IF v_target.is_private AND NOT v_is_friend THEN
+    IF NOT EXISTS(SELECT 1 FROM public.wesal_dms WHERE room_hash = v_dm_hash) THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'private_account');
+    END IF;
+  END IF;
+
+  IF p_phone_hash = v_a THEN
+    v_role_me := 1; v_role_target := 2;
+  ELSE
+    v_role_me := 2; v_role_target := 1;
+  END IF;
+
+  INSERT INTO public.wesal_rooms (room_hash) VALUES (v_dm_hash) ON CONFLICT (room_hash) DO NOTHING;
+  INSERT INTO public.wesal_dms (room_hash, user_a_hash, user_b_hash, created_by_hash)
+    VALUES (v_dm_hash, v_a, v_b, p_phone_hash) ON CONFLICT (room_hash) DO NOTHING;
+  INSERT INTO public.wesal_members (room_hash, device_id, display_name_enc, role)
+    VALUES (v_dm_hash, v_me.account_id, p_my_name_enc, v_role_me),
+           (v_dm_hash, v_target.account_id, p_target_name_enc, v_role_target)
+    ON CONFLICT (room_hash, device_id) DO UPDATE SET display_name_enc = EXCLUDED.display_name_enc;
+
+  UPDATE public.wesal_users SET last_seen_at = now() WHERE phone_hash = p_phone_hash;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'room_hash', v_dm_hash,
+    'partner', jsonb_build_object(
+      'phone_hash', v_target.phone_hash,
+      'phone_display', v_target.phone_display,
+      'display_name', v_target.display_name,
+      'about', v_target.about,
+      'identity_pub_spki', v_target.identity_pub_spki,
+      'is_online', (NOT COALESCE(v_target.hide_last_seen, false) AND v_target.last_seen_at > now() - interval '25 seconds'),
+      'last_seen_at', CASE WHEN COALESCE(v_target.hide_last_seen, false) THEN NULL ELSE v_target.last_seen_at END,
+      'last_seen_hidden', COALESCE(v_target.hide_last_seen, false),
+      'has_last_seen', (v_target.last_seen_at IS NOT NULL),
+      'i_blocked', v_i_blocked,
+      'blocked_me', v_blocked_me,
+      'is_private', v_target.is_private,
+      'is_friend', v_is_friend
+    )
+  );
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.wesal_lookup_phone(p_phone_hash text, p_auth_token_hash text, p_target_phone_hash text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_me public.wesal_users%ROWTYPE;
+  v_target public.wesal_users%ROWTYPE;
+  v_a TEXT;
+  v_b TEXT;
+  v_dm_hash TEXT;
+  v_i_blocked BOOLEAN;
+  v_blocked_me BOOLEAN;
+  v_is_friend BOOLEAN;
+BEGIN
+  SELECT * INTO v_me FROM public.wesal_users WHERE phone_hash = p_phone_hash AND auth_token_hash = p_auth_token_hash;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'unauthorized');
+  END IF;
+
+  IF p_target_phone_hash = p_phone_hash THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'self_phone');
+  END IF;
+
+  SELECT * INTO v_target FROM public.wesal_users WHERE phone_hash = p_target_phone_hash;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'user_not_found');
+  END IF;
+
+  v_a := LEAST(p_phone_hash, p_target_phone_hash);
+  v_b := GREATEST(p_phone_hash, p_target_phone_hash);
+  v_dm_hash := encode(sha256(convert_to('wesal:v3:dm:' || v_a || ':' || v_b, 'UTF8')), 'hex');
+
+  v_is_friend := EXISTS(SELECT 1 FROM public.wesal_dms WHERE user_a_hash = v_a AND user_b_hash = v_b)
+    OR EXISTS(SELECT 1 FROM public.wesal_friend_requests r WHERE r.status = 'accepted' AND ((r.from_hash = p_phone_hash AND r.to_hash = p_target_phone_hash) OR (r.from_hash = p_target_phone_hash AND r.to_hash = p_phone_hash)));
+
+  IF COALESCE(v_target.hidden_mode, false) AND NOT v_is_friend THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'user_not_found');
+  END IF;
+
+  SELECT EXISTS(SELECT 1 FROM public.wesal_blocks WHERE blocker_hash = p_phone_hash AND blocked_hash = p_target_phone_hash) INTO v_i_blocked;
+  SELECT EXISTS(SELECT 1 FROM public.wesal_blocks WHERE blocker_hash = p_target_phone_hash AND blocked_hash = p_phone_hash) INTO v_blocked_me;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'room_hash', v_dm_hash,
+    'user', jsonb_build_object(
+      'phone_hash', v_target.phone_hash,
+      'phone_display', v_target.phone_display,
+      'display_name', v_target.display_name,
+      'about', v_target.about,
+      'identity_pub_spki', v_target.identity_pub_spki,
+      'is_online', (NOT COALESCE(v_target.hide_last_seen, false) AND v_target.last_seen_at > now() - interval '25 seconds'),
+      'last_seen_at', CASE WHEN COALESCE(v_target.hide_last_seen, false) THEN NULL ELSE v_target.last_seen_at END,
+      'last_seen_hidden', COALESCE(v_target.hide_last_seen, false),
+      'has_last_seen', (v_target.last_seen_at IS NOT NULL),
+      'i_blocked', v_i_blocked,
+      'blocked_me', v_blocked_me
+    )
+  );
+END;
+$function$;

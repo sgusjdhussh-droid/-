@@ -25,8 +25,13 @@ object ImageBudget {
     /** The smallest side the ladder ever goes down to. */
     const val MIN_DIMENSION = 480
 
-    /** How many dimensions are tried. */
-    const val MAX_ROUNDS = 4
+    /**
+     * How many dimensions are tried at most.
+     *
+     * Eight is enough to reach the smallest side from the biggest one
+     * the editor can hand over (2048 px).
+     */
+    const val MAX_ROUNDS = 8
 
     /** The first quality that is tried. */
     const val QUALITY_START = 82
@@ -49,9 +54,14 @@ object ImageBudget {
         val out = ArrayList<Int>(MAX_ROUNDS)
         var dim = maxDim.coerceAtLeast(MIN_DIMENSION)
         for (i in 0 until MAX_ROUNDS) {
+            if (out.contains(dim)) break
             out.add(dim)
+            if (dim <= MIN_DIMENSION) break
             dim = (dim * 0.75f).toInt().coerceAtLeast(MIN_DIMENSION)
         }
+        // The smallest side is ALWAYS tried: it is the last chance of
+        // a picture that is too big.
+        if (out.last() != MIN_DIMENSION) out.add(MIN_DIMENSION)
         return out.toIntArray()
     }
 

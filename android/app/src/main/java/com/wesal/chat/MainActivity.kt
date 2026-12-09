@@ -1872,6 +1872,44 @@ class MainActivity : AppCompatActivity() {
         applyChange()
     }
 
+    /**
+     * 📥 Arches EVERY conversation at once.
+     *
+     * Nothing is deleted: the conversations move to the archived list,
+     * and the screen goes back to the normal (not archived) list so the
+     * user is not left staring at an empty screen wondering what
+     * happened.
+     */
+    private fun archiveAllChats(count: Int) {
+        val rooms = store.getRooms().filter { !it.archived }
+        if (rooms.isEmpty()) {
+            Toast.makeText(this, "كل المحادثات مؤرشفة بالفعل 📥", Toast.LENGTH_SHORT).show()
+            return
+        }
+        for (r in rooms) {
+            store.updateRoom(r.roomHash) { it.copy(archived = true) }
+        }
+        // The list mode goes back to the normal conversations: after a
+        // bulk archive the archived view would be the only thing on
+        // screen, and that is not what "archive" meant.
+        showingArchivedRooms = false
+        lastRoomsUiSnapshot = null
+        refreshRoomsUi()
+        archiveSnackbar?.dismiss()
+        archiveSnackbar = com.google.android.material.snackbar.Snackbar.make(
+            b.rvRooms,
+            "اتأرشفت $count محادثة 📥",
+            com.google.android.material.snackbar.Snackbar.LENGTH_LONG
+        ).setAction("تراجع") {
+            for (r in rooms) {
+                store.updateRoom(r.roomHash) { it.copy(archived = false) }
+            }
+            lastRoomsUiSnapshot = null
+            refreshRoomsUi()
+        }
+        archiveSnackbar?.show()
+    }
+
     private fun showRoomOptionsDialog(room: SavedRoom) {
         if (!room.isGroup && room.partnerPhoneHash.isNotBlank()) {
             val custom = store.getCustomName(room.partnerPhoneHash)
@@ -3233,6 +3271,34 @@ class MainActivity : AppCompatActivity() {
         }
 
         sb.etDisplayName.setText(store.getDisplayName())
+        // 📥 أرشفة كل المحادثات — one tap, but always with a
+        // confirmation: it moves a lot of conversations at once.
+        val archivableCount = store.getRooms().count { !it.archived }
+        sb.btnArchiveAllChats.isEnabled = archivableCount > 0
+        sb.tvArchiveAllHint.text = if (archivableCount > 0) {
+            "$archivableCount محادثة هتروح لقائمة المؤرشفة — متنسحش، وبتقدر ترجّعها في أي وقت."
+        } else {
+            "كل محادثاتك مؤرشفة بالفعل 📥"
+        }
+        sb.btnArchiveAllChats.setOnClickListener {
+            val count = store.getRooms().count { !it.archived }
+            if (count <= 0) {
+                Toast.makeText(this, "كل المحادثات مؤرشفة بالفعل 📥", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("📥 أرشفة كل المحادثات؟")
+                .setMessage(
+                    "$count محادثة هتروح لقائمة «المحادثات المؤرشفة».\n\n" +
+                        "الرسايل مش هتتمسح، وكل حاجة ترجعها بضغطة واحدة من زر «📥 المحادثات المؤرشفة»."
+                )
+                .setPositiveButton("أرشفة الكل") { _, _ ->
+                    archiveAllChats(count)
+                    dialog.dismiss()
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
         // The sync speed: the user decides how eager the phone is.
         val syncSpeedLabel = DeliveryPolicy::speedLabel
         sb.tvSyncSpeed.text = DeliveryPolicy.speedHint(store.getSyncSpeed())

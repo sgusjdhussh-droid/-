@@ -63,6 +63,8 @@ class StatusesActivity : AppCompatActivity() {
         // The archive of the statuses you already posted (it used to
         // hide behind a long press on your own row).
         b.btnStatusArchive.setOnClickListener { showStatusArchive() }
+        // 🎨 The colours of the ring of a new status.
+        b.btnStatusRingColors.setOnClickListener { showRingPalettePicker() }
 
         Motion.pressable(b.btnStatusesBack)
         Motion.pressable(b.btnAddStatusTop)
@@ -168,6 +170,81 @@ class StatusesActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 🎨 The colours of the ring of a status that was not watched yet.
+     *
+     * The user taps the colours they like, in the order they want them
+     * to turn around the ring. The choice is remembered on the device
+     * and used everywhere the ring appears.
+     */
+    private fun showRingPalettePicker() {
+        val picked = ArrayList<Int>(store.getStatusRingPalette().toList())
+        val dots = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12, 8, 12, 4)
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+        }
+        val label = TextView(this).apply {
+            text = "الألوان المختارة: ${picked.size}"
+            textSize = 12.5f
+            setPadding(0, 8, 0, 8)
+        }
+
+        fun redraw() {
+            row.removeAllViews()
+            StatusRingDrawable.PALETTE.forEach { color ->
+                val dot = TextView(this).apply {
+                    text = "⬤"
+                    textSize = 30f
+                    setTextColor(color)
+                    setPadding(14, 4, 14, 4)
+                    Motion.pressable(this)
+                    val idx = picked.indexOf(color)
+                    alpha = if (idx >= 0) 1f else 0.3f
+                    setOnClickListener {
+                        if (idx >= 0) {
+                            picked.removeAt(idx)
+                        } else {
+                            picked.add(color)
+                        }
+                        redraw()
+                    }
+                }
+                row.addView(dot)
+            }
+            label.text = "الألوان المختارة: ${picked.size}"
+        }
+        redraw()
+        dots.addView(row)
+        dots.addView(label)
+
+        val holder = ArrayList<Int>()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🎨 ألوان إطار الحالة")
+            .setMessage("دوس على اللون عشان تضيفه أو تشيله — ترتيب الضغط هو ترتيب الألوان اللي هتلفّ في الإطار.")
+            .setView(dots)
+            .setPositiveButton("حفظ") { _, _ ->
+                holder.addAll(picked)
+                if (holder.isEmpty()) {
+                    store.setStatusRingPalette(StatusRingDrawable.DEFAULT_PALETTE.copyOf())
+                } else {
+                    store.setStatusRingPalette(holder.toIntArray())
+                }
+                renderRows()
+                Toast.makeText(this, "ألوان الإطار اتغيّرت ✓", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("الافتراضي") { _, _ ->
+                store.setStatusRingPalette(StatusRingDrawable.DEFAULT_PALETTE.copyOf())
+                renderRows()
+                Toast.makeText(this, "رجّعنا الألوان الافتراضية", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     private fun showStatusArchive() {
         val entries = store.getStatusArchive()
         if (entries.isEmpty()) {
@@ -256,9 +333,13 @@ class StatusesActivity : AppCompatActivity() {
                 }
 
                 // The ring only means something when there IS a status.
-                // A new one glows; a watched one is quiet.
+                // A new one glows; a watched one is quiet. The colours
+                // are the ones the user picked, from the device.
                 b.viewStatusRing.visibility = if (row.hasStatus) View.VISIBLE else View.GONE
-                b.viewStatusRing.background = StatusRingDrawable(bright = !row.seen)
+                b.viewStatusRing.background = StatusRingDrawable(
+                    bright = !row.seen,
+                    palette = store.getStatusRingPalette()
+                )
 
                 b.tvStatusHint.text = when {
                     row.mine && !row.hasStatus -> "اضغط لنشر حالة جديدة"

@@ -217,7 +217,8 @@
             android:progressBackgroundTint="#33FFFFFF" />
     </LinearLayout>
 
-    <!-- the ♪ badge on the media: tap it to open the player -->
+    <!-- the ♪ badge on the media: tap it to open the player, drag it
+         to move it, and use the ✕ to hide it while the song plays -->
     <LinearLayout
         android:id="@+id/statusMusicBadge"
         android:layout_width="wrap_content"
@@ -232,7 +233,7 @@
         android:orientation="horizontal"
         android:paddingStart="9dp"
         android:paddingTop="6dp"
-        android:paddingEnd="12dp"
+        android:paddingEnd="4dp"
         android:paddingBottom="6dp"
         android:visibility="gone">
 
@@ -254,6 +255,16 @@
             android:textColor="#FFFFFF"
             android:textSize="12.5sp"
             android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnMusicHide"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="إخفاء شارة الأغنية"
+            android:padding="5dp"
+            android:src="@drawable/ic_close_white" />
     </LinearLayout>
 
     <!-- the play button of a voice status -->

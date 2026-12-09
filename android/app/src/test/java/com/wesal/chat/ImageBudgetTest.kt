@@ -39,8 +39,17 @@ class ImageBudgetTest {
 
     @Test
     fun theLadderAlwaysHasRoomForEveryRound() {
-        assertEquals(ImageBudget.MAX_ROUNDS, ImageBudget.ladder().size)
-        assertEquals(ImageBudget.MAX_ROUNDS, ImageBudget.ladder(2048).size)
+        assertTrue(ImageBudget.ladder().size <= ImageBudget.MAX_ROUNDS)
+        assertTrue(ImageBudget.ladder(2048).size <= ImageBudget.MAX_ROUNDS)
+    }
+
+    @Test
+    fun theLadderAlwaysEndsAtTheSmallestSide() {
+        // The smallest side is the last chance of a picture that is
+        // too big — it has to be in the ladder, always.
+        assertEquals(ImageBudget.MIN_DIMENSION, ImageBudget.ladder().last())
+        assertEquals(ImageBudget.MIN_DIMENSION, ImageBudget.ladder(2048).last())
+        assertEquals(ImageBudget.MIN_DIMENSION, ImageBudget.ladder(100).last())
     }
 
     @Test

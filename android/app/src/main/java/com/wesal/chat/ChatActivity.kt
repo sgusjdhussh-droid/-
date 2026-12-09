@@ -119,6 +119,14 @@ class ChatActivity : AppCompatActivity() {
     private val aiCompanionPending = ArrayList<ChatMessage>()
     private val aiCompanionQueuedClientIds = HashSet<String>()
 
+    // 👁 The views of MY messages (message id -> how many people opened
+    // it). The number comes from the server, so it counts PEOPLE, not
+    // devices of this phone.
+    private val myMessageViews = LinkedHashMap<Long, Int>()
+    /** The messages of others that I already reported as "opened". */
+    private val reportedViewIds = HashSet<Long>()
+    private var viewSyncJob: Job? = null
+
     // Voice recording
     private var voiceRecorder: MediaHelper.VoiceRecorder? = null
     private var isRecording: Boolean = false
@@ -496,7 +504,7 @@ class ChatActivity : AppCompatActivity() {
             startPlaybackTick()
         }
         startSyncLoop()
-        if (store.isAiCompanionEnabled(room.roomHash)) {
+        if (isAiCompanionActive()) {
             queueAiCompanionReply(messages.toList())
         }
     }
@@ -621,7 +629,11 @@ class ChatActivity : AppCompatActivity() {
             menu.menu.add(0, 1, 0, if (isPhoneDm) "👤 معلومات الاتصال" else if (isAutoPaired) "🔒 معلومات التشفير" else "🔐 كود المحادثة والمشاركة")
             menu.menu.add(0, 10, 1, "⭐ الرسائل المفضلة")
             menu.menu.add(0, 8, 2, "🤖 لخّص ما فاتني (AI)")
-            menu.menu.add(0, 13, 3, if (store.isAiCompanionEnabled(room.roomHash)) "⏸️ إيقاف رفيق AI في المحادثة" else "🤖 تشغيل رفيق AI في المحادثة")
+            // The AI companion is a group thing: in a private chat there
+            // is no "third party" to be — only the two of you.
+            if (aiCompanionAllowed()) {
+                menu.menu.add(0, 13, 3, if (isAiCompanionActive()) "⏸️ إيقاف رفيق AI في المحادثة" else "🤖 تشغيل رفيق AI في المحادثة")
+            }
             menu.menu.add(0, 9, 4, "🎨 خلفية وثيم المحادثة")
             val disappearText = when (room.disappearingHours) {
                 24 -> "⏳ رسائل ذاتية الاختفاء: ٢٤ ساعة ✓"
@@ -658,7 +670,7 @@ class ChatActivity : AppCompatActivity() {
                     10 -> showStarredMessages()
                     11 -> toggleChatLock()
                     12 -> showGroupMembersManager()
-                    13 -> if (store.isAiCompanionEnabled(room.roomHash)) confirmStopAiCompanion() else confirmStartAiCompanion()
+                    13 -> if (isAiCompanionActive()) confirmStopAiCompanion() else confirmStartAiCompanion()
                     14 -> confirmExportChat()
                     15 -> toggleFocusReply()
                     16 -> {
@@ -2270,7 +2282,7 @@ class ChatActivity : AppCompatActivity() {
                 // OFF the main thread: compressing it there froze the
                 // phone, and the payload never left the device.
                 withContext(Dispatchers.IO) {
-                    val bytes = MediaHelper.compressBitmapToBudget(overrideBmp)
+                    val bytes = ImageCompressor.compressToBudget(overrideBmp)
                     if (bytes == null) {
                         compressed.base64
                     } else {
@@ -2286,7 +2298,7 @@ class ChatActivity : AppCompatActivity() {
                             compressed.base64
                         } else {
                             val edited = applyImageEdits(decoded, editRotation, editFlip, editCropSquare, editFilter)
-                            val bytes = MediaHelper.compressBitmapToBudget(edited)
+                            val bytes = ImageCompressor.compressToBudget(edited)
                             if (bytes == null) {
                                 compressed.base64
                             } else {
@@ -2416,7 +2428,7 @@ class ChatActivity : AppCompatActivity() {
         canvas.drawText(text.take(60), w / 2f, h - paint.textSize * 0.52f, paint)
         // The text is burned onto the picture, and the result still has
         // to fit the budget of a message.
-        val bytes = MediaHelper.compressBitmapToBudget(bmp)
+        val bytes = ImageCompressor.compressToBudget(bmp)
             ?: return null
         android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
     } catch (_: Throwable) {
@@ -2895,7 +2907,7 @@ class ChatActivity : AppCompatActivity() {
                             sendProgress = 100
                         )
                     }
-                    if (!prepared.isAi && store.isAiCompanionEnabled(room.roomHash)) {
+                    if (!prepared.isAi && isAiCompanionActive()) {
                         // The foreground already queued this human message;
                         // don't let the background companion answer it twice.
                         store.setAiCompanionLastHandledId(room.roomHash, saved.id)
@@ -3503,7 +3515,9 @@ class ChatActivity : AppCompatActivity() {
                     // ✓✓ grey once the partner's device is online/alive;
                     // groups keep the classic delivered look.
                     isDeliveredToPartner = isRead ||
-                        partnerStatus?.isOnline == true || room.isGroup
+                        partnerStatus?.isOnline == true || room.isGroup,
+                    // 👁 the server's count of the people who opened it.
+                    viewCount = myMessageViews[m.id] ?: 0
                 )
             )
         }
@@ -3523,6 +3537,65 @@ class ChatActivity : AppCompatActivity() {
         }
         refreshOpenThread()
         maybeRecordMoodBucket()
+        noteVisibleViews(visible)
+    }
+
+    // ---------------- 👁 views (who opened what) ----------------
+
+    /**
+     * Reports the messages of OTHER people that are now on the screen
+     * as "opened by me", and asks the server how many people opened
+     * MY messages.
+     *
+     * Both directions are the truth from the server, not a number this
+     * phone made up:
+     *  - opening somebody else's message counts as one view of it;
+     *  - my own messages get a counter of the people who opened them.
+     */
+    private fun noteVisibleViews(visible: List<ChatMessage>) {
+        if (visible.isEmpty()) return
+        val theirs = visible.filter {
+            it.id > 0L && it.senderDeviceId != deviceId && !it.isDeleted && !reportedViewIds.contains(it.id)
+        }
+        if (theirs.isNotEmpty()) {
+            for (m in theirs) reportedViewIds.add(m.id)
+            // One request for the whole page, not one per bubble.
+            lifecycleScope.launch(Dispatchers.IO) {
+                SupabaseApi.recordMessageViews(room.roomHash, deviceId, theirs.map { it.id })
+            }
+        }
+        scheduleViewCountRefresh()
+    }
+
+    /** Asks the server for the counters of my messages (a little later,
+     *  so a burst of typing does not turn into a burst of requests). */
+    private fun scheduleViewCountRefresh() {
+        if (viewSyncJob?.isActive == true) return
+        viewSyncJob = lifecycleScope.launch {
+            delay(1_500L)
+            refreshViewCounts()
+        }
+    }
+
+    private suspend fun refreshViewCounts() {
+        val mine = messages.filter { it.id > 0L && it.senderDeviceId == deviceId }
+        if (mine.isEmpty()) return
+        val ids = mine.takeLast(120).map { it.id }
+        when (val res = SupabaseApi.messageViews(room.roomHash, deviceId, ids)) {
+            is ApiResult.Success -> {
+                var changed = false
+                for ((id, info) in res.data) {
+                    if (myMessageViews[id] != info.views) {
+                        myMessageViews[id] = info.views
+                        changed = true
+                    }
+                }
+                // The count lives in the row, so the list diff rebinds
+                // exactly the bubbles whose counter moved.
+                if (changed) renderMessages(scrollToEnd = false)
+            }
+            is ApiResult.Error -> Unit
+        }
     }
 
     private fun scrollToBottom(smooth: Boolean) {
@@ -3646,7 +3719,10 @@ class ChatActivity : AppCompatActivity() {
         Motion.pressAll(sb.root)
 
         val canServerMutate = msg.id > 0L && msg.sendState == SendState.SENT
-        sb.reactionBar.visibility = if (canServerMutate) View.VISIBLE else View.GONE
+        // No reaction bar on your own message: a reaction is what
+        // somebody else feels about it.
+        val isOwn = msg.senderDeviceId == deviceId
+        sb.reactionBar.visibility = if (canServerMutate && !isOwn) View.VISIBLE else View.GONE
 
         val reactions = listOf(
             sb.rxHeart to "❤️",
@@ -4257,8 +4333,23 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * A reaction on your own message is not a reaction — it is you
+     * liking yourself. The server refuses it anyway (`self_reaction`),
+     * but the check here is what keeps the heart from popping up on
+     * your own bubble and then disappearing again.
+     */
+    private fun canReactTo(msg: ChatMessage): Boolean {
+        if (msg.id <= 0L) return false
+        if (msg.senderDeviceId == deviceId) {
+            Toast.makeText(this, "مفيش لايك على رسالتك بنفسك 🙂", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        return true
+    }
+
     private fun sendReaction(msg: ChatMessage, emoji: String) {
-        if (msg.id <= 0L) return
+        if (!canReactTo(msg)) return
         val idx = messages.indexOfFirst { it.id == msg.id }
         if (idx >= 0) {
             val map = messages[idx].reactions.toMutableMap()
@@ -4554,6 +4645,13 @@ class ChatActivity : AppCompatActivity() {
             )
             if (msg.edited) append("\n\n✏️ الرسالة دي معدّلة")
             if (msg.disappearSec > 0) append("\n\n⏳ هتختفي ذاتياً بعد ").append(msg.disappearSec / 3600).append(" ساعة من إرسالها")
+            // 👁 the number of people who opened it (server truth).
+            val views = myMessageViews[msg.id] ?: 0
+            if (views > 0) {
+                append("\n\n👁 ").append(views).append(" ").append(
+                    if (views == 1) "شخص واحد فتح الرسالة" else "أشخاص فتحوا الرسالة"
+                )
+            }
             if (msg.reactions.isNotEmpty()) {
                 append("\n\n🎭 التفاعلات: ")
                 append(msg.reactions.values.groupingBy { it }.eachCount().entries.joinToString("  ") { (e, c) -> "$e $c" })
@@ -4753,15 +4851,42 @@ class ChatActivity : AppCompatActivity() {
 
     // ---------- Persistent AI companion (third party until stopped) ----------
 
+    /**
+     * The AI companion is a GROUP feature.
+     *
+     * In a one-to-one chat a third party that reads everything and
+     * replies to everybody is not a helper — it is somebody reading a
+     * private conversation without being asked. So the companion, its
+     * bar, its menu entry and its automatic replies exist in groups
+     * only.
+     */
+    private fun aiCompanionAllowed(): Boolean = room.isGroup
+
+    /** The companion is OFF unless it is allowed here AND was turned on. */
+    private fun isAiCompanionActive(): Boolean =
+        aiCompanionAllowed() && store.isAiCompanionEnabled(room.roomHash)
+
     private fun updateAiCompanionUi() {
         if (!::b.isInitialized) return
-        val enabled = store.isAiCompanionEnabled(room.roomHash)
+        // A private chat never shows the companion, and a companion that
+        // was left on from before is switched off for good: the saved
+        // "on" state must not survive the switch to a private chat.
+        if (!aiCompanionAllowed() && store.isAiCompanionEnabled(room.roomHash)) {
+            store.setAiCompanionEnabled(room.roomHash, false)
+            store.setAiCompanionLastHandledId(room.roomHash, 0L)
+            aiCompanionPending.clear()
+            aiCompanionQueuedClientIds.clear()
+            aiCompanionJob?.cancel()
+            aiCompanionJob = null
+        }
+        val enabled = isAiCompanionActive()
         b.aiCompanionBar.visibility = if (enabled) View.VISIBLE else View.GONE
         b.tvAiCompanionState.text = if (enabled) {
             "🤖 رفيق AI شغّال هنا — بيرد كطرف ثالث على أي رسالة لحد ما توقّفه"
         } else {
             "🤖 رفيق AI متوقف"
         }
+        b.btnComposerAi.visibility = if (aiCompanionAllowed()) View.VISIBLE else View.GONE
         b.btnComposerAi.contentDescription = if (enabled) {
             "وصال AI — الرفيق شغّال، اضغط للسؤال أو الإيقاف من القائمة"
         } else {
@@ -4770,6 +4895,10 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun confirmStartAiCompanion() {
+        if (!aiCompanionAllowed()) {
+            Toast.makeText(this, "رفيق AI شغّال في المجموعات بس", Toast.LENGTH_SHORT).show()
+            return
+        }
         MaterialAlertDialogBuilder(this)
             .setTitle("🤖 تشغيل رفيق AI هنا؟")
             .setMessage(
@@ -4782,6 +4911,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun startAiCompanion() {
+        if (!aiCompanionAllowed()) return
         val handled = maxOf(
             messages.maxOfOrNull { it.id } ?: 0L,
             room.lastMessageId
@@ -4810,7 +4940,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun confirmStopAiCompanion() {
-        if (!store.isAiCompanionEnabled(room.roomHash)) return
+        if (!isAiCompanionActive()) return
         MaterialAlertDialogBuilder(this)
             .setTitle("⏸️ إيقاف رفيق AI؟")
             .setMessage("الرفيق هيبطل يقرأ أو يرد على الرسائل الجديدة في المحادثة دي فورًا. تقدر تشغّله تاني في أي وقت من زر ⋮ أو زر الذكاء.")
@@ -4850,7 +4980,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun queueAiCompanionReply(candidates: List<ChatMessage>) {
-        if (!store.isAiCompanionEnabled(room.roomHash)) return
+        if (!isAiCompanionActive()) return
         val handled = store.getAiCompanionLastHandledId(room.roomHash)
         var added = false
         for (candidate in candidates) {
@@ -4871,7 +5001,7 @@ class ChatActivity : AppCompatActivity() {
         aiCompanionJob = lifecycleScope.launch {
             // Coalesce a quick burst into one coherent third-party reply.
             delay(1_800L)
-            if (!store.isAiCompanionEnabled(room.roomHash)) return@launch
+            if (!isAiCompanionActive()) return@launch
             val triggers = aiCompanionPending.sortedBy { it.createdAtMs }
             aiCompanionPending.clear()
             aiCompanionBusy = true
@@ -4894,7 +5024,7 @@ class ChatActivity : AppCompatActivity() {
                 }
                 aiNotes.removeAll { it.noteId == noteId }
                 val triggerMaxId = triggers.maxOfOrNull { it.id } ?: 0L
-                if (!answer.isNullOrBlank() && store.isAiCompanionEnabled(room.roomHash)) {
+                if (!answer.isNullOrBlank() && isAiCompanionActive()) {
                     // The reply is an ordinary chat message: it goes out
                     // through the normal encrypted path and everybody in
                     // the conversation sees it.
@@ -4908,7 +5038,7 @@ class ChatActivity : AppCompatActivity() {
             } finally {
                 aiNotes.removeAll { it.noteId == noteId }
                 aiCompanionBusy = false
-                if (aiCompanionPending.isNotEmpty() && store.isAiCompanionEnabled(room.roomHash) &&
+                if (aiCompanionPending.isNotEmpty() && isAiCompanionActive() &&
                     WesalApp.activeRoomHash == room.roomHash
                 ) {
                     scheduleAiCompanionReply()
@@ -4921,6 +5051,8 @@ class ChatActivity : AppCompatActivity() {
 
     /** AI button by the composer: asks with the typed text, or prompts for a question. */
     private fun onComposerAiTapped() {
+        // The button is not even shown in a private chat.
+        if (!aiCompanionAllowed()) return
         val typed = b.etMessage.text?.toString()?.trim().orEmpty()
         if (typed.isNotEmpty()) {
             b.etMessage.setText("")
@@ -4938,7 +5070,7 @@ class ChatActivity : AppCompatActivity() {
             setPadding(dp(20), dp(8), dp(20), dp(4))
             addView(input)
             addView(TextView(this@ChatActivity).apply {
-                text = if (store.isAiCompanionEnabled(room.roomHash)) {
+                text = if (isAiCompanionActive()) {
                     "الرفيق شغّال أصلًا وهيرد على الرسائل الجديدة. ده سؤال سريع منفصل، أو استخدم «إيقاف الرفيق» لو عايز توقّفه."
                 } else {
                     "الرد هيظهر كرسالة جوه المحادثة — كل اللي فيها هيشوفه. أو شغّل «رفيق AI» فيفضل موجود كطرف تالت ويرد على أي حد لحد ما توقّفه."
@@ -4956,9 +5088,9 @@ class ChatActivity : AppCompatActivity() {
                 if (q.isNotEmpty()) askAiInChat(q)
             }
             .setNeutralButton(
-                if (store.isAiCompanionEnabled(room.roomHash)) "⏸️ إيقاف الرفيق" else "🤖 تشغيل الرفيق"
+                if (isAiCompanionActive()) "⏸️ إيقاف الرفيق" else "🤖 تشغيل الرفيق"
             ) { _, _ ->
-                if (store.isAiCompanionEnabled(room.roomHash)) confirmStopAiCompanion()
+                if (isAiCompanionActive()) confirmStopAiCompanion()
                 else confirmStartAiCompanion()
             }
             .setNegativeButton("إلغاء", null)

@@ -17,7 +17,9 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.wesal.chat.databinding.ActivityStatusViewerBinding
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -95,11 +97,15 @@ class StatusViewerActivity : AppCompatActivity() {
             artistView = b.tvMusicArtist,
             artworkView = b.ivMusicArt,
             barsView = b.musicBars,
-            progressView = b.musicProgress
+            progressView = b.musicProgress,
+            btnHide = b.btnMusicHide
         )
         // Tapping the ♪ badge opens the player from the top; tapping it
-        // again puts it away and stops the song.
+        // again puts it away and stops the song. The badge can also be
+        // dragged out of the way, and the ✕ hides it for good.
         b.statusMusicBadge.setOnClickListener { musicPanel.toggle() }
+        musicPanel.installMovableBadge()
+        b.btnMusicHide.setOnClickListener { musicPanel.hideBadge() }
         b.btnMusicPlay.setOnClickListener { musicPanel.togglePlayback() }
         musicPanel.onPanelStateChanged = { expanded ->
             // While the player is open the status waits: the song, not
@@ -247,6 +253,10 @@ class StatusViewerActivity : AppCompatActivity() {
         b.tvViewerTime.text = "📅 ${TimeFormatter.formatRoomListTime(bundle.post.createdAtMs)}"
         // The song of this status (if any) rides with the media.
         musicPanel.bind(content, "status_" + bundle.post.id)
+        // A status that carries a song IS a music clip: it starts
+        // playing by itself. The player panel stays closed — the badge
+        // is there for the user who wants the controls.
+        musicPanel.autoPlay()
 
         when (content.kind) {
             "photo" -> {
@@ -259,6 +269,11 @@ class StatusViewerActivity : AppCompatActivity() {
                     b.ivStatusMedia.setImageBitmap(bmp)
                     b.ivStatusMedia.visibility = View.VISIBLE
                 }
+                // Tapping the picture opens it full screen, where it can
+                // be zoomed and dragged with two fingers — a face or a
+                // number in a small status photo is unreadable otherwise.
+                b.ivStatusMedia.setOnClickListener { openZoomedPhoto(content) }
+                b.ivStatusMedia.isClickable = true
                 startProgress(5_000L)
             }
             "video" -> {
@@ -406,6 +421,49 @@ class StatusViewerActivity : AppCompatActivity() {
         b.btnStatusReply.text = if (current.mine) "💬 الردود" else "💬 رد"
     }
 
+    /**
+     * Opens the picture of the status full screen, where it can be
+     * zoomed in and dragged around.
+     *
+     * The status itself is small on the phone: a face, a number or a
+     * line of text in a photo is not readable there. The zoom viewer
+     * (the same one the chats use) is already written and already
+     * knows how to pinch, double-tap and fit the picture to the
+     * screen.
+     */
+    private fun openZoomedPhoto(content: StatusContent) {
+        if (content.mediaBase64.isBlank()) return
+        // The status waits while the picture is being looked at.
+        pauseAutoAdvance()
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                try {
+                    val bytes = Base64.decode(content.mediaBase64, Base64.DEFAULT)
+                    if (bytes.isEmpty()) {
+                        null
+                    } else {
+                        val out = File(cacheDir, "status_zoom_${content.mediaBase64.length}.jpg")
+                        out.writeBytes(bytes)
+                        out
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (file == null) {
+                Toast.makeText(this@StatusViewerActivity, "تعذر فتح الصورة", Toast.LENGTH_SHORT).show()
+                resumeAutoAdvance()
+                return@launch
+            }
+            val meta = content.text.takeIf { it.isNotBlank() } ?: "حالة"
+            startActivity(
+                Intent(this@StatusViewerActivity, ImageViewerActivity::class.java)
+                    .putExtra(ImageViewerActivity.EXTRA_IMAGE_PATH, file.absolutePath)
+                    .putExtra(ImageViewerActivity.EXTRA_META, meta)
+            )
+        }
+    }
+
     private fun recordView(bundle: StatusBundle) {
         val current = owner ?: return
         if (current.mine || !store.isPhoneRegistered()) return
@@ -426,6 +484,12 @@ class StatusViewerActivity : AppCompatActivity() {
             Toast.makeText(this, "سجّل برقم هاتفك الأول", Toast.LENGTH_SHORT).show()
             return
         }
+        // Your own status is not one of your fans: the server refuses
+        // it too (`own_status`), and here the heart simply never pops.
+        if (current.mine) {
+            Toast.makeText(this, "لايع على حالتك بنفسك 🙂", Toast.LENGTH_SHORT).show()
+            return
+        }
         // optimistic heart pop + floating hearts (the pamper moment)
         UiKit.pop(b.btnStatusLike)
         spawnFloatingHearts()
@@ -437,6 +501,8 @@ class StatusViewerActivity : AppCompatActivity() {
                     likedByMe = res.data.likedByMe, likes = res.data.likes, views = res.data.views
                 )
                 applySocial(bundle)
+            } else if (res is ApiResult.Error && res.code == "own_status") {
+                Toast.makeText(this, "لايع على حالتك بنفسك 🙂", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -670,6 +736,15 @@ class StatusViewerActivity : AppCompatActivity() {
                 Toast.makeText(this@StatusViewerActivity, "تعذر حذف الحالة", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Coming back from the zoom viewer: the status carries on from
+        // where it stopped. The player being open is the one reason to
+        // stay paused.
+        if (::musicPanel.isInitialized && musicPanel.expanded) return
+        resumeAutoAdvance()
     }
 
     override fun onPause() {

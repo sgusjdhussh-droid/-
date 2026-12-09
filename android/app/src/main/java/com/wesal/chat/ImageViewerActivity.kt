@@ -83,6 +83,11 @@ class ImageViewerActivity : AppCompatActivity() {
         }
         b.btnClose.setOnClickListener { finish() }
         b.btnSave.setOnClickListener { saveCurrentImage() }
+        // A preview (the picture of a status before it is published) is
+        // not something to put in the gallery.
+        if (intent.getBooleanExtra(EXTRA_HIDE_SAVE, false)) {
+            b.btnSave.visibility = View.GONE
+        }
     }
 
     private fun saveCurrentImage() {
@@ -104,5 +109,8 @@ class ImageViewerActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_IMAGE_PATH = "extra_image_path"
         const val EXTRA_META = "extra_meta"
+        /** Hides the "save to gallery" button (a preview is not a photo
+         *  the user wants to keep). */
+        const val EXTRA_HIDE_SAVE = "extra_hide_save"
     }
 }

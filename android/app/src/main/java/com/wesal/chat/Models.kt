@@ -496,6 +496,18 @@ data class StatusSocial(
 /** A group's public avatar fetched on demand (versioned, cached locally). */
 data class GroupAvatarInfo(val roomHash: String, val avatarVer: Long, val avatarB64: String)
 
+/**
+ * How many people opened a message, and which devices did it.
+ *
+ * The ids are device ids, never names: the server only knows the
+ * members of a room, and the app turns a device id into a name with
+ * the roster it already has.
+ */
+data class MessageViews(
+    val views: Int = 0,
+    val viewers: List<String> = emptyList()
+)
+
 data class StatusViewerInfo(
     val phoneHash: String,
     val displayName: String,

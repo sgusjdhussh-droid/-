@@ -30,9 +30,8 @@ object SupabaseApi {
         .build()
 
     /**
-     * The body of an RPC, written out in pieces: while the bytes go to
-     * the network the caller can show a real progress bar instead of a
-     * bar that only follows the clock.
+     * The serialized RPC body is written in chunks. This reports local
+     * request-body write progress, including encoded media, not server receipt.
      */
     private class ProgressRequestBody(
         private val bytes: ByteArray,
@@ -326,6 +325,109 @@ object SupabaseApi {
         }
         return when (val res = callRpc("wesal_react_message", body)) {
             is ApiResult.Success -> ApiResult.Success(res.data.optLong("rev", 0L))
+            is ApiResult.Error -> res
+        }
+    }
+
+    /**
+     * Records that I opened somebody else's message.
+     *
+     * The server counts one view per person per message, so the number
+     * it answers with is the number of PEOPLE who looked, not the number
+     * of times somebody scrolled past. My own message is refused by the
+     * server (`own_message`) — you do not "view" yourself.
+     */
+    suspend fun recordMessageView(
+        roomHash: String,
+        deviceId: String,
+        messageId: Long
+    ): ApiResult<MessageViews> {
+        val body = JSONObject().apply {
+            put("p_room_hash", roomHash)
+            put("p_device_id", deviceId)
+            put("p_message_id", messageId)
+        }
+        return when (val res = callRpc("wesal_message_view", body)) {
+            is ApiResult.Success -> ApiResult.Success(
+                MessageViews(
+                    views = res.data.optInt("views", 0),
+                    viewers = res.data.optJSONArray("viewers").toStringList()
+                )
+            )
+            is ApiResult.Error -> res
+        }
+    }
+
+    /**
+     * Records that I opened a WHOLE PAGE of messages in one request.
+     *
+     * The chat screen reads the visible page, not one message at a
+     * time: a screen full of pictures would otherwise fire forty
+     * requests before the user reads a word.
+     */
+    suspend fun recordMessageViews(
+        roomHash: String,
+        deviceId: String,
+        messageIds: List<Long>
+    ): ApiResult<Map<Long, Int>> {
+        if (messageIds.isEmpty()) return ApiResult.Success(emptyMap())
+        val arr = JSONArray()
+        for (id in messageIds.take(120)) arr.put(id)
+        val body = JSONObject().apply {
+            put("p_room_hash", roomHash)
+            put("p_device_id", deviceId)
+            put("p_message_ids", arr)
+        }
+        return when (val res = callRpc("wesal_message_view_many", body)) {
+            is ApiResult.Success -> {
+                val items = res.data.optJSONArray("items") ?: JSONArray()
+                val out = LinkedHashMap<Long, Int>()
+                for (i in 0 until items.length()) {
+                    val o = items.optJSONObject(i) ?: continue
+                    val id = o.optLong("message_id", 0L)
+                    if (id > 0L) out[id] = o.optInt("views", 0)
+                }
+                ApiResult.Success(out)
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
+    /**
+     * The view counters of a whole page of messages in ONE round trip.
+     *
+     * The chat screen asks for the visible page, not one message at a
+     * time: a screen full of pictures would otherwise fire forty
+     * requests before the user reads a word.
+     */
+    suspend fun messageViews(
+        roomHash: String,
+        deviceId: String,
+        messageIds: List<Long>
+    ): ApiResult<Map<Long, MessageViews>> {
+        if (messageIds.isEmpty()) return ApiResult.Success(emptyMap())
+        val arr = JSONArray()
+        for (id in messageIds.take(120)) arr.put(id)
+        val body = JSONObject().apply {
+            put("p_room_hash", roomHash)
+            put("p_device_id", deviceId)
+            put("p_message_ids", arr)
+        }
+        return when (val res = callRpc("wesal_message_views", body)) {
+            is ApiResult.Success -> {
+                val items = res.data.optJSONArray("items") ?: JSONArray()
+                val out = LinkedHashMap<Long, MessageViews>()
+                for (i in 0 until items.length()) {
+                    val o = items.optJSONObject(i) ?: continue
+                    val id = o.optLong("message_id", 0L)
+                    if (id <= 0L) continue
+                    out[id] = MessageViews(
+                        views = o.optInt("views", 0),
+                        viewers = o.optJSONArray("viewers").toStringList()
+                    )
+                }
+                ApiResult.Success(out)
+            }
             is ApiResult.Error -> res
         }
     }
@@ -1233,7 +1335,13 @@ object SupabaseApi {
         payloadEnc: String,
         keySalt: String,
         expiresHours: Int,
-        keys: List<StatusKeyInput>
+        keys: List<StatusKeyInput>,
+        /**
+         * The real progress of the upload: 0..1 of the bytes that
+         * actually left the phone. A status carries a whole picture, so
+         * a bar that only follows the clock would lie.
+         */
+        onProgress: ((Float) -> Unit)? = null
     ): ApiResult<Long> {
         val arr = JSONArray()
         for (k in keys) {
@@ -1250,7 +1358,7 @@ object SupabaseApi {
             put("p_expires_hours", expiresHours)
             put("p_keys", arr)
         }
-        return when (val res = callRpc("wesal_post_status", body)) {
+        return when (val res = callRpc("wesal_post_status", body, onProgress)) {
             is ApiResult.Success -> ApiResult.Success(res.data.optLong("id", 0L))
             is ApiResult.Error -> res
         }
@@ -1330,7 +1438,10 @@ object SupabaseApi {
                             about = u.optString("about", ""),
                             identityPubSpki = u.optString("identity_pub_spki", ""),
                             isOnline = u.optBoolean("is_online", false),
-                            lastSeenAtMs = TimeFormatter.parseIsoMs(u.optString("last_seen_at", "")),
+                            // Strict: a hidden last seen must never look
+                            // like "just now".
+                            lastSeenAtMs = TimeFormatter.parseIsoToMillisOrNull(u.optString("last_seen_at", ""))
+                                ?.takeIf { it > 0L } ?: 0L,
                             activeStatuses = u.optInt("active_statuses", 0)
                         )
                     )
@@ -1360,7 +1471,10 @@ object SupabaseApi {
                             about = u.optString("about", ""),
                             identityPubSpki = u.optString("identity_pub_spki", ""),
                             isOnline = u.optBoolean("is_online", false),
-                            lastSeenAtMs = TimeFormatter.parseIsoMs(u.optString("last_seen_at", "")),
+                            // Strict: a hidden last seen must never look
+                            // like "just now".
+                            lastSeenAtMs = TimeFormatter.parseIsoToMillisOrNull(u.optString("last_seen_at", ""))
+                                ?.takeIf { it > 0L } ?: 0L,
                             relation = u.optString("relation", "none"),
                             avatarB64 = u.optString("avatar_b64", "")
                         )
@@ -1593,7 +1707,11 @@ object SupabaseApi {
         about = u.optString("about", ""),
         identityPubSpki = u.optString("identity_pub_spki", ""),
         isOnline = u.optBoolean("is_online", false),
-        lastSeenAtMs = TimeFormatter.parseIsoMs(u.optString("last_seen_at", "")),
+        // The STRICT parser: the lenient one falls back to the local
+        // clock, which made the app show "last seen just now" for
+        // somebody who hid their last seen.
+        lastSeenAtMs = TimeFormatter.parseIsoToMillisOrNull(u.optString("last_seen_at", ""))
+            ?.takeIf { it > 0L } ?: 0L,
         roomHash = u.optString("room_hash", fallbackRoomHash).ifBlank { fallbackRoomHash },
         isFriend = u.optBoolean("is_friend", false),
         iBlocked = u.optBoolean("i_blocked", false),
@@ -1861,4 +1979,20 @@ object SupabaseApi {
             )
         }
     }
+}
+
+/**
+ * A JSON array of plain strings as a Kotlin list.
+ *
+ * A missing array is an empty list, not a crash: the server sends the
+ * field only when there is something in it.
+ */
+private fun JSONArray?.toStringList(): List<String> {
+    if (this == null) return emptyList()
+    val out = ArrayList<String>(length())
+    for (i in 0 until length()) {
+        val s = optString(i, "")
+        if (s.isNotBlank()) out.add(s)
+    }
+    return out
 }

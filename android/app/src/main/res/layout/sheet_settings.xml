@@ -175,6 +175,9 @@
                     </LinearLayout>
                     <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swAwayMode" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" />
                 </LinearLayout>
+                <!-- أرشفة كل المحادثات دفعة واحدة -->
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnArchiveAllChats" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="14dp" android:text="📥 أرشفة كل المحادثات" android:textColor="@color/brand_primary" android:textStyle="bold" app:cornerRadius="13dp" app:strokeColor="@color/brand_primary" app:strokeWidth="1.5dp" />
+                <TextView android:id="@+id/tvArchiveAllHint" style="@style/Widget.Wesal.SettingHint" android:text="كل المحادثات بتروح لقائمة المؤرشفة — متنسحش، وبتقدر ترجّعها في أي وقت." />
             </LinearLayout>
         </ScrollView>
 

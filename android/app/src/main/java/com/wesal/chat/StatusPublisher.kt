@@ -131,16 +131,32 @@ object StatusPublisher {
      */
     const val STATUS_LIFETIME_HOURS: Int = 12
 
+    /**
+     * How the publish is going.
+     *
+     * Progress reflects bytes written by OkHttp from the serialized RPC
+     * request body (including the encoded media), not an elapsed-time estimate.
+     * The request-body callback is not an acknowledgement from the server.
+     */
+    sealed interface PublishState {
+        /** Working on it: 0..100. */
+        data class Working(val percent: Int) : PublishState
+        /** It is on the server. */
+        data object Done : PublishState
+        /** It did not go through — the reason is in [message]. */
+        data class Failed(val message: String) : PublishState
+    }
+
     /** Encrypts and uploads the status for the chosen audience only. */
     fun publish(
         activity: AppCompatActivity,
         store: LocalStore,
         content: StatusContent,
         hours: Int = STATUS_LIFETIME_HOURS,
+        onProgress: (PublishState) -> Unit = {},
         onDone: (Boolean) -> Unit = {}
     ) {
         val myHash = store.getMyPhoneHash()
-        Toast.makeText(activity, "جاري نشر الحالة... ✨", Toast.LENGTH_SHORT).show()
         activity.lifecycleScope.launch {
             try {
                 val identity = store.getOrCreateIdentityEcdhPair()
@@ -216,20 +232,37 @@ object StatusPublisher {
                     wrapFor(hash, pub)?.let { keys.add(it) }
                 }
 
-                val res = SupabaseApi.postStatus(myHash, store.getAuthTokenHash(), payloadEnc, keySalt, hours, keys)
+                // The picture is the big part of the upload, so the
+                // progress follows the bytes that really went out.
+                onProgress(PublishState.Working(0))
+                val res = SupabaseApi.postStatus(
+                    myHash = myHash,
+                    authTokenHash = store.getAuthTokenHash(),
+                    payloadEnc = payloadEnc,
+                    keySalt = keySalt,
+                    expiresHours = hours,
+                    keys = keys,
+                    onProgress = { frac ->
+                        onProgress(PublishState.Working((frac * 100f).toInt().coerceIn(0, 99)))
+                    }
+                )
                 withContext(Dispatchers.Main) {
                     if (res is ApiResult.Success) {
                         store.addStatusArchive(content.kind, content.text, System.currentTimeMillis())
+                        onProgress(PublishState.Done)
                         Toast.makeText(activity, "تم نشر حالتك ✓", Toast.LENGTH_SHORT).show()
                         onDone(true)
                     } else {
-                        Toast.makeText(activity, "تعذر نشر الحالة", Toast.LENGTH_SHORT).show()
+                        val reason = (res as? ApiResult.Error)?.message?.takeIf { it.isNotBlank() }
+                            ?: "تعذر نشر الحالة"
+                        onProgress(PublishState.Failed(reason))
                         onDone(false)
                     }
                 }
             } catch (e: Throwable) {
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(activity, "تعذر نشر الحالة: ${e.message}", Toast.LENGTH_SHORT).show()
+                    val reason = e.message?.takeIf { it.isNotBlank() } ?: "تعذر نشر الحالة"
+                    onProgress(PublishState.Failed(reason))
                     onDone(false)
                 }
             }

@@ -298,6 +298,17 @@
                 android:textColor="@color/text_on_bubble_out_meta"
                 android:textSize="11.5sp"
                 android:textStyle="bold" />
+
+            <!-- 👁 how many people opened this message (server truth) -->
+            <TextView
+                android:id="@+id/tvViews"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:text="👁 0"
+                android:textColor="@color/text_on_bubble_out_meta"
+                android:textSize="10.5sp"
+                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 

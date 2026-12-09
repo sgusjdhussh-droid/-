@@ -32,7 +32,9 @@ class StatusMusicPanelController(
     private val artistView: TextView,
     private val artworkView: ImageView,
     private val barsView: MusicBarsView,
-    private val progressView: ProgressBar? = null
+    private val progressView: ProgressBar? = null,
+    /** The ✕ that hides the badge while the song keeps playing. */
+    private val btnHide: View? = null
 ) {
 
     private val state = StatusMusicPanelState()
@@ -69,6 +71,87 @@ class StatusMusicPanelController(
         progressView?.progress = 0
         syncPlayback()
     }
+
+    /**
+     * Starts the song of this status on its own.
+     *
+     * A status that carries a song is a music clip: it is supposed to
+     * be heard, not to be found. The player panel stays closed — the
+     * badge is there when the user wants the controls.
+     */
+    fun autoPlay() {
+        val t = track ?: return
+        if (playbackKey.isBlank()) return
+        playTrack(t)
+        syncPlayback()
+    }
+
+    /**
+     * The badge can be DRAGGED anywhere on the screen.
+     *
+     * The badge sits over the picture, and on some pictures it covers
+     * the thing the user came to see. A short drag moves it out of the
+     * way; a tap still opens the player.
+     */
+    fun installMovableBadge() {
+        var downRawX = 0f
+        var downRawY = 0f
+        var downX = 0f
+        var downY = 0f
+        var moved = false
+        badge.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downRawX = ev.rawX
+                    downRawY = ev.rawY
+                    downX = v.x
+                    downY = v.y
+                    moved = false
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.rawX - downRawX
+                    val dy = ev.rawY - downRawY
+                    if (!moved && (kotlin.math.abs(dx) > TOUCH_SLOP || kotlin.math.abs(dy) > TOUCH_SLOP)) {
+                        moved = true
+                    }
+                    if (moved) {
+                        val parent = v.parent as? View
+                        val maxX = (parent?.width ?: Int.MAX_VALUE).toFloat() - v.width
+                        val maxY = (parent?.height ?: Int.MAX_VALUE).toFloat() - v.height
+                        val targetX = (downX + dx).coerceIn(0f, maxX.coerceAtLeast(0f))
+                        val targetY = (downY + dy).coerceIn(0f, maxY.coerceAtLeast(0f))
+                        v.translationX = targetX - v.left
+                        v.translationY = targetY - v.top
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        // A plain tap: open or close the player.
+                        v.performClick()
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+    }
+
+    /**
+     * Hides the badge for good (this status): the song keeps playing,
+     * but nothing covers the picture any more.
+     */
+    fun hideBadge() {
+        badge.visibility = View.GONE
+        if (state.expanded) {
+            // Keep playback and expanded controls intact: the user can
+            // still control the track from the panel after hiding the badge.
+            // Only a later explicit panel toggle stops playback.
+        }
+    }
+
 
     /** The badge was tapped: show the player or put it away again. */
     fun toggle() {
@@ -167,5 +250,11 @@ class StatusMusicPanelController(
                 .withEndAction { panel.visibility = View.GONE }
                 .start()
         }
+    }
+
+    companion object {
+        /** How far a finger must travel before the badge is dragged
+         *  instead of tapped (in raw pixels). */
+        private const val TOUCH_SLOP = 14f
     }
 }

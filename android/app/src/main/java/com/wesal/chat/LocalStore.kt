@@ -923,6 +923,36 @@ class LocalStore(context: Context) {
         prefs.edit().putInt(KEY_STATUS_BUBBLE_COLOR + "_" + ownerHash, color).apply()
     }
 
+    // --- The colours of the status ring ---
+    /**
+     * The colours that turn around the ring of a status that was not
+     * watched yet.
+     *
+     * They are the user's: picked once, remembered on the device and
+     * used everywhere the ring appears. The list is stored as plain
+     * hex numbers joined by commas, so it survives an app update and
+     * a backup of the preferences.
+     */
+    fun getStatusRingPalette(): IntArray {
+        val raw = prefs.getString(KEY_STATUS_RING_PALETTE, "").orEmpty()
+        if (raw.isBlank()) return StatusRingDrawable.DEFAULT_PALETTE.copyOf()
+        val colors = raw.split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it != 0 }
+        if (colors.isEmpty()) return StatusRingDrawable.DEFAULT_PALETTE.copyOf()
+        return colors.toIntArray()
+    }
+
+    fun setStatusRingPalette(colors: IntArray) {
+        if (colors.isEmpty()) {
+            prefs.edit().remove(KEY_STATUS_RING_PALETTE).apply()
+            accountSettingChanged()
+            return
+        }
+        prefs.edit().putString(KEY_STATUS_RING_PALETTE, colors.joinToString(",")).apply()
+        accountSettingChanged()
+    }
+
     fun isHideTyping(): Boolean = prefs.getBoolean(KEY_HIDE_TYPING, false)
 
     fun setHideTyping(enabled: Boolean) {
@@ -1901,6 +1931,7 @@ class LocalStore(context: Context) {
         private const val KEY_HIDE_TYPING = "privacy_hide_typing"
         private const val KEY_SYNC_SPEED = "delivery_sync_speed"
         private const val KEY_STATUS_BUBBLE_COLOR = "status_bubble_color"
+        private const val KEY_STATUS_RING_PALETTE = "status_ring_palette_v1"
         private const val KEY_BLOCK_SCREEN_CAPTURE = "privacy_block_screen_capture"
         private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
         private const val KEY_SCHEDULED = "scheduled_messages_v1"

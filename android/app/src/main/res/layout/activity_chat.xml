@@ -271,6 +271,42 @@
         android:textStyle="bold"
         android:visibility="gone" />
 
+    <!-- Pinned message bar -->
+    <LinearLayout
+        android:id="@+id/pinnedBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/bg_banner"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="📌"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/tvPinnedText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
+        <ImageButton
+            android:id="@+id/btnUnpin"
+            style="@style/Widget.Wesal.IconButton"
+            android:contentDescription="إلغاء التثبيت"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
     <!-- Messages Area -->
     <FrameLayout
         android:layout_width="match_parent"
@@ -465,42 +501,6 @@
         android:textSize="14sp"
         android:visibility="gone" />
 
-    <!-- Pinned message bar -->
-    <LinearLayout
-        android:id="@+id/pinnedBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/bg_banner"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="8dp"
-        android:visibility="gone">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="📌"
-            android:textSize="15sp" />
-
-        <TextView
-            android:id="@+id/tvPinnedText"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp" />
-
-        <ImageButton
-            android:id="@+id/btnUnpin"
-            style="@style/Widget.Wesal.IconButton"
-            android:contentDescription="إلغاء التثبيت"
-            android:src="@drawable/ic_close" />
-    </LinearLayout>
-
     <!-- Persistent AI companion state -->
     <LinearLayout
         android:id="@+id/aiCompanionBar"
@@ -630,6 +630,8 @@
                     android:src="@drawable/ic_attach" />
             </LinearLayout>
 
+            <!-- AI is a group-only affordance: a private chat has no
+                 AI button next to the send/pin controls. -->
             <ImageButton
                 android:id="@+id/btnComposerAi"
                 android:layout_width="48dp"
@@ -638,7 +640,8 @@
                 android:background="@drawable/bg_icon_circle"
                 android:contentDescription="اسأل وصال AI"
                 android:padding="9dp"
-                android:src="@drawable/ic_ai" />
+                android:src="@drawable/ic_ai"
+                android:visibility="gone" />
 
             <ImageButton
                 android:id="@+id/btnSendOrMic"

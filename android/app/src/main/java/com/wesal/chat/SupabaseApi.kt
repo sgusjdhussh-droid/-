@@ -1082,6 +1082,49 @@ object SupabaseApi {
         }
     }
 
+    /**
+     * Removes a friend for good: the friendship goes away on the
+     * server, so the person does not come back with the next sync.
+     */
+    suspend fun removeFriend(
+        myPhoneHash: String,
+        authTokenHash: String,
+        targetPhoneHash: String
+    ): ApiResult<Boolean> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+            put("p_target_phone_hash", targetPhoneHash)
+        }
+        return when (val res = callRpc("wesal_remove_friend", body)) {
+            is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("ok", false))
+            is ApiResult.Error -> res
+        }
+    }
+
+    /** The people that were removed — they stay out of the friends list. */
+    suspend fun listRemovedFriends(
+        myPhoneHash: String,
+        authTokenHash: String
+    ): ApiResult<Set<String>> {
+        val body = JSONObject().apply {
+            put("p_phone_hash", myPhoneHash)
+            put("p_auth_token_hash", authTokenHash)
+        }
+        return when (val res = callRpc("wesal_list_removed_friends", body)) {
+            is ApiResult.Success -> {
+                val arr = res.data.optJSONArray("removed") ?: JSONArray()
+                val out = LinkedHashSet<String>()
+                for (i in 0 until arr.length()) {
+                    val h = arr.optString(i)
+                    if (h.isNotBlank()) out.add(h)
+                }
+                ApiResult.Success(out)
+            }
+            is ApiResult.Error -> res
+        }
+    }
+
     /** Privacy: hide/show my last-seen & online state for everyone (enforced server-side). */
     suspend fun setPrivacy(
         myPhoneHash: String,

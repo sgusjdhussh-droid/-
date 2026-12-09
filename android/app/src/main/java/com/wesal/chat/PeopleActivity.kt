@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wesal.chat.databinding.ActivityPeopleBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,7 +44,8 @@ class PeopleActivity : AppCompatActivity() {
     private val friendsAdapter = PeopleAdapter(
         onAction = {},
         onChat = { row -> peopleByHash[row.id]?.let { openDm(it) } },
-        onRowClick = { row -> peopleByHash[row.id]?.let { openDm(it) } }
+        onRowClick = { row -> peopleByHash[row.id]?.let { openDm(it) } },
+        onRowLongClick = { row -> showFriendActions(row); true }
     )
 
     // ---- discover tab state ----
@@ -212,7 +214,13 @@ class PeopleActivity : AppCompatActivity() {
 
     private fun renderFriends() {
         val rooms = store.getRooms()
-            .filter { !it.isGroup && it.partnerPhoneHash.isNotBlank() && !store.isHiddenContact(it.partnerPhoneHash) }
+            .filter {
+                !it.isGroup && it.partnerPhoneHash.isNotBlank() &&
+                    !store.isHiddenContact(it.partnerPhoneHash) &&
+                    // A friend that was removed for good does not come
+                    // back into the list.
+                    !store.isRemovedFriend(it.partnerPhoneHash)
+            }
             .sortedByDescending { maxOf(it.lastMessageAt, it.createdAt) }
         peopleByHash.clear()
         val rows = rooms.map { room ->
@@ -233,6 +241,9 @@ class PeopleActivity : AppCompatActivity() {
                     room.lastPreview.isNotBlank() -> room.lastPreview
                     else -> room.partnerAbout
                 },
+                // The strength of the relationship: it rises with the
+                // volume of the conversation.
+                extra = relationshipLabel(room.roomHash),
                 seed = room.partnerPhoneHash,
                 avatarLetter = room.avatarLetter(),
                 avatarB64 = store.getAvatarEntry(room.partnerPhoneHash)?.second.orEmpty(),
@@ -248,6 +259,25 @@ class PeopleActivity : AppCompatActivity() {
             "اكتشف أصدقاء"
         ) { selectTab(b.tabDiscoverPpl) }
         b.emptyFriends.root.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    /**
+     * The strength of the relationship with this person — it rises with
+     * the volume of the conversation.
+     */
+    private fun relationshipLabel(roomHash: String): String? {
+        val cached = runCatching { store.loadCachedMessages(roomHash) }.getOrDefault(emptyList())
+        if (cached.isEmpty()) return null
+        val result = RelationshipScore.compute(
+            cached.map {
+                RelationshipScore.Message(
+                    mine = it.senderDeviceId == store.getOrCreateDeviceId(),
+                    at = it.createdAtMs
+                )
+            },
+            System.currentTimeMillis()
+        )
+        return "💞 ${result.score}% — ${result.label()}"
     }
 
     private fun loadRequests() {
@@ -453,10 +483,12 @@ class PeopleActivity : AppCompatActivity() {
 
     private fun renderDiscover(query: String) {
         val q = query.trim()
+        // The people that were removed are not in the directory any more.
+        val visibleUsers = allUsers.filter { !store.isRemovedFriend(it.phoneHash) }
         val byRelation = when (discoverFilter) {
-            1 -> allUsers.filter { it.relation == "friends" }
-            2 -> allUsers.filter { it.relation != "friends" }
-            else -> allUsers
+            1 -> visibleUsers.filter { it.relation == "friends" }
+            2 -> visibleUsers.filter { it.relation != "friends" }
+            else -> visibleUsers
         }
         val filtered = if (q.isBlank()) byRelation else byRelation.filter {
             it.displayName.contains(q, ignoreCase = true) || it.about.contains(q, ignoreCase = true)
@@ -636,6 +668,103 @@ class PeopleActivity : AppCompatActivity() {
                 Toast.makeText(this@PeopleActivity, "تعذر فتح المحادثة — اتأكد من الإنترنت", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    /**
+     * The actions of a friend: the removal takes the friendship away
+     * for good — the person does not come back with the next sync.
+     */
+    private fun showFriendActions(row: PersonRow) {
+        val name = row.title
+        MaterialAlertDialogBuilder(this)
+            .setTitle(name)
+            .setItems(
+                arrayOf(
+                    "💬 افتح المحادثة",
+                    "🗑 إزالة الصداقة نهائيًا",
+                    "🙈 إخفاء من القائمة",
+                    "🚫 حظر الاتصال"
+                )
+            ) { _, which ->
+                when (which) {
+                    0 -> peopleByHash[row.id]?.let { openDm(it) }
+                    1 -> confirmRemoveFriend(row)
+                    2 -> {
+                        store.setHiddenContact(row.id, true)
+                        renderFriends()
+                        Toast.makeText(this, "اتخفت من القائمة 🙈", Toast.LENGTH_SHORT).show()
+                    }
+                    3 -> confirmBlockFriend(row)
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** The removal of a friend — for good, on the server and here. */
+    private fun confirmRemoveFriend(row: PersonRow) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🗑 إزالة ${row.title}")
+            .setMessage(
+                "الصداقة هتتشال نهائيًا. مش هيبان في أصدقائك تاني، ومش هيقدر يبعتلك طلب صداقة من غير ما تقبله — حتى لو نسيت الرقم؟ لو عايز تمنعه من الوصول ليك خالص، استخدم «حظر الاتصال» بدل الحذف."
+            )
+            .setPositiveButton("إزالة نهائي") { _, _ -> removeFriendNow(row.id) }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun removeFriendNow(phoneHash: String) {
+        lifecycleScope.launch {
+            // The server first: the friendship goes away there, so it
+            // does not come back with the next sync.
+            val remote = SupabaseApi.removeFriend(
+                store.getMyPhoneHash(),
+                store.getAuthTokenHash(),
+                phoneHash
+            )
+            // And here: the person stays out of every list.
+            store.addRemovedFriend(phoneHash)
+            store.setHiddenContact(phoneHash, true)
+            peopleByHash.remove(phoneHash)
+            renderFriends()
+            renderDiscover(b.etDiscoverSearch.text?.toString().orEmpty())
+            loadRequests()
+            Toast.makeText(
+                this@PeopleActivity,
+                if (remote is ApiResult.Success) {
+                    "اتشال ${rowTitle(phoneHash)} نهائيًا 🗑"
+                } else {
+                    "اتشال من قوائمك — والسيرفر هيتحدّث أول ما يوصلك نت"
+                },
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun rowTitle(phoneHash: String): String =
+        peopleByHash[phoneHash]?.displayName ?: store.getCustomName(phoneHash).ifBlank { "الصاحب" }
+
+    /** The block of a friend: he may not talk to me any more. */
+    private fun confirmBlockFriend(row: PersonRow) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🚫 حظر ${row.title}")
+            .setMessage("مش هيقدر يبعتلك ولا يرد عليك. وتقدر ترفع الحظر وقت ما تحب.")
+            .setPositiveButton("حظر") { _, _ ->
+                lifecycleScope.launch {
+                    SupabaseApi.setBlock(
+                        store.getMyPhoneHash(),
+                        store.getAuthTokenHash(),
+                        row.id,
+                        true
+                    )
+                    store.addRemovedFriend(row.id)
+                    store.setHiddenContact(row.id, true)
+                    renderFriends()
+                    Toast.makeText(this@PeopleActivity, "اتحظر 🚫", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()

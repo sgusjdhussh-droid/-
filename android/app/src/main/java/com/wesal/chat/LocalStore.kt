@@ -1055,6 +1055,64 @@ class LocalStore(context: Context) {
         emptyList()
     }
 
+    // --- The pinned conversations ---
+    /**
+     * The conversations that are pinned: they stay at the top of the
+     * list, whatever happened since. ANY conversation can be pinned —
+     * not only the ones with a special message.
+     */
+    fun getPinnedChats(): Set<String> {
+        return try {
+            val arr = org.json.JSONArray(prefs.getString(KEY_PINNED_CHATS, "[]"))
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        } catch (_: Throwable) { emptySet() }
+    }
+
+    fun isChatPinned(roomHash: String): Boolean =
+        roomHash.isNotBlank() && getPinnedChats().contains(roomHash)
+
+    fun setChatPinned(roomHash: String, pinned: Boolean) {
+        if (roomHash.isBlank()) return
+        val set = getPinnedChats().toMutableSet()
+        if (pinned) set.add(roomHash) else set.remove(roomHash)
+        val arr = org.json.JSONArray()
+        for (h in set) arr.put(h)
+        prefs.edit().putString(KEY_PINNED_CHATS, arr.toString()).apply()
+    }
+
+    // --- The people that were removed for good ---
+    /**
+     * The friends that were removed. They stay out of the friends
+     * list, out of the suggestions and out of the chats list — a
+     * removed friend does not come back.
+     */
+    fun getRemovedFriends(): Set<String> {
+        return try {
+            val arr = org.json.JSONArray(prefs.getString(KEY_REMOVED_FRIENDS, "[]"))
+            (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        } catch (_: Throwable) { emptySet() }
+    }
+
+    fun isRemovedFriend(phoneHash: String): Boolean =
+        phoneHash.isNotBlank() && getRemovedFriends().contains(phoneHash)
+
+    fun addRemovedFriend(phoneHash: String) {
+        if (phoneHash.isBlank()) return
+        val set = getRemovedFriends().toMutableSet()
+        set.add(phoneHash)
+        val arr = org.json.JSONArray()
+        for (h in set) arr.put(h)
+        prefs.edit().putString(KEY_REMOVED_FRIENDS, arr.toString()).apply()
+    }
+
+    fun removeRemovedFriend(phoneHash: String) {
+        val set = getRemovedFriends().toMutableSet()
+        if (!set.remove(phoneHash)) return
+        val arr = org.json.JSONArray()
+        for (h in set) arr.put(h)
+        prefs.edit().putString(KEY_REMOVED_FRIENDS, arr.toString()).apply()
+    }
+
     // --- My own names for friends (local override, never sent anywhere) ---
     fun getCustomName(phoneHash: String): String {
         if (phoneHash.isBlank()) return ""
@@ -1780,6 +1838,8 @@ class LocalStore(context: Context) {
         private const val KEY_LAST_PHONE_INPUT = "last_phone_input"
         private const val KEY_FRIEND_SUGGESTIONS = "friend_suggestions_cache"
         private const val KEY_ACCEPTED_FRIENDS = "accepted_friends_cache"
+        private const val KEY_REMOVED_FRIENDS = "removed_friends_cache"
+        private const val KEY_PINNED_CHATS = "pinned_chats_cache"
         private const val KEY_AUTH_TOKEN = "account_auth_token"
         private const val KEY_ID_PRIV = "identity_ecdh_priv"
         private const val KEY_ID_PUB = "identity_ecdh_pub"

@@ -16,13 +16,17 @@ data class PersonRow(
     val avatarB64: String = "",
     val actionLabel: String? = null,
     val actionEnabled: Boolean = true,
-    val chatLabel: String? = "✉️ ابعت رسالة"
+    val chatLabel: String? = "✉️ ابعت رسالة",
+    /** A short extra line under the subtitle (the relationship score). */
+    val extra: String? = null
 )
 
 class PeopleAdapter(
     private val onAction: (PersonRow) -> Unit,
     private val onChat: (PersonRow) -> Unit,
-    private val onRowClick: (PersonRow) -> Unit = {}
+    private val onRowClick: (PersonRow) -> Unit = {},
+    /** A long press on the row — the place of the deeper actions. */
+    private val onRowLongClick: (PersonRow) -> Boolean = { false }
 ) : RecyclerView.Adapter<PeopleAdapter.VH>() {
 
     companion object {
@@ -50,6 +54,12 @@ class PeopleAdapter(
         val b = holder.b
         b.tvPersonName.text = row.title
         b.tvPersonSub.text = row.subtitle
+        if (row.extra.isNullOrBlank()) {
+            b.tvPersonExtra.visibility = View.GONE
+        } else {
+            b.tvPersonExtra.visibility = View.VISIBLE
+            b.tvPersonExtra.text = row.extra
+        }
         b.tvPersonAvatar.text = row.avatarLetter
         UiKit.avatarGradient(b.tvPersonAvatar, row.seed)
         val bmp = if (row.avatarB64.isNotBlank()) {
@@ -87,5 +97,10 @@ class PeopleAdapter(
         Motion.pressable(b.btnPersonAction)
         Motion.pressable(b.btnPersonChat)
         b.root.setOnClickListener { onRowClick(row) }
+        b.root.setOnLongClickListener {
+            val handled = onRowLongClick(row)
+            if (handled) Motion.pop(b.root)
+            handled
+        }
     }
 }

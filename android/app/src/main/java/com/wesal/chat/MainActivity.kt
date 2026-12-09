@@ -1730,6 +1730,7 @@ class MainActivity : AppCompatActivity() {
                     // Discovers brand-new phone DMs/friends even when the list
                     // is still empty, and refreshes previews/unread counts.
                     DeliveryCoordinator.deliverNow(this@MainActivity, store)
+                    syncRemovedFriends()
                     refreshRoomsUi()
                     refreshStatuses()
                     // Away replies are inserted by the server itself now.
@@ -1737,6 +1738,36 @@ class MainActivity : AppCompatActivity() {
                 }
                 // Data saver also slows the home poll down.
                 delay(DeliveryPolicy.homeIntervalMs(store.isDataSaver(), store.getSyncSpeed()))
+            }
+        }
+    }
+
+    /**
+     * The friends that were removed on another device of mine: they
+     * stay out of every list here as well.
+     */
+    private var lastRemovedSyncAtMs = 0L
+
+    private fun syncRemovedFriends() {
+        if (!store.isPhoneRegistered()) return
+        val now = System.currentTimeMillis()
+        // Once every two minutes is enough: the removal is rare, and
+        // the list of the friends is not on the hot path.
+        if (now - lastRemovedSyncAtMs < 120_000L) return
+        lastRemovedSyncAtMs = now
+        lifecycleScope.launch {
+            when (val res = SupabaseApi.listRemovedFriends(store.getMyPhoneHash(), store.getAuthTokenHash())) {
+                is ApiResult.Success -> {
+                    var changed = false
+                    for (hash in res.data) {
+                        if (!store.isRemovedFriend(hash)) {
+                            store.addRemovedFriend(hash)
+                            changed = true
+                        }
+                    }
+                    if (changed) refreshRoomsUi()
+                }
+                is ApiResult.Error -> Unit
             }
         }
     }
@@ -1796,7 +1827,7 @@ class MainActivity : AppCompatActivity() {
             val custom = store.getCustomName(room.partnerPhoneHash)
             MaterialAlertDialogBuilder(this)
                 .setTitle(room.effectiveTitle())
-                .setItems(arrayOf("✏️ تسمية الصديق باسم من عندي", "🙈 إخفاء المحادثة والصديق", if (store.isChatLocked(room.roomHash)) "🔓 فك قفل المحادثة" else "🔒 قفل المحادثة برمز سري", "🔐 معلومات التشفير", if (room.archived) "📤 إلغاء أرشفة المحادثة" else "📥 أرشفة المحادثة", "🚪 مغادرة وحذف المحادثة")) { _, which ->
+                .setItems(arrayOf("✏️ تسمية الصديق باسم من عندي", "🙈 إخفاء المحادثة والصديق", if (store.isChatLocked(room.roomHash)) "🔓 فك قفل المحادثة" else "🔒 قفل المحادثة برمز سري", if (store.isChatPinned(room.roomHash)) "📌 إلغاء تثبيت المحادثة" else "📌 تثبيت المحادثة", "🔐 معلومات التشفير", if (room.archived) "📤 إلغاء أرشفة المحادثة" else "📥 أرشفة المحادثة", "🚪 مغادرة وحذف المحادثة")) { _, which ->
                     when (which) {
                         0 -> promptRenameFriend(room, custom)
                         1 -> {
@@ -1829,9 +1860,19 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                        3 -> showAutoPairedInfoDialog(room)
-                        4 -> toggleArchiveRoom(room)
-                        5 -> confirmLeaveRoom(room)
+                        3 -> {
+                            val nowPinned = !store.isChatPinned(room.roomHash)
+                            store.setChatPinned(room.roomHash, nowPinned)
+                            applyRoomFilter()
+                            Toast.makeText(
+                                this,
+                                if (nowPinned) "اتثبتت فوق 📌" else "اتشالت التثبيت",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        4 -> showAutoPairedInfoDialog(room)
+                        5 -> toggleArchiveRoom(room)
+                        6 -> confirmLeaveRoom(room)
                     }
                 }
                 .show()
@@ -2030,7 +2071,10 @@ class MainActivity : AppCompatActivity() {
         if (!::b.isInitialized) return
         val existing = store.getRooms().map { it.partnerPhoneHash }.toSet()
         val fresh = matches.filter {
-            it.user.phoneHash !in existing && !it.user.blockedMe && it.user.identityPubSpki.isNotBlank()
+            it.user.phoneHash !in existing && !it.user.blockedMe && it.user.identityPubSpki.isNotBlank() &&
+                // A friend that was removed for good is not suggested
+                // any more.
+                !store.isRemovedFriend(it.user.phoneHash)
         }
         if (fresh.isEmpty()) {
             b.friendsSuggestionsBox.visibility = View.GONE
@@ -3734,6 +3778,8 @@ class MainActivity : AppCompatActivity() {
         val visible = allRooms
             .filter { it.archived == showingArchivedRooms }
             .filter { it.isGroup || it.partnerPhoneHash.isBlank() || !store.isHiddenContact(it.partnerPhoneHash) }
+            // A friend that was removed for good does not come back.
+            .filter { it.isGroup || it.partnerPhoneHash.isBlank() || !store.isRemovedFriend(it.partnerPhoneHash) }
             // Chats are private only; the groups live in their own screen.
             .let { HomeRooms.privateChats(it) }
             .map { room ->
@@ -3746,8 +3792,11 @@ class MainActivity : AppCompatActivity() {
                 (!store.isChatLocked(it.roomHash) && it.lastPreview.contains(q, ignoreCase = true)) ||
                 it.partnerPhoneDisplay.contains(q)
         }
-        adapter.submitList(filtered)
-        filteredRoomsCount = filtered.size
+        // A pinned conversation stays at the top of the list.
+        val pinned = store.getPinnedChats()
+        val ordered = filtered.sortedByDescending { it.roomHash in pinned }
+        adapter.submitList(ordered)
+        filteredRoomsCount = ordered.size
         updateRoomsVisibility()
     }
 

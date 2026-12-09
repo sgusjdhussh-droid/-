@@ -130,6 +130,12 @@ class RoomsAdapter(
             if (room.partnerOnline) UiKit.startPulse(b.viewOnline) else UiKit.stopPulse(b.viewOnline)
 
             val store = storeProvider?.invoke()
+            // The pin: the conversation stays at the top of the list.
+            b.tvPinned.visibility = if (store?.isChatPinned(room.roomHash) == true) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
             val preview = when {
                 // A locked chat shows nothing of its content in the
                 // recents — only that there is something there.

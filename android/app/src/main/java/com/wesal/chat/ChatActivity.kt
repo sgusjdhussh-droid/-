@@ -628,6 +628,10 @@ class ChatActivity : AppCompatActivity() {
             }
             menu.menu.add(0, 6, 5, disappearText)
             menu.menu.add(0, 11, 6, if (store.isChatLocked(room.roomHash)) "🔓 فك قفل المحادثة" else "🔒 قفل المحادثة برمز سري")
+            // ANY conversation can be pinned — it stays at the top of
+            // the list.
+            menu.menu.add(0, 16, 6, if (store.isChatPinned(room.roomHash)) "📌 إلغاء تثبيت المحادثة" else "📌 تثبيت المحادثة")
+            menu.menu.add(0, 17, 6, "💞 قوة العلاقة")
             if (isPhoneDm) {
                 val blockText = if (room.iBlocked) "🔓 إلغاء الحظر" else "🔒 حظر الاتصال"
                 menu.menu.add(0, 5, 7, blockText)
@@ -655,11 +659,49 @@ class ChatActivity : AppCompatActivity() {
                     13 -> if (store.isAiCompanionEnabled(room.roomHash)) confirmStopAiCompanion() else confirmStartAiCompanion()
                     14 -> confirmExportChat()
                     15 -> toggleFocusReply()
+                    16 -> {
+                        val nowPinned = !store.isChatPinned(room.roomHash)
+                        store.setChatPinned(room.roomHash, nowPinned)
+                        Toast.makeText(
+                            this,
+                            if (nowPinned) "اتثبتت فوق 📌" else "اتشالت التثبيت",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    17 -> showRelationshipScore()
                 }
                 true
             }
             menu.show()
         }
+    }
+
+    /**
+     * The strength of the relationship with this person: it rises with
+     * the volume of the conversation.
+     */
+    private fun showRelationshipScore() {
+        val cached = runCatching { store.loadCachedMessages(room.roomHash) }.getOrDefault(emptyList())
+        val now = System.currentTimeMillis()
+        val result = RelationshipScore.compute(
+            cached.map { RelationshipScore.Message(mine = it.senderDeviceId == deviceId, at = it.createdAtMs) },
+            now
+        )
+        if (cached.isEmpty()) {
+            Toast.makeText(this, "لسه مفيش كلام بينكم — ابدأ محادثة 💬", Toast.LENGTH_SHORT).show()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("💞 قوة العلاقة")
+            .setMessage(
+                "${result.score}% — ${result.label()}\n\n" +
+                    "💬 عدد الرسائل: ${result.messages}\n" +
+                    "📅 مع بعض من: ${result.days} يوم\n" +
+                    "⚖️ التوازن: ${result.balance}%\n\n" +
+                    "كل ما الكلام يزيد، العلاقات تقوى."
+            )
+            .setPositiveButton("تمام", null)
+            .show()
     }
 
     private var lastTypingVisible: Boolean = false

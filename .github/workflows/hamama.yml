@@ -10,6 +10,13 @@ on:
       - 'web-admin/**'
       - 'android/hamama/**'
       - 'android/settings.gradle.kts'
+      # The deployment is generated from server/, so a change there that is not
+      # rebuilt here would leave production running old code.
+      - 'deploy/**'
+      - 'api/**'
+      - 'scripts/verify-remote.mjs'
+      - 'vercel.json'
+      - 'render.yaml'
       - '.github/workflows/hamama.yml'
   pull_request:
     paths:

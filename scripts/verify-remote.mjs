@@ -151,8 +151,9 @@ try {
 
   // ── 1. Is there an HTTPS server, and is it really on the database? ──────────
   const health = await json('/health');
+  const where = /^https:\/\//.test(base) ? 'from the public internet' : 'locally';
   if (health.status === 200 && health.body.ok === true) {
-    ok('HTTPS /health reachable from the internet', `HTTP ${health.status}`);
+    ok(`/health reachable ${where}`, `HTTP ${health.status}`);
   } else {
     bad('/health', `HTTP ${health.status} ${JSON.stringify(health.body).slice(0, 160)}`);
   }

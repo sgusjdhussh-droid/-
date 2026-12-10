@@ -5563,7 +5563,8 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /** Downscales to a 512px square JPEG, base64 (same recipe as profile photos). */
-    private fun prepareGroupPhoto(uri: android.net.Uri): String? = try {
+    private fun prepareGroupPhoto(uri: android.net.Uri): String? {
+        return try {
         // مقاسات مُعاينة أولاً — فك صورة كاملة (عشرات الميجابايت) كان
         // يجمّد الشاشة ويخطر بـ OOM.
         val boundsOpts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -5591,7 +5592,8 @@ class ChatActivity : AppCompatActivity() {
         val out = java.io.ByteArrayOutputStream()
         square.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
         android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
-    } catch (_: Throwable) { null }
+        } catch (_: Throwable) { null }
+    }
 
     // ------- per-chat theme (wallpaper + bubble colors) -------
 

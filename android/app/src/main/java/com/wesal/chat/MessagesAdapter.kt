@@ -591,9 +591,10 @@ class MessagesAdapter(
                 "🔒 رسالة مقفلة — اضغط لعرض"
             }
             bubble.setOnClickListener {
-                val pos = bindingAdapterPosition
                 revealedIds.add(lockKey(m))
-                if (pos != RecyclerView.NO_POSITION) notifyItemChanged(pos)
+                // هذه الدالة خارج ViewHolder — إعادة رسم القائمة كاملة
+                // نادرة (لمسة كشف واحدة) وآمنة.
+                notifyDataSetChanged()
             }
             bubble.setOnLongClickListener(null)
             return

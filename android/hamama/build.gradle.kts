@@ -13,16 +13,31 @@ android {
         applicationId = "app.hamama"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // versionCode is overridden by CI from the run number so every sideloaded
+        // build can be told apart in `adb shell dumpsys package app.hamama.debug`.
+        versionCode = (project.findProperty("hamama.versionCode") as String?)?.toInt() ?: 1
+        versionName = (project.findProperty("hamama.versionName") as String?) ?: "0.1.0"
 
         vectorDrawables.useSupportLibrary = true
 
-        // Default to the emulator's view of the host machine. Point this at the
-        // deployed API for a release build:
-        //   ./gradlew assembleRelease -Phamama.apiBase=https://api.hamama.app
-        val apiBase = (project.findProperty("hamama.apiBase") as String?)
-            ?: "http://10.0.2.2:8787"
+        // Where the app looks for the API.
+        //
+        // The default is the emulator's alias for the host machine, which is
+        // right for a developer and meaningless on a phone. A sideloadable build
+        // must say where the server is:
+        //   ./gradlew :hamama:assembleDebug -Phamama.apiBase=https://api.example.com
+        //
+        // A release build refuses to guess: an unset API base is a build error,
+        // not a silent pointer at localhost.
+        val apiBaseProp = project.findProperty("hamama.apiBase") as String?
+        val isRelease = gradle.startParameter.taskNames.any { it.contains("Release", true) }
+        if (isRelease && apiBaseProp == null) {
+            throw GradleException(
+                "Release builds need a server: pass -Phamama.apiBase=https://... " +
+                    "An APK that points at 10.0.2.2 is an APK that cannot reach anything."
+            )
+        }
+        val apiBase = apiBaseProp ?: "http://10.0.2.2:8787"
         buildConfigField("String", "API_BASE", "\"$apiBase\"")
     }
 

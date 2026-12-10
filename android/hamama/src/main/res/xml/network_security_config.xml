@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Release posture: no cleartext, ever. The shipped app talks to an HTTPS API and
+  nothing else, so a downgrade attack has nothing to downgrade to.
+
+  src/debug/res/xml/network_security_config.xml overrides this file for debug
+  builds only, so a developer can point a phone at a LAN server without those
+  permissions ever reaching a release APK.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

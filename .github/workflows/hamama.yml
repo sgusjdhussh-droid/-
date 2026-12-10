@@ -18,6 +18,11 @@ on:
       - 'android/hamama/**'
       - '.github/workflows/hamama.yml'
   workflow_dispatch:
+    inputs:
+      api_base:
+        description: 'API base URL the APK should talk to (https://... ). Empty = emulator default.'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -97,6 +102,8 @@ jobs:
     name: Android — assemble & upload APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
 
@@ -109,13 +116,79 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      # Where should the app look for its server? Artifact uploads live on a
+      # host the build environment cannot reach, so the APK is published as a
+      # Release asset instead: a permanent, direct-download URL.
+      #
+      # workflow_dispatch can supply a real API base. Without one the build keeps
+      # the emulator default and is honest about it in the release notes, because
+      # an APK that silently points at 10.0.2.2 would install and then fail.
+      - name: Resolve API base
+        id: api
+        env:
+          INPUT_API_BASE: ${{ inputs.api_base }}
+        run: |
+          if [ -n "$INPUT_API_BASE" ]; then
+            echo "value=$INPUT_API_BASE" >> "$GITHUB_OUTPUT"
+            echo "Using supplied API base: $INPUT_API_BASE"
+          else
+            echo "value=http://10.0.2.2:8787" >> "$GITHUB_OUTPUT"
+            echo "::warning::No api_base supplied — APK points at the emulator host (10.0.2.2) and will not reach a server on a real phone."
+          fi
+
       - name: Build debug APK
         working-directory: android
-        run: gradle :hamama:assembleDebug --no-daemon --stacktrace
+        run: |
+          gradle :hamama:assembleDebug --no-daemon --stacktrace \
+            -Phamama.apiBase='${{ steps.api.outputs.value }}' \
+            -Phamama.versionCode=${{ github.run_number }} \
+            -Phamama.versionName='0.1.${{ github.run_number }}'
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v5
         with:
           name: hamama-debug-apk
           path: android/hamama/build/outputs/apk/debug/*.apk
           retention-days: 14
+
+      - name: Rename APK
+        id: apk
+        working-directory: android/hamama/build/outputs/apk/debug
+        run: |
+          SRC=$(ls *.apk | head -1)
+          OUT="Hamama-0.1.${{ github.run_number }}.apk"
+          cp "$SRC" "$OUT"
+          echo "path=$PWD/$OUT" >> "$GITHUB_OUTPUT"
+          echo "name=$OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Publish APK to a Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API_BASE: ${{ steps.api.outputs.value }}
+          APK_PATH: ${{ steps.apk.outputs.path }}
+          APK_NAME: ${{ steps.apk.outputs.name }}
+          RUN_NUMBER: ${{ github.run_number }}
+          SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          TAG="apk-$RUN_NUMBER"
+          {
+            echo "Sideloadable debug build of Hamama, built from \`${SHA:0:7}\` on \`$REF_NAME\`."
+            echo
+            echo "**Install:** enable \"install unknown apps\" for your browser or file manager, then open \`$APK_NAME\`. Requires Android 7.0 (API 24) or newer."
+            echo
+            echo "**Server:** \`$API_BASE\`"
+            if [ "$API_BASE" = "http://10.0.2.2:8787" ]; then
+              echo
+              echo "> This build points at \`10.0.2.2\`, which only resolves inside an Android emulator. On a physical phone it will open, show the intro, and fail to connect. Re-run the workflow with an \`api_base\` input to get a build that talks to a real server."
+            fi
+            echo
+            echo "Debug-signed, not for distribution."
+          } > notes.md
+          gh release create "$TAG" "$APK_PATH" \
+            --title "Hamama APK — build $RUN_NUMBER" \
+            --notes-file notes.md \
+            --target "$SHA" \
+            || gh release upload "$TAG" "$APK_PATH" --clobber
+          echo "### Download" >> "$GITHUB_STEP_SUMMARY"
+          gh release view "$TAG" --json url -q .url >> "$GITHUB_STEP_SUMMARY"

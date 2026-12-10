@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DEBUG ONLY. This file exists only in debug builds and overrides the strict
+  config in src/main.
+
+  A debug build has to reach a server that is not deployed yet: the emulator's
+  host alias (10.0.2.2), or a laptop on the same Wi-Fi (192.168.x.x, 10.x.x.x).
+  Both are plain HTTP, and the manifest sets usesCleartextTraffic="false", so
+  without this every request dies with a cleartext error.
+
+  Cleartext is permitted here and nowhere else. It never reaches a release APK.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

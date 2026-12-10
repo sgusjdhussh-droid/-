@@ -213,7 +213,9 @@ object AiCompanionEngine {
             // human's "last seen" and must not mark the chat as read:
             // otherwise the partner would think the operator is sitting
             // in that conversation right now.
-            presence = carriesHumanPresence(aiMessage)
+            presence = carriesHumanPresence(aiMessage),
+            phoneHash = store.getMyPhoneHash(),
+            authTokenHash = store.getAuthTokenHash()
         )
         if (sent is ApiResult.Success) {
             val saved = aiMessage.copy(

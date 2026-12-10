@@ -28,8 +28,10 @@ import kotlinx.coroutines.withContext
  * picks one more picture and the bar at the bottom sends them all at
  * once.
  *
- * The gallery needs the photos permission; when it is refused the
- * system photo picker is used instead — the sheet never blocks.
+ * No permission prompt lives in here: without the photos permission
+ * the grid simply hides itself and the «المعرض» action opens the
+ * system photo picker, which needs no permission at all. (The old
+ * «اسمح…/السماح» box could freeze the whole sheet — it is gone.)
  */
 object MediaAttachSheet {
 
@@ -54,8 +56,7 @@ object MediaAttachSheet {
         onCamera: () -> Unit,
         onPickImage: (Uri) -> Unit,
         onPickVideo: (Uri) -> Unit,
-        onPickMany: (List<Uri>) -> Unit,
-        onRequestPermission: () -> Unit
+        onPickMany: (List<Uri>) -> Unit
     ) {
         val density = activity.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
@@ -148,27 +149,6 @@ object MediaAttachSheet {
         selectBar.addView(sendBtn)
         root.addView(selectBar)
 
-        val permissionBox = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-            visibility = View.GONE
-        }
-        permissionBox.addView(TextView(activity).apply {
-            text = "اسمح بالوصول للمعرض تشوف صورك الأخيرة — أو استخدم منتقي النظام"
-            textSize = 12.5f
-            gravity = Gravity.CENTER
-            setTextColor(ContextCompat.getColor(activity, R.color.text_secondary))
-        })
-        permissionBox.addView(MaterialButton(activity).apply {
-            text = "السماح"
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(8) }
-            setOnClickListener { onRequestPermission() }
-        })
-        galleryBox.addView(permissionBox)
-
         sheet.setContentView(root)
         Motion.pressAll(root)
 
@@ -211,6 +191,9 @@ object MediaAttachSheet {
         gallery.layoutManager = GridLayoutManager(activity, 3)
         gallery.adapter = adapter
 
+        // No banner, no «السماح» button: without the permission the
+        // grid hides itself and the «المعرض» action (system photo
+        // picker, no permission needed) does the picking instead.
         if (MediaGallery.hasPermission(activity)) {
             activity.lifecycleScope.launch {
                 val items = withContext(Dispatchers.IO) {
@@ -222,16 +205,11 @@ object MediaAttachSheet {
                     }
                     (photos + videos).sortedByDescending { it.dateAdded }
                 }
-                if (items.isEmpty()) {
-                    permissionBox.visibility = View.VISIBLE
-                    gallery.visibility = View.GONE
-                } else {
-                    adapter.submit(items)
-                }
+                if (items.isEmpty()) galleryBox.visibility = View.GONE
+                else adapter.submit(items)
             }
         } else {
-            permissionBox.visibility = View.VISIBLE
-            gallery.visibility = View.GONE
+            galleryBox.visibility = View.GONE
         }
 
         // Close a previous instance first (see `current`): after the

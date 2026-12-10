@@ -151,11 +151,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 refreshSettingsAvatar()
                 Toast.makeText(this@MainActivity, "تم حفظ الصورة، جاري رفعها للحساب...", Toast.LENGTH_SHORT).show()
-                val uploaded = uploadPublicAvatar()
+                val uploadError = uploadPublicAvatar()
                 Toast.makeText(
                     this@MainActivity,
-                    if (uploaded) "تم حفظ ورفع صورتك الشخصية ✓" else "تم حفظ الصورة على جهازك، لكن تعذّر رفعها للحساب. تحقق من الاتصال وحاول مرة أخرى.",
-                    if (uploaded) Toast.LENGTH_SHORT else Toast.LENGTH_LONG
+                    if (uploadError == null) "تم حفظ ورفع صورتك الشخصية ✓"
+                    else "تم حفظ الصورة على جهازك — تعذّر رفعها: $uploadError",
+                    if (uploadError == null) Toast.LENGTH_SHORT else Toast.LENGTH_LONG
                 ).show()
             } else {
                 Toast.makeText(this@MainActivity, "تعذر حفظ الصورة — جرّب صورة تانية", Toast.LENGTH_SHORT).show()
@@ -163,23 +164,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Pushes the locally saved avatar to the server so everyone can see it. */
-    private suspend fun uploadPublicAvatar(): Boolean {
+    /**
+     * Pushes the locally saved avatar to the server so everyone can
+     * see it. Returns null on success, or the Arabic error message —
+     * the toast shows the REAL reason instead of a blind "failed".
+     */
+    private suspend fun uploadPublicAvatar(): String? {
         val myHash = store.getMyPhoneHash()
         val authHash = store.getAuthTokenHash()
-        if (myHash.isBlank() || authHash.isBlank()) return false
+        if (myHash.isBlank() || authHash.isBlank()) return "سجّل الدخول الأول عشان رفع الصورة"
         val b64 = withContext(Dispatchers.IO) {
             runCatching {
                 android.util.Base64.encodeToString(store.profilePhotoFile().readBytes(), android.util.Base64.NO_WRAP)
             }.getOrNull().orEmpty()
         }
-        if (b64.isBlank() || b64.length > 130_000) return false
+        if (b64.isBlank() || b64.length > 130_000) return "الصورة أكبر من الحد المسموح"
         return when (val res = SupabaseApi.setAvatar(myHash, authHash, b64)) {
             is ApiResult.Success -> {
                 store.putAvatarEntry(myHash, res.data, b64)
-                true
+                null
             }
-            is ApiResult.Error -> false
+            is ApiResult.Error -> res.message
         }
     }
 

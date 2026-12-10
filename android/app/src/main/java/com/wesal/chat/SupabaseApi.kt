@@ -19,6 +19,9 @@ object SupabaseApi {
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(25, TimeUnit.SECONDS)
+        // No request can hang forever: a stalled upload dies in 90s
+        // with a real error instead of leaving the bubble stuck.
+        .callTimeout(90, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 

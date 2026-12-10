@@ -221,14 +221,6 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    /** The attachment sheet shows the phone's photos — this asks for them. */
-    private val galleryPermLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) showAttachSheet()
-        else Toast.makeText(this, "من غير إذن المعرض هنتعامل مع منتقي النظام", Toast.LENGTH_SHORT).show()
-    }
-
     /** Paperclip picker: truly any file type (audio, video, docs, archives…). */
     private val documentPicker = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -1263,10 +1255,7 @@ class ChatActivity : AppCompatActivity() {
             onCamera = { launchAppCamera() },
             onPickImage = { uri -> handleSelectedImage(uri) },
             onPickVideo = { uri -> handleSelectedVideo(uri) },
-            onPickMany = { uris -> sendManyImages(uris) },
-            onRequestPermission = {
-                galleryPermLauncher.launch(MediaGallery.requiredPermission())
-            }
+            onPickMany = { uris -> sendManyImages(uris) }
         )
     }
 
@@ -2186,34 +2175,60 @@ class ChatActivity : AppCompatActivity() {
             }
             val overrideBmp = editedBmp ?: editorOverrideBmp
             editorOverrideBmp = null
-            val editedB64 = if (overrideBmp != null) {
-                val out = java.io.ByteArrayOutputStream()
-                overrideBmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
-                android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
-            } else if (!fromCamera && (editRotation != 0 || editFlip || editCropSquare || editFilter != 0)) {
-                withContext(Dispatchers.IO) {
-                    try {
-                        val raw = android.util.Base64.decode(compressed.base64, android.util.Base64.DEFAULT)
-                        val decoded = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size)
-                        if (decoded == null) {
-                            compressed.base64
+            // Every encode runs OFF the main thread, and every picture
+            // is squeezed under the server's 700,000-char payload with
+            // compressForPayload: an edited photo used to be encoded
+            // full-size on the main thread (the phone froze) and the
+            // server answered payload_too_large (the bubble stuck).
+            val editedB64 = withContext(Dispatchers.IO) {
+                when {
+                    overrideBmp != null -> {
+                        val bytes = MediaHelper.compressForPayload(overrideBmp, maxBase64Chars = 660_000)
+                        if (bytes != null) {
+                            android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
                         } else {
-                            val edited = applyImageEdits(decoded, editRotation, editFlip, editCropSquare, editFilter)
-                            val out = java.io.ByteArrayOutputStream()
-                            edited.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
-                            android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                            compressed.base64
                         }
-                    } catch (_: Throwable) {
-                        compressed.base64
                     }
+                    !fromCamera && (editRotation != 0 || editFlip || editCropSquare || editFilter != 0) -> {
+                        try {
+                            val raw = android.util.Base64.decode(compressed.base64, android.util.Base64.DEFAULT)
+                            val decoded = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size)
+                            if (decoded == null) {
+                                compressed.base64
+                            } else {
+                                val edited = applyImageEdits(decoded, editRotation, editFlip, editCropSquare, editFilter)
+                                val bytes = MediaHelper.compressForPayload(edited, maxBase64Chars = 660_000) ?: run {
+                                    val out = java.io.ByteArrayOutputStream()
+                                    edited.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+                                    out.toByteArray()
+                                }
+                                android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                            }
+                        } catch (_: Throwable) {
+                            compressed.base64
+                        }
+                    }
+                    else -> compressed.base64
                 }
-            } else {
-                compressed.base64
             }
-            val finalB64 = if (overlayText.isBlank()) {
+            val withText = if (overlayText.isBlank()) {
                 editedB64
             } else {
                 withContext(Dispatchers.IO) { burnTextOnImage(editedB64, overlayText) } ?: editedB64
+            }
+            // Safety net: burning text re-encodes too — if the result
+            // still exceeds the budget, squeeze it once more before send.
+            val finalB64 = if (withText.length <= 660_000) withText else withContext(Dispatchers.IO) {
+                try {
+                    val raw = android.util.Base64.decode(withText, android.util.Base64.DEFAULT)
+                    val decoded = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size)
+                    val bytes = decoded?.let { MediaHelper.compressForPayload(it, maxBase64Chars = 660_000) }
+                    if (bytes != null) android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                    else compressed.base64
+                } catch (_: Throwable) {
+                    compressed.base64
+                }
             }
             if (caption.isNotEmpty() && caption == b.etMessage.text?.toString()?.trim()) {
                 b.etMessage.setText("")

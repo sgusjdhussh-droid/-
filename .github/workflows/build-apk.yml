@@ -107,12 +107,28 @@ jobs:
           fi
           exit $CODE
 
-      - name: Publish installable Debug APK artifact
+      - name: Verify and publish installable Debug APK artifact
         if: always()
         run: |
-          test -f android/app/build/outputs/apk/debug/app-debug.apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk Wesal-debug.apk
+          set -euo pipefail
+          APK_PATH=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK_PATH"
+          APK_BYTES=$(stat -c%s "$APK_PATH")
+          test "$APK_BYTES" -gt 500000
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$APK_PATH"
+          "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | sed -n '1,15p'
+          unzip -t "$APK_PATH" | tail -n 2
+          cp "$APK_PATH" Wesal-debug.apk
           sha256sum Wesal-debug.apk | tee Wesal-debug.apk.sha256
+          echo "Verified Debug APK size: $APK_BYTES bytes"
+          {
+            echo "### Verified Debug APK"
+            echo "- Size: $APK_BYTES bytes"
+            echo "- SHA-256: $(cut -d' ' -f1 Wesal-debug.apk.sha256)"
+            echo "- Signature: apksigner verification passed"
+            echo "- Archive: unzip integrity check passed"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload Debug APK artifact
         if: always()
         uses: actions/upload-artifact@v4
@@ -284,7 +300,7 @@ jobs:
           ls -lh "$APK_PATH"
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_PATH"
-          "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | head -n 15
+          "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | sed -n '1,15p'
           SIGNER=$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$APK_PATH" | grep -m1 'certificate SHA-256 digest' | sed 's/.*: //')
           test -n "$SIGNER"
           echo "Wesal signer certificate SHA-256: $SIGNER" | tee ../APK_SIGNER_SHA256.txt

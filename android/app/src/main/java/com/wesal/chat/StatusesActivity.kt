@@ -112,8 +112,11 @@ class StatusesActivity : AppCompatActivity() {
             "لما حد من أصحابك ينشر حالة هتلاقيها هنا — ولو عايز تنشر حالتك دوس «＋ حالتك».",
             "＋ انشر حالتك"
         ) { openComposer() }
-        b.emptyStatuses.root.visibility =
-            if (friendsWithStatus == 0 && !mineHasStatus) View.VISIBLE else View.GONE
+        val isEmpty = friendsWithStatus == 0 && !mineHasStatus
+        b.emptyStatuses.root.visibility = if (isEmpty) View.VISIBLE else View.GONE
+        // Match the reference's calm, centered empty screen while keeping the
+        // real status list full-height as soon as there's something to show.
+        b.rvStatuses.visibility = if (isEmpty) View.GONE else View.VISIBLE
     }
 
     /**

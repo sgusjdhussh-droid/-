@@ -21,12 +21,15 @@
         android:scaleType="centerCrop"
         android:visibility="gone" />
 
-    <VideoView
+    <androidx.media3.ui.PlayerView
         android:id="@+id/vvStatus"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_gravity="center"
-        android:visibility="gone" />
+        android:keepScreenOn="true"
+        android:visibility="gone"
+        app:resize_mode="fit"
+        app:use_controller="false" />
 
     <!-- the shade that keeps the clock and the name readable -->
     <View

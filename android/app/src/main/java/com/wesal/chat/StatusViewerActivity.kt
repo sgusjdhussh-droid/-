@@ -17,6 +17,10 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.wesal.chat.databinding.ActivityStatusViewerBinding
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,6 +39,7 @@ class StatusViewerActivity : AppCompatActivity() {
     private var index: Int = 0
     private val handler = Handler(Looper.getMainLooper())
     private var progressAnimator: ValueAnimator? = null
+    private var statusVideoPlayer: ExoPlayer? = null
     private var segmentFills: List<View> = emptyList()
 
     private val advanceRunnable = Runnable { next() }
@@ -227,7 +232,9 @@ class StatusViewerActivity : AppCompatActivity() {
 
         handler.removeCallbacks(advanceRunnable)
         progressAnimator?.cancel()
-        b.vvStatus.stopPlayback()
+        statusVideoPlayer?.release()
+        statusVideoPlayer = null
+        b.vvStatus.player = null
 
         for ((idx, fill) in segmentFills.withIndex()) {
             fill.layoutParams = fill.layoutParams.apply {
@@ -274,7 +281,16 @@ class StatusViewerActivity : AppCompatActivity() {
                 // number in a small status photo is unreadable otherwise.
                 b.ivStatusMedia.setOnClickListener { openZoomedPhoto(content) }
                 b.ivStatusMedia.isClickable = true
-                startProgress(5_000L)
+                // A photo without a soundtrack lasts four seconds. When a
+                // track is attached, keep this same photo/status active for
+                // the whole rights-holder preview instead of advancing away
+                // while its audio is still playing.
+                val photoDuration = if (StatusMusic.trackOf(content) != null) {
+                    StatusMusic.dwellMs(content)
+                } else {
+                    4_000L
+                }
+                startProgress(photoDuration)
             }
             "video" -> {
                 if (content.text.isNotBlank()) {
@@ -286,17 +302,30 @@ class StatusViewerActivity : AppCompatActivity() {
                     val tmp = File.createTempFile("wesal_status", ".mp4", cacheDir)
                     tmp.writeBytes(bytes)
                     b.vvStatus.visibility = View.VISIBLE
-                    b.vvStatus.setVideoPath(tmp.absolutePath)
-                    b.vvStatus.setOnCompletionListener { next() }
-                    b.vvStatus.setOnPreparedListener { mp ->
-                        startProgress((mp.duration).toLong().coerceIn(1_000L, 120_000L))
-                        b.vvStatus.start()
-                    }
-                    b.vvStatus.setOnErrorListener { _, _, _ ->
-                        Toast.makeText(this, "تعذر تشغيل الفيديو", Toast.LENGTH_SHORT).show()
-                        next()
-                        true
-                    }
+                    b.vvStatus.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    val player = ExoPlayer.Builder(this).build()
+                    statusVideoPlayer = player
+                    b.vvStatus.player = player
+                    player.addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_READY) {
+                                val duration = player.duration
+                                if (duration > 0L) {
+                                    // Both the segment and auto-advance use the exact
+                                    // duration reported by the decoded media.
+                                    startProgress(duration, exactDuration = true)
+                                    player.play()
+                                }
+                            }
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            Toast.makeText(this@StatusViewerActivity, "تعذر تشغيل الفيديو", Toast.LENGTH_SHORT).show()
+                            next()
+                        }
+                    })
+                    player.setMediaItem(MediaItem.fromUri(Uri.fromFile(tmp)))
+                    player.prepare()
                 } catch (_: Throwable) {
                     next()
                 }
@@ -345,7 +374,7 @@ class StatusViewerActivity : AppCompatActivity() {
         AudioPlayerEngine.playBytes("voice_" + bundle.post.id, bytes, "m4a")
     }
 
-    private fun startProgress(durationMs: Long) {
+    private fun startProgress(durationMs: Long, exactDuration: Boolean = false) {
         val fill = segmentFills.getOrNull(index) ?: return
         val segWidth = (fill.parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
         progressAnimator?.cancel()
@@ -359,7 +388,7 @@ class StatusViewerActivity : AppCompatActivity() {
             start()
         }
         handler.removeCallbacks(advanceRunnable)
-        if (!UiKit.animationsEnabled(this)) {
+        if (!exactDuration && !UiKit.animationsEnabled(this)) {
             // Reduced motion: no auto-advance pressure, longer dwell
             handler.postDelayed(advanceRunnable, durationMs + 4_000L)
         } else {
@@ -744,14 +773,14 @@ class StatusViewerActivity : AppCompatActivity() {
         // where it stopped. The player being open is the one reason to
         // stay paused.
         if (::musicPanel.isInitialized && musicPanel.expanded) return
+        if (statusVideoPlayer?.playbackState == Player.STATE_READY) statusVideoPlayer?.play()
         resumeAutoAdvance()
     }
 
     override fun onPause() {
         handler.removeCallbacks(advanceRunnable)
         progressAnimator?.pause()
-        try { if (b.vvStatus.isPlaying) b.vvStatus.pause() } catch (_: Throwable) {
-        }
+        statusVideoPlayer?.pause()
         // Leaving the status puts the player away and stops the song.
         if (::musicPanel.isInitialized) musicPanel.collapse()
         super.onPause()
@@ -761,6 +790,9 @@ class StatusViewerActivity : AppCompatActivity() {
         handler.removeCallbacks(advanceRunnable)
         progressAnimator?.cancel()
         if (::musicPanel.isInitialized) musicPanel.collapse()
+        b.vvStatus.player = null
+        statusVideoPlayer?.release()
+        statusVideoPlayer = null
         super.onDestroy()
     }
 

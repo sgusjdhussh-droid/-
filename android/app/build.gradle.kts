@@ -100,6 +100,7 @@ dependencies {
 
     // Robust audio playback (music previews + sticker sounds)
     implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
 
     // In-app camera (CameraX)
     val cameraXVersion = "1.4.2"

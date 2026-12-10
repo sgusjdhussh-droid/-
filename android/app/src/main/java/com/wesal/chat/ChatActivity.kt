@@ -1743,6 +1743,7 @@ class ChatActivity : AppCompatActivity() {
                 val encrypted = File(cacheDir, "opened_files/${message.clientMsgId}.enc")
                 val downloaded = FileStorage.downloadEncryptedFile(
                     message.filePath, encrypted,
+                    store.getMyPhoneHash(), store.getAuthTokenHash(),
                     { pct -> bar.post { bar.progress = pct } },
                     { !dlJob.isActive }
                 )
@@ -2691,6 +2692,7 @@ class ChatActivity : AppCompatActivity() {
             if (plainSize <= 0L) return null
             val uploaded = FileStorage.uploadEncryptedFile(
                 path, encryptedFile,
+                store.getMyPhoneHash(), store.getAuthTokenHash(),
                 onProgress = onProgress,
                 isCancelled = isCancelled
             )
@@ -5966,7 +5968,10 @@ class ChatActivity : AppCompatActivity() {
                     val plainReady = (plain.isFile && plain.length() > 0L) || run {
                         val encrypted = File(cacheDir, "opened_files/${msg.clientMsgId}.enc")
                         val ok = msg.filePath.isNotBlank() &&
-                            FileStorage.downloadEncryptedFile(msg.filePath, encrypted) &&
+                            FileStorage.downloadEncryptedFile(
+                                msg.filePath, encrypted,
+                                store.getMyPhoneHash(), store.getAuthTokenHash()
+                            ) &&
                             FileStorage.decryptToFile(encrypted, plain, getOrDeriveKey())
                         encrypted.delete()
                         ok
@@ -5984,7 +5989,10 @@ class ChatActivity : AppCompatActivity() {
                         }
                         forwardedFileSize = count
                         forwardedFilePath = targetPath
-                        FileStorage.uploadEncryptedFile(targetPath, encryptedTarget)
+                        FileStorage.uploadEncryptedFile(
+                            targetPath, encryptedTarget,
+                            store.getMyPhoneHash(), store.getAuthTokenHash()
+                        )
                     } catch (_: Throwable) {
                         false
                     } finally {

@@ -206,7 +206,11 @@ jobs:
           cd ..
           sha256sum Wesal-v1.58.0.apk | tee Wesal-v1.58.0.apk.sha256
 
+      # Live external check (talks to the public Supabase project). It is not
+      # a code gate: if the network or the live project is unreachable we still
+      # ship the APK that already compiled, tested and verified above.
       - name: Live Supabase REST RPC smoke test
+        continue-on-error: true
         run: |
           python3 scripts/smoke_test_supabase.py
 

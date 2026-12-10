@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>وصال — رسايل من غير نت، ومن غير فلوس</title>
+<style>
+  :root{
+    --violet:#6D28D9; --violet-2:#7C3AED; --violet-3:#A855F7; --pink:#EC4899;
+    --ink:#1D1830; --muted:#6F6884; --line:#E4DEF2;
+    --card:#FFFFFF; --bg:#F6F4FB; --bg-2:#EFE9FA;
+    --ok:#16A34A; --warn:#D97706; --danger:#DC2626;
+    --shadow:0 10px 30px rgba(76,29,149,.10);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:'IBM Plex Sans Arabic','Segoe UI',Tahoma,Arial,sans-serif;
+    background:
+      radial-gradient(1100px 500px at 100% -10%, #EDE7FE 0%, transparent 60%),
+      radial-gradient(900px 460px at 0% 10%, #FCE7F3 0%, transparent 55%),
+      var(--bg);
+    color:var(--ink); min-height:100vh; padding:18px 14px 40px;
+  }
+  .wrap{max-width:1120px;margin:0 auto}
+  header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .logo{
+    width:46px;height:46px;border-radius:15px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:20px;
+    background:linear-gradient(140deg,#7C3AED,#C026D3);box-shadow:0 8px 18px rgba(124,58,237,.32);
+  }
+  h1{font-size:20px;margin:0;line-height:1.3}
+  .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .pill{
+    margin-inline-start:auto;display:inline-flex;align-items:center;gap:6px;
+    background:#FEF3C7;color:#92400E;border:1px solid #FDE68A;border-radius:999px;
+    padding:7px 13px;font-size:12.5px;font-weight:700;
+  }
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--danger);box-shadow:0 0 0 3px rgba(220,38,38,.15)}
+
+  .grid{display:grid;grid-template-columns:1.35fr .9fr;gap:16px;align-items:start}
+  @media (max-width: 900px){ .grid{grid-template-columns:1fr} }
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow)}
+
+  /* ---------- simulation ---------- */
+  .stage{position:relative;padding:26px 18px 18px;overflow:hidden;min-height:430px;
+    background:linear-gradient(180deg,#FFFFFF, #FBF9FF 60%, #F5F1FD)}
+  .stage::before{
+    content:"";position:absolute;inset:0;
+    background-image:radial-gradient(#DCD3F1 1px, transparent 1px);
+    background-size:22px 22px;opacity:.55;pointer-events:none;
+  }
+  .phones{position:relative;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;z-index:2}
+  .phone{
+    width:200px;background:#fff;border:1px solid var(--line);border-radius:26px;padding:10px;
+    box-shadow:0 14px 34px rgba(76,29,149,.13);transition:transform .3s, box-shadow .3s;
+  }
+  .phone.relay{width:150px;transform:scale(.94);opacity:.97}
+  .phone.near{box-shadow:0 14px 34px rgba(22,163,74,.20);border-color:#BBF7D0}
+  .screen{background:linear-gradient(180deg,#F7F4FC,#F1ECFA);border-radius:18px;padding:9px;min-height:250px;display:flex;flex-direction:column}
+  .screen .top{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted);margin-bottom:6px}
+  .avatar{width:23px;height:23px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:700;
+    background:linear-gradient(140deg,#7C3AED,#C026D3)}
+  .avatar.friend{background:linear-gradient(140deg,#0EA5E9,#6366F1)}
+  .avatar.relay{background:linear-gradient(140deg,#F59E0B,#F97316)}
+  .chat{flex:1;display:flex;flex-direction:column;gap:6px;overflow:hidden;max-height:210px}
+  .bubble{
+    max-width:88%;padding:7px 10px;border-radius:14px;font-size:12px;line-height:1.55;
+    box-shadow:0 2px 8px rgba(76,29,149,.08);animation:pop .28s ease both;word-break:break-word;
+  }
+  .bubble.out{align-self:flex-start;background:linear-gradient(135deg,#7C3AED,#9333EA);color:#fff;border-start-end-radius:6px}
+  .bubble.in{align-self:flex-end;background:#fff;color:var(--ink);border:1px solid var(--line);border-start-start-radius:6px}
+  .bubble.sys{align-self:center;background:#FEF3C7;color:#92400E;font-size:10.5px;padding:4px 9px;border-radius:999px;box-shadow:none}
+  .meta{display:block;font-size:9.5px;opacity:.8;margin-top:2px;text-align:start}
+  @keyframes pop{from{opacity:0;transform:translateY(6px) scale(.96)}to{opacity:1;transform:none}}
+
+  .composer{display:flex;gap:6px;margin-top:8px}
+  .composer input{
+    flex:1;min-width:0;border:1px solid var(--line);background:#fff;border-radius:11px;padding:8px 9px;
+    font-family:inherit;font-size:11.5px;color:var(--ink);outline:none
+  }
+  .composer input:focus{border-color:var(--violet-3);box-shadow:0 0 0 3px rgba(168,85,247,.14)}
+  .send{
+    border:0;border-radius:11px;width:38px;display:grid;place-items:center;cursor:pointer;font-size:15px;color:#fff;
+    background:linear-gradient(160deg,#7C3AED,#C026D3);box-shadow:0 6px 14px rgba(124,58,237,.28);
+  }
+  .send:active{transform:scale(.94)}
+  .phone .name{font-size:12px;font-weight:800;margin:7px 4px 0}
+  .phone .status{font-size:10px;color:var(--muted);margin:0 4px}
+
+  /* moving packet */
+  .packet{
+    position:absolute;z-index:5;transform:translate(-50%,-50%);pointer-events:none;
+    padding:5px 9px;border-radius:999px;font-size:10.5px;font-weight:800;color:#fff;white-space:nowrap;
+    background:linear-gradient(135deg,#111827,#4C1D95);box-shadow:0 8px 18px rgba(17,24,39,.30);
+    transition:left .85s cubic-bezier(.4,0,.2,1), top .85s cubic-bezier(.4,0,.2,1), opacity .25s;
+    opacity:0;
+  }
+  .packet.show{opacity:1}
+  .packet code{font-size:9px;opacity:.75;direction:ltr;display:inline-block;max-width:100px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+
+  .legend{position:relative;z-index:2;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+  .chip{background:#fff;border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:11px;color:var(--muted)}
+  .chip b{color:var(--ink)}
+  .chip.good{background:#ECFDF5;border-color:#BBF7D0;color:#166534}
+
+  /* ---------- controls ---------- */
+  .panel{padding:16px}
+  .panel h2{font-size:15px;margin:0 0 10px}
+  .ctrl{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px dashed var(--line)}
+  .ctrl:last-of-type{border-bottom:0}
+  .ctrl .label{font-size:13px;font-weight:700}
+  .ctrl .hint{font-size:11px;color:var(--muted);margin-top:2px;line-height:1.5}
+  input[type=range]{accent-color:var(--violet);width:130px}
+  .switch{position:relative;width:50px;height:29px;flex:0 0 auto}
+  .switch input{opacity:0;width:0;height:0}
+  .track{position:absolute;inset:0;background:#D8D0EA;border-radius:999px;transition:.2s;cursor:pointer}
+  .track::after{content:"";position:absolute;width:23px;height:23px;border-radius:50%;background:#fff;top:3px;right:3px;transition:.2s;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+  .switch input:checked + .track{background:linear-gradient(120deg,#7C3AED,#C026D3)}
+  .switch input:checked + .track::after{right:24px}
+
+  .stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:12px}
+  .stat{background:#F7F4FC;border:1px solid var(--line);border-radius:14px;padding:9px;text-align:center}
+  .stat .v{font-size:15px;font-weight:800;color:var(--violet)}
+  .stat .k{font-size:10px;color:var(--muted);margin-top:2px}
+
+  .explain{margin-top:16px;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  @media (max-width:900px){ .explain{grid-template-columns:1fr} }
+  .ex{background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px;box-shadow:var(--shadow)}
+  .ex .n{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;background:#EDE9FE;color:var(--violet);font-weight:800;font-size:13px;margin-bottom:8px}
+  .ex h3{font-size:13.5px;margin:0 0 4px}
+  .ex p{font-size:11.5px;color:var(--muted);line-height:1.7;margin:0}
+
+  table{width:100%;border-collapse:collapse;margin-top:14px;background:#fff;border-radius:18px;overflow:hidden;box-shadow:var(--shadow);font-size:12px}
+  th,td{padding:10px 12px;text-align:start;border-bottom:1px solid var(--line)}
+  th{background:#F3EEFC;font-size:11.5px;color:#4C1D95}
+  tr:last-child td{border-bottom:0}
+  .yes{color:var(--ok);font-weight:800}
+  .no{color:var(--danger);font-weight:800}
+
+  .note{margin-top:14px;background:#FFF7ED;border:1px solid #FED7AA;border-radius:16px;padding:12px 14px;font-size:11.5px;color:#9A3412;line-height:1.75}
+  footer{margin-top:16px;text-align:center;font-size:11px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">و</div>
+    <div>
+      <h1>وصال — رسايل من غير نت</h1>
+      <div class="sub">بلوتوث من موبايلك لموبايل صاحبك • صفر تكلفة • صفر باقة</div>
+    </div>
+    <div class="pill"><span class="dot"></span> النت مقطوع — التجوال شغال والباقة خلصت</div>
+  </header>
+
+  <div class="grid">
+    <!-- ================= simulation ================= -->
+    <section class="card stage" id="stage">
+      <div class="phones">
+        <div class="phone" id="phoneB">
+          <div class="screen">
+            <div class="top"><span class="avatar friend">ص</span><span>صاحبك</span></div>
+            <div class="chat" id="chatB">
+              <div class="bubble in">إحنا في الساحل والنت خلص 😅<span class="meta">من غير نت</span></div>
+            </div>
+          </div>
+          <div class="name">صاحبك</div>
+          <div class="status" id="statusB">بعيد عنك • بيستنى</div>
+        </div>
+
+        <div class="phone relay" id="phoneC">
+          <div class="screen">
+            <div class="top"><span class="avatar relay">م</span><span>موصّل</span></div>
+            <div class="chat" id="chatC">
+              <div class="bubble sys">موبايل تالت عنده وصال</div>
+            </div>
+          </div>
+          <div class="name">محمد (موصّل)</div>
+          <div class="status">بيعدّي من جنبكم</div>
+        </div>
+
+        <div class="phone" id="phoneA">
+          <div class="screen">
+            <div class="top"><span class="avatar">أ</span><span>أنت</span></div>
+            <div class="chat" id="chatA">
+              <div class="bubble sys">📵 مفيش نت — البلوتوث شغال</div>
+            </div>
+            <div class="composer">
+              <input id="msgInput" placeholder="اكتب رسالة…" maxlength="120" value="وصلنا بالسلامة، إنت فين؟" />
+              <button class="send" id="sendBtn" title="ابعت">➤</button>
+            </div>
+          </div>
+          <div class="name">أنت</div>
+          <div class="status" id="statusA">بيانات مفتوحة • نت مقطوع</div>
+        </div>
+      </div>
+
+      <div class="packet" id="packet">🔒 <code>WSL1·7f3a…</code></div>
+
+      <div class="legend">
+        <span class="chip">🔒 مشفّرة <b>ECDH + AES-256-GCM</b></span>
+        <span class="chip good">💰 التكلفة <b>0.00 ج.م</b></span>
+        <span class="chip good">📶 باقة النت <b>0 KB</b></span>
+        <span class="chip" id="chipQueue">📤 في الطابور <b>0</b></span>
+      </div>
+    </section>
+
+    <!-- ================= controls ================= -->
+    <aside class="card panel">
+      <h2>جرّب بنفسك</h2>
+
+      <div class="ctrl">
+        <div>
+          <div class="label">📏 المسافة بينك وبين صاحبك</div>
+          <div class="hint" id="distHint">قريبين (أقل من 30 متر) — بلوتوث مباشر</div>
+        </div>
+        <input type="range" id="dist" min="5" max="120" step="5" value="12" />
+      </div>
+
+      <div class="ctrl">
+        <div>
+          <div class="label">📡 البلوتوث</div>
+          <div class="hint">لو قفلته، الرسالة تفضل في الطابور (بدون أي تكلفة برضه)</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="bt" checked /><span class="track"></span></label>
+      </div>
+
+      <div class="ctrl">
+        <div>
+          <div class="label">👀 بص على الشفرة</div>
+          <div class="hint">اللي بيتبعت على الهوا شفرة مشفّرة — الأجهزة الوسيطة متعرفش المحتوى</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="peek" /><span class="track"></span></label>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="v" id="stCost">0.00 ج.م</div><div class="k">إجمالي التكلفة</div></div>
+        <div class="stat"><div class="v" id="stData">0 KB</div><div class="k">بيانات مستهلكة</div></div>
+        <div class="stat"><div class="v" id="stSent">0</div><div class="k">رسالة اتسلّمت</div></div>
+      </div>
+
+      <div class="explain" style="grid-template-columns:1fr;margin-top:14px">
+        <div class="ex">
+          <div class="n">١</div>
+          <h3>بلوتوث مباشر = مجاني</h3>
+          <p>مفيش SIM ومفيش إنترنت ومفيش SMS. الطرفين عندهم التطبيق والبلوتوث مفتوح، وخلاص.</p>
+        </div>
+        <div class="ex">
+          <div class="n">٢</div>
+          <h3>لو صاحبك بعيد؟ نقل بالمراحل</h3>
+          <p>أي موبايل وصال يعدّي من جنبك بياخد الرسالة ويوصّلها خطوة لقدام لحد ما توصل — من غير ما يشوف محتواها.</p>
+        </div>
+        <div class="ex">
+          <div class="n">٣</div>
+          <h3>نفس تشفير وصال</h3>
+          <p>الرسالة متشفّرة بمفاتيح محادثتكم (ECDH P-256 + AES-256-GCM) وموقّعة ECDSA — مفيش سيرفر بيقراها.</p>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <table>
+    <thead>
+      <tr><th>الطريقة</th><th>محتاج نت؟</th><th>محتاج رصيد/باقة؟</th><th>المدى</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>واتساب / تليجرام</td><td class="no">أيوه</td><td class="no">أيوه</td><td>الدنيا كلها</td></tr>
+      <tr><td>SMS</td><td class="yes">لأ</td><td class="no">أيوه (فلوس لكل رسالة)</td><td>شبكة المحمول</td></tr>
+      <tr><td><b>وصال بدون نت</b></td><td class="yes">لأ</td><td class="yes">لأ (صفر)</td><td>10–30 متر + نقل بالمراحل</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    <b>ملاحظة صريحة:</b> الوضع ده بيشتغل بالبلوتوث، يعني لازم حد في السلسلة يكون قريب منك فعليًا — مفيش سحر بيوصّل رسالة لشخص في مدينة تانية من غير نت. اللي بيحصل إن الرسالة بتتنقل مع الناس (store &amp; forward)، ونص بس في الوضع ده؛ الصور والصوت محتاجين نت.
+  </div>
+
+  <footer>وصال v1.58.0 — وضع بدون إنترنت • نفس التشفير، صفر تكلفة</footer>
+</div>
+
+<script>
+(function(){
+  const stage = document.getElementById('stage');
+  const packet = document.getElementById('packet');
+  const chatA = document.getElementById('chatA');
+  const chatB = document.getElementById('chatB');
+  const chatC = document.getElementById('chatC');
+  const input = document.getElementById('msgInput');
+  const sendBtn = document.getElementById('sendBtn');
+  const bt = document.getElementById('bt');
+  const peek = document.getElementById('peek');
+  const dist = document.getElementById('dist');
+  const distHint = document.getElementById('distHint');
+  const phoneA = document.getElementById('phoneA');
+  const phoneB = document.getElementById('phoneB');
+  const phoneC = document.getElementById('phoneC');
+  const statusA = document.getElementById('statusA');
+  const statusB = document.getElementById('statusB');
+  const chipQueue = document.getElementById('chipQueue');
+
+  let queue = 0, sent = 0, busy = false;
+
+  function center(el){
+    const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    return { x: r.left - s.left + r.width/2, y: r.top - s.top + r.height/2 };
+  }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  function bubble(where, text, mine, meta){
+    const b = document.createElement('div');
+    b.className = 'bubble ' + (mine ? 'out' : 'in');
+    b.textContent = text;
+    if (meta){
+      const m = document.createElement('span');
+      m.className = 'meta';
+      m.textContent = meta;
+      b.appendChild(m);
+    }
+    where.appendChild(b);
+    where.scrollTop = where.scrollHeight;
+    return b;
+  }
+  function sys(where, text){
+    const b = document.createElement('div');
+    b.className = 'bubble sys';
+    b.textContent = text;
+    where.appendChild(b);
+  }
+  function cipher(){
+    const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    for (let i=0;i<10;i++) out += abc[Math.floor(Math.random()*abc.length)];
+    return out;
+  }
+
+  function setPacketPos(p){
+    packet.style.left = p.x + 'px';
+    packet.style.top = p.y + 'px';
+  }
+
+  async function fly(fromEl, toEl, label, code){
+    const a = center(fromEl), b = center(toEl);
+    packet.innerHTML = label + ' <code>' + code + '</code>';
+    packet.style.transition = 'none';
+    setPacketPos(a);
+    await sleep(20);
+    packet.classList.add('show');
+    packet.style.transition = 'left .9s cubic-bezier(.4,0,.2,1), top .9s cubic-bezier(.4,0,.2,1), opacity .25s';
+    setPacketPos(b);
+    await sleep(950);
+    packet.classList.remove('show');
+    await sleep(120);
+  }
+
+  function far(){ return Number(dist.value) > 30; }
+
+  function refreshVisual(){
+    const isFar = far();
+    distHint.textContent = isFar
+      ? 'بعيدين (' + dist.value + ' متر) — الرسالة هتتنقل عن طريق موبايل قريب'
+      : 'قريبين (أقل من 30 متر) — بلوتوث مباشر';
+    phoneC.style.opacity = isFar ? '1' : '.35';
+    phoneC.style.filter = isFar ? 'none' : 'grayscale(.6)';
+    phoneB.classList.toggle('near', !isFar);
+    statusB.textContent = isFar ? 'بعيد عنك • محتاج موصّل' : 'جنبك • بلوتوث مباشر';
+    statusA.textContent = bt.checked ? 'بيانات مفتوحة • نت مقطوع • بلوتوث شغال' : 'بيانات مفتوحة • نت مقطوع • البلوتوث مقفول';
+    chipQueue.innerHTML = '📤 في الطابور <b>' + queue + '</b>';
+  }
+
+  async function send(){
+    if (busy) return;
+    const text = (input.value || '').trim();
+    if (!text) { input.focus(); return; }
+    busy = true;
+    input.value = '';
+
+    const mine = bubble(chatA, text, true, '⏳ جاري الإرسال بدون نت…');
+
+    if (!bt.checked){
+      queue++;
+      mine.querySelector('.meta').textContent = '📡 في الطابور — شغّل البلوتوث';
+      sys(chatA, 'البلوتوث مقفول: الرسالة محفوظة وهتتبعت أول ما تفتحه');
+      refreshVisual();
+      busy = false;
+      return;
+    }
+
+    const code = 'WSL1·' + cipher();
+    const label = peek.checked ? '🔓' : '🔒';
+
+    if (far()){
+      await fly(phoneA, phoneC, label, code);
+      sys(chatC, 'استلمت شفرة مشفّرة — بمرّرها 🔒');
+      await sleep(220);
+      await fly(phoneC, phoneB, label, code);
+    } else {
+      await fly(phoneA, phoneB, label, code);
+    }
+
+    mine.querySelector('.meta').textContent = '✓✓ اتسلّمت — بدون نت';
+    bubble(chatB, text, false, '🔒 اتفتحت على الموبايل ده بس');
+    sent++;
+    document.getElementById('stSent').textContent = sent;
+    refreshVisual();
+
+    // delivery receipt travels back (also free)
+    await sleep(200);
+    if (far()){
+      await fly(phoneB, phoneC, '✓', 'ACK');
+      await fly(phoneC, phoneA, '✓', 'ACK');
+    } else {
+      await fly(phoneB, phoneA, '✓', 'ACK');
+    }
+    sys(chatA, 'اتسلّمت مجانًا 📡 — 0.00 ج.م و 0 KB');
+    busy = false;
+  }
+
+  sendBtn.addEventListener('click', send);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+  bt.addEventListener('change', () => {
+    refreshVisual();
+    if (bt.checked && queue > 0){
+      const pending = queue;
+      queue = 0;
+      sys(chatA, 'البلوتوث اتفتح — بنبعت ' + pending + ' رسالة من الطابور');
+      refreshVisual();
+    }
+  });
+  dist.addEventListener('input', refreshVisual);
+  peek.addEventListener('change', () => {
+    packet.innerHTML = (peek.checked ? '🔓' : '🔒') + ' <code>WSL1·' + cipher() + '</code>';
+  });
+
+  refreshVisual();
+  setTimeout(send, 900);
+})();
+</script>
+</body>
+</html>

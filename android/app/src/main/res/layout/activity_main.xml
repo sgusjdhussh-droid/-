@@ -110,8 +110,8 @@
             android:contentDescription="تغيير المظهر"
             android:elevation="1dp"
             android:padding="9dp"
-            android:src="@drawable/ic_theme"
-            android:visibility="gone" />
+            android:src="@drawable/ic_moon_theme"
+            android:visibility="visible" />
 
         <FrameLayout
             android:layout_width="48dp"
@@ -165,11 +165,22 @@
                 android:paddingHorizontal="22dp"
                 android:paddingVertical="24dp">
 
-                <ImageView
-                    android:layout_width="82dp"
-                    android:layout_height="82dp"
-                    android:contentDescription="@string/app_name"
-                    android:src="@mipmap/ic_launcher_round" />
+                <FrameLayout
+                    android:layout_width="112dp"
+                    android:layout_height="112dp"
+                    android:background="@drawable/bg_login_halo"
+                    android:elevation="14dp">
+
+                    <ImageView
+                        android:layout_width="82dp"
+                        android:layout_height="82dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_ai_avatar_frame"
+                        android:contentDescription="@string/app_name"
+                        android:elevation="8dp"
+                        android:padding="4dp"
+                        android:src="@mipmap/ic_launcher_round" />
+                </FrameLayout>
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -194,7 +205,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="20dp"
-                    android:background="@drawable/bg_card"
+                    android:background="@drawable/bg_login_panel"
+                    android:elevation="10dp"
                     android:orientation="vertical"
                     android:padding="18dp">
 

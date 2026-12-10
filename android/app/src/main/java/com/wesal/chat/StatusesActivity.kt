@@ -135,6 +135,31 @@ class StatusesActivity : AppCompatActivity() {
     }
 
     /** My past statuses (kept locally after they expire from the server). */
+    private fun promptRenameStatusOwner(row: StatusFeed.Row) {
+        val oldName = store.getCustomName(row.ownerHash).trim()
+        val input = android.widget.EditText(this).apply {
+            hint = "الاسم اللي يظهر عندك بس"
+            setText(oldName.ifBlank { row.ownerName })
+            setSingleLine(true)
+            post { Motion.enterScreen(this) }
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("✏️ تسمية «${oldName.ifBlank { row.ownerName }}»")
+            .setMessage("الاسم الجديد خاص بجهازك، وصاحب الحالة مش هيعرف.")
+            .setView(input)
+            .setPositiveButton("حفظ") { _, _ ->
+                store.setCustomName(row.ownerHash, input.text?.toString()?.trim().orEmpty())
+                renderRows()
+                Toast.makeText(this, "اتحفظ الاسم ✓", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("الاسم الأصلي") { _, _ ->
+                store.setCustomName(row.ownerHash, "")
+                renderRows()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     /**
      * The colour of the bubbles that rise from the photo.
      *
@@ -317,7 +342,8 @@ class StatusesActivity : AppCompatActivity() {
         inner class VH(private val b: ItemStatusOwnerBinding) : RecyclerView.ViewHolder(b.root) {
             fun bind(row: StatusFeed.Row) {
                 val letter = row.ownerName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
-                b.tvStatusName.text = row.ownerName
+                val customName = if (row.mine) "" else store.getCustomName(row.ownerHash).trim()
+                b.tvStatusName.text = customName.ifBlank { row.ownerName }
                 b.tvStatusAvatar.text = letter
                 UiKit.avatarGradient(b.tvStatusAvatar, row.ownerHash)
 
@@ -376,11 +402,17 @@ class StatusesActivity : AppCompatActivity() {
                 // bubbles; the archive of the statuses you already
                 // posted moved to the button in the top bar.
                 b.root.setOnLongClickListener {
-                    if (row.itemCount > 0) {
-                        showBubbleColorPicker(row.ownerHash)
-                        true
-                    } else {
-                        false
+                    Motion.breathe(b.root)
+                    when {
+                        !row.mine -> {
+                            promptRenameStatusOwner(row)
+                            true
+                        }
+                        row.itemCount > 0 -> {
+                            showBubbleColorPicker(row.ownerHash)
+                            true
+                        }
+                        else -> false
                     }
                 }
             }

@@ -183,6 +183,7 @@ class RoomsAdapter(
 
             b.root.setOnClickListener { onClick(room) }
             b.root.setOnLongClickListener {
+                Motion.breathe(b.root)
                 onLongClick(room)
                 true
             }

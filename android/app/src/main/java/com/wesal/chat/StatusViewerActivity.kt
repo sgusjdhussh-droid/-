@@ -126,9 +126,8 @@ class StatusViewerActivity : AppCompatActivity() {
 
         if (!current.mine) store.markStatusOwnerSeen(current.ownerHash)
         buildSegments(current.items.size)
-        b.tvViewerName.text = if (current.mine) "حالتك" else current.ownerName
-        UiKit.avatarGradient(b.tvViewerAvatar, current.ownerHash)
-        b.tvViewerAvatar.text = current.ownerName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
+        b.tvViewerName.text = if (current.mine) "حالتك" else store.getCustomName(current.ownerHash).trim().ifBlank { current.ownerName }
+        bindOwnerAvatar(current)
         b.zoneNext.setOnClickListener { next() }
         b.zonePrev.setOnClickListener { prev() }
         b.btnStatusMenu.setOnClickListener { showStatusMenu() }
@@ -138,6 +137,24 @@ class StatusViewerActivity : AppCompatActivity() {
 
         loadSocial(current)
         showAt(0)
+    }
+
+    /** Shows the real profile photo in the status header when available. */
+    private fun bindOwnerAvatar(current: OwnerStatuses) {
+        val name = current.ownerName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
+        val bitmap = if (current.mine && store.hasProfilePhoto()) {
+            runCatching { android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath) }.getOrNull()
+        } else {
+            store.avatarBitmap(current.ownerHash)
+        }
+        if (bitmap == null) {
+            b.tvViewerAvatar.text = name
+            UiKit.avatarGradient(b.tvViewerAvatar, current.ownerHash)
+            return
+        }
+        b.tvViewerAvatar.text = ""
+        b.tvViewerAvatar.background = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
+            .create(resources, bitmap).apply { isCircular = true }
     }
 
     /**

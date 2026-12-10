@@ -627,6 +627,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupToolbar() {
+        fun bindThemeToggle() {
+            val dark = store.isDarkMode()
+            b.btnTheme.setImageResource(if (dark) R.drawable.ic_sun_theme else R.drawable.ic_moon_theme)
+            b.btnTheme.contentDescription = if (dark) "التبديل إلى وضع النهار" else "التبديل إلى الوضع الليلي"
+        }
+        bindThemeToggle()
         b.btnTheme.setOnClickListener {
             val next = !store.isDarkMode()
             store.setDarkMode(next)
@@ -1149,7 +1155,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (!isPhoneRegistered) {
+            val onboardingEntering = b.onboardingView.visibility != View.VISIBLE
             b.onboardingView.visibility = View.VISIBLE
+            if (onboardingEntering) Motion.enterScreen(b.onboardingView)
             b.autoPairView.visibility = View.GONE
             b.roomsView.visibility = View.GONE
             if (name.isNotBlank()) {
@@ -1909,83 +1917,146 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showRoomOptionsDialog(room: SavedRoom) {
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
         if (!room.isGroup && room.partnerPhoneHash.isNotBlank()) {
             val custom = store.getCustomName(room.partnerPhoneHash)
-            MaterialAlertDialogBuilder(this)
-                .setTitle(room.effectiveTitle())
-                .setItems(arrayOf("✏️ تسمية الصديق باسم من عندي", "🙈 إخفاء المحادثة والصديق", if (store.isChatLocked(room.roomHash)) "🔓 فك قفل المحادثة" else "🔒 قفل المحادثة برمز سري", if (store.isChatPinned(room.roomHash)) "📌 إلغاء تثبيت المحادثة" else "📌 تثبيت المحادثة", "🔐 معلومات التشفير", if (room.archived) "📤 إلغاء أرشفة المحادثة" else "📥 أرشفة المحادثة", "🚪 مغادرة وحذف المحادثة")) { _, which ->
-                    when (which) {
-                        0 -> promptRenameFriend(room, custom)
-                        1 -> {
-                            store.setHiddenContact(room.partnerPhoneHash, true)
-                            applyRoomFilter()
-                            Toast.makeText(this, "اتخفت 🙈 — هتلاقيها في الأصدقاء ← المخفيين (برمزك السري)", Toast.LENGTH_LONG).show()
-                        }
-                        2 -> {
-                            // The chat lock has its own key (number code
-                            // or pattern) — not the app lock.
-                            if (store.isChatLocked(room.roomHash)) {
-                                ChatLockManager.unlockChat(
-                                    activity = this,
-                                    store = store,
-                                    roomHash = room.roomHash,
-                                    onUnlocked = {
-                                        store.setChatLocked(room.roomHash, false)
-                                        applyRoomFilter()
-                                        Toast.makeText(this, "اتفتح القفل 🔓", Toast.LENGTH_SHORT).show()
-                                    }
-                                )
-                            } else {
-                                ChatLockManager.lockChat(
-                                    activity = this,
-                                    store = store,
-                                    roomHash = room.roomHash
-                                ) {
-                                    applyRoomFilter()
-                                    Toast.makeText(this, "المحادثة بقت مقفلة 🔒", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
-                        3 -> {
-                            val nowPinned = !store.isChatPinned(room.roomHash)
-                            store.setChatPinned(room.roomHash, nowPinned)
-                            applyRoomFilter()
-                            Toast.makeText(
-                                this,
-                                if (nowPinned) "اتثبتت فوق 📌" else "اتشالت التثبيت",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                        4 -> showAutoPairedInfoDialog(room)
-                        5 -> toggleArchiveRoom(room)
-                        6 -> confirmLeaveRoom(room)
-                    }
-                }
-                .show()
+            actions += "✏️  تسمية الصديق باسم من عندي" to { promptRenameFriend(room, custom) }
+            actions += "🙈  إخفاء المحادثة والصديق" to {
+                store.setHiddenContact(room.partnerPhoneHash, true)
+                applyRoomFilter()
+                Toast.makeText(this, "اتخفت 🙈 — هتلاقيها في الأصدقاء ← المخفيين (برمزك السري)", Toast.LENGTH_LONG).show()
+            }
+            appendLockAndPinActions(room, actions)
+            actions += "🔐  معلومات التشفير" to { showAutoPairedInfoDialog(room) }
+            actions += (if (room.archived) "📤  إلغاء أرشفة المحادثة" else "📥  أرشفة المحادثة") to { toggleArchiveRoom(room) }
+            actions += "🚪  مغادرة وحذف المحادثة" to { confirmLeaveRoom(room) }
         } else if (room.isAutoPaired()) {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(room.effectiveTitle())
-                .setItems(arrayOf("🔒 معلومات التشفير", if (room.archived) "📤 إلغاء أرشفة المحادثة" else "📥 أرشفة المحادثة", "🚪 مغادرة وحذف المحادثة")) { _, which ->
-                    when (which) {
-                        0 -> showAutoPairedInfoDialog(room)
-                        1 -> toggleArchiveRoom(room)
-                        else -> confirmLeaveRoom(room)
-                    }
-                }
-                .show()
+            appendLockAndPinActions(room, actions)
+            actions += "🔐  معلومات التشفير" to { showAutoPairedInfoDialog(room) }
+            actions += (if (room.archived) "📤  إلغاء أرشفة المحادثة" else "📥  أرشفة المحادثة") to { toggleArchiveRoom(room) }
+            actions += "🚪  مغادرة وحذف المحادثة" to { confirmLeaveRoom(room) }
         } else {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(room.effectiveTitle())
-                .setItems(arrayOf("عرض / نسخ كود المحادثة", "مشاركة الدعوة", if (room.archived) "📤 إلغاء أرشفة المحادثة" else "📥 أرشفة المحادثة", "مغادرة وحذف المحادثة")) { _, which ->
-                    when (which) {
-                        0 -> showLegacyShareDialog(room)
-                        1 -> shareInvite(room)
-                        2 -> toggleArchiveRoom(room)
-                        3 -> confirmLeaveRoom(room)
-                    }
-                }
-                .show()
+            appendLockAndPinActions(room, actions)
+            actions += "🔑  عرض / نسخ كود المحادثة" to { showLegacyShareDialog(room) }
+            actions += "📨  مشاركة الدعوة" to { shareInvite(room) }
+            actions += (if (room.archived) "📤  إلغاء أرشفة المحادثة" else "📥  أرشفة المحادثة") to { toggleArchiveRoom(room) }
+            actions += "🚪  مغادرة وحذف المحادثة" to { confirmLeaveRoom(room) }
         }
+        showRoomActionSheet(room.effectiveTitle(), actions)
+    }
+
+    private fun appendLockAndPinActions(room: SavedRoom, actions: MutableList<Pair<String, () -> Unit>>) {
+        actions += (if (store.isChatLocked(room.roomHash)) "🔓  فك قفل المحادثة" else "🔒  قفل المحادثة برمز سري") to {
+            if (store.isChatLocked(room.roomHash)) {
+                ChatLockManager.unlockChat(this, store, room.roomHash) {
+                    store.setChatLocked(room.roomHash, false)
+                    applyRoomFilter()
+                    Toast.makeText(this, "اتفتح القفل 🔓", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                ChatLockManager.lockChat(this, store, room.roomHash) {
+                    applyRoomFilter()
+                    Toast.makeText(this, "المحادثة بقت مقفلة 🔒", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        actions += (if (store.isChatPinned(room.roomHash)) "📌  إلغاء تثبيت المحادثة" else "📌  تثبيت المحادثة") to {
+            val pinned = !store.isChatPinned(room.roomHash)
+            store.setChatPinned(room.roomHash, pinned)
+            applyRoomFilter()
+            Toast.makeText(this, if (pinned) "اتثبتت فوق 📌" else "اتشالت التثبيت", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Colored, separated action cards keep a long-press menu legible on every theme. */
+    private fun showRoomActionSheet(title: String, actions: List<Pair<String, () -> Unit>>) {
+        val dialog = BottomSheetDialog(this)
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(24))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF15111F.toInt())
+                cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f)
+                setStroke(dp(1), 0xFF423454.toInt())
+            }
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(2), dp(4), dp(12))
+        }
+        header.addView(TextView(this).apply {
+            text = title
+            textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        header.addView(TextView(this).apply {
+            text = "اختار الإجراء المناسب للمحادثة"
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+            setPadding(0, dp(3), 0, 0)
+        })
+        panel.addView(header)
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        actions.forEachIndexed { index, (label, action) ->
+            if (index > 0) {
+                list.addView(View(this).apply {
+                    setBackgroundColor(0xFF31263E.toInt())
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                        setMargins(dp(12), dp(1), dp(12), dp(7))
+                    }
+                })
+            }
+            val danger = label.startsWith("🚪")
+            val card = com.google.android.material.card.MaterialCardView(this).apply {
+                radius = dp(15).toFloat()
+                cardElevation = dp(2).toFloat()
+                strokeWidth = dp(1)
+                strokeColor = if (danger) 0xFF9F425E.toInt() else 0xFF55416F.toInt()
+                setCardBackgroundColor(if (danger) 0xFF2D1724.toInt() else 0xFF211A2D.toInt())
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply {
+                    setMargins(0, 0, 0, dp(5))
+                }
+            }
+            val text = TextView(this).apply {
+                this.text = label
+                gravity = Gravity.CENTER_VERTICAL
+                textSize = 14.5f
+                setTextColor(if (danger) 0xFFFF9AAE.toInt() else ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                setPadding(dp(16), 0, dp(16), 0)
+                layoutParams = android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            card.addView(text)
+            Motion.pressable(card)
+            card.setOnClickListener {
+                dialog.dismiss()
+                action()
+            }
+            list.addView(card)
+        }
+        scroll.addView(list)
+        panel.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(440)))
+        dialog.setContentView(panel)
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialog.behavior.skipCollapsed = true
+            dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+            Motion.enterScreen(panel)
+        }
+        dialog.show()
     }
 
     private fun promptRenameFriend(room: SavedRoom, current: String) {

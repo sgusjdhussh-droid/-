@@ -188,6 +188,12 @@ class ChatActivity : AppCompatActivity() {
         setupComposer()
         setupSearch()
         setupWaitingBanner()
+        // When the server is unreachable the strip becomes the free
+        // Bluetooth fallback: one tap opens the offline screen.
+        b.tvOfflineBar.text = "📡 مفيش نت — ابعت مجانًا بالبلوتوث (اضغط)"
+        b.tvOfflineBar.setOnClickListener {
+            startActivity(Intent(this, MeshActivity::class.java))
+        }
         updateComposerState()
         if (room.isGroup) loadGroupMembers()
 

@@ -96,9 +96,11 @@ class MeshProtocolTest {
 
     @Test
     fun expiryUsesThePacketTimestamp() {
-        val env = envelope().copy(ts = System.currentTimeMillis() - MeshProtocol.ENVELOPE_MAX_AGE_MS - 1_000L)
-        assertTrue(env.isExpired())
-        assertFalse(envelope().isExpired())
+        val now = System.currentTimeMillis()
+        val stale = envelope().copy(ts = now - MeshProtocol.ENVELOPE_MAX_AGE_MS - 1_000L)
+        assertTrue(stale.isExpired(now))
+        val fresh = envelope().copy(ts = now)
+        assertFalse(fresh.isExpired(now))
         assertTrue(envelope(ttl = MeshProtocol.MAX_TTL).isMine("a".repeat(64)))
     }
 }

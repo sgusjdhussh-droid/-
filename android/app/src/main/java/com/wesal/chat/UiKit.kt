@@ -48,6 +48,10 @@ object UiKit {
 
     /** True when the user/system allows animations (animator duration scale > 0). */
     fun animationsEnabled(context: Context): Boolean {
+        // Read at most every 2s: this runs on EVERY touch-down of every
+        // pressable control, and a settings query per tap is pure jank.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - animCacheAt < 2_000L) return animCached
         val systemOk = try {
             Settings.Global.getFloat(
                 context.contentResolver,
@@ -57,21 +61,40 @@ object UiKit {
         } catch (_: Throwable) {
             true
         }
-        if (!systemOk) return false
-        // In-app «تقليل الحركة» (settings) wins over everything else.
-        return try {
-            !LocalStore(context).isReducedMotion()
-        } catch (_: Throwable) {
-            true
+        val result = if (!systemOk) {
+            false
+        } else {
+            // In-app «تقليل الحركة» (settings) wins over everything else.
+            try {
+                !LocalStore(context).isReducedMotion()
+            } catch (_: Throwable) {
+                true
+            }
         }
+        animCacheAt = now
+        animCached = result
+        return result
     }
 
     /** Tactile press feedback toggle (settings; default on). */
-    fun pressHapticsEnabled(context: Context): Boolean = try {
-        LocalStore(context).isPressHapticsEnabled()
-    } catch (_: Throwable) {
-        true
+    fun pressHapticsEnabled(context: Context): Boolean {
+        // Same as animations: one pref read per touch, cached briefly.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - hapticsCacheAt < 2_000L) return hapticsCached
+        val result = try {
+            LocalStore(context).isPressHapticsEnabled()
+        } catch (_: Throwable) {
+            true
+        }
+        hapticsCacheAt = now
+        hapticsCached = result
+        return result
     }
+
+    @Volatile private var animCacheAt = 0L
+    @Volatile private var animCached = true
+    @Volatile private var hapticsCacheAt = 0L
+    @Volatile private var hapticsCached = true
 
     private fun shade(color: Int, factor: Float): Int {
         fun ch(v: Int) = (v * factor).toInt().coerceIn(0, 255)

@@ -31,6 +31,10 @@ class WesalApp : Application() {
         // The net under every screen: a crash must not take the app
         // down silently.
         CrashGuard.install(this)
+        // The freeze hunter: if the main thread ever wedges (the
+        // «isn't responding» dialog), its exact stack is written down
+        // and shown in فحص الجهاز.
+        AnrWatchdog.install(this)
         NotificationHelper.ensureChannels(this)
         // The push channel goes first: when it is there, the last-resort
         // sweep is not needed at all.
@@ -55,6 +59,7 @@ class WesalApp : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 currentActivity = activity
+                AnrWatchdog.noteActivity(activity)
                 if (startedActivities == 0) {
                     isForeground = true
                     // App came to foreground: re-lock after 45s away (or on cold start)

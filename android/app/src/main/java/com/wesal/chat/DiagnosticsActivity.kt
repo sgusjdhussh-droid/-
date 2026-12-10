@@ -92,7 +92,13 @@ class DiagnosticsActivity : AppCompatActivity() {
         }
         val crash = CrashGuard.lastCrashReport(this)
         val crashPart = if (crash.contains("مفيش")) "" else "\n\n══ آخر خطأ (التفاصيل) ══\n$crash\n"
-        return head + body + crashPart +
+        // The freeze, with the exact stack the main thread was stuck on.
+        val anr = AnrWatchdog.lastReport(this)
+        val anrPart = if (anr.isBlank()) "" else "\n\n══ آخر تجمّد (المكان بالظبط) ══\n$anr\n"
+        // Android's own ANR trace, when the process ever died from one.
+        val sysAnr = AnrWatchdog.historicalTrace(this)
+        val sysPart = if (sysAnr.isBlank()) "" else "\n\n══ تجمّد مسجّل عند النظام ══\n${sysAnr.take(4000)}\n"
+        return head + body + crashPart + anrPart + sysPart +
             "\n\n" + "التاريخ: " + TimeFormatter.formatDateHeader(System.currentTimeMillis())
     }
 
@@ -162,6 +168,24 @@ class DiagnosticsActivity : AppCompatActivity() {
             crash,
             crash.contains("مفيش"),
             warn = !crash.contains("مفيش")
+        )
+
+        // 1c) the last freeze: where the main thread was wedged (the
+        //     watchdog's own stack), or the system's ANR record.
+        val anrWatch = AnrWatchdog.lastLine(this)
+        val anrSystem = AnrWatchdog.systemSummary(this)
+        val anrValue = when {
+            !anrWatch.contains("مفيش") ->
+                anrWatch + if (anrSystem.isNotBlank()) " • $anrSystem" else ""
+            anrSystem.isNotBlank() -> anrSystem
+            else -> anrWatch
+        }
+        val anrOk = anrWatch.contains("مفيش") && anrSystem.isBlank()
+        out += Line(
+            "🧊 آخر تجمّد (ANR)",
+            anrValue,
+            anrOk,
+            warn = !anrOk
         )
 
         // 2) the signature: the update can only install over the old

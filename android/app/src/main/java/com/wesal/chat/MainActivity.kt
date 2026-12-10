@@ -138,6 +138,7 @@ class MainActivity : AppCompatActivity() {
             return@registerForActivityResult
         }
         lifecycleScope.launch {
+            try {
             val saved = withContext(Dispatchers.IO) {
                 saveProfilePhotoFromUri(android.net.Uri.fromFile(java.io.File(path)))
             }
@@ -160,6 +161,15 @@ class MainActivity : AppCompatActivity() {
                 ).show()
             } else {
                 Toast.makeText(this@MainActivity, "تعذر حفظ الصورة — جرّب صورة تانية", Toast.LENGTH_SHORT).show()
+            }
+            } catch (t: Throwable) {
+                // Save/upload of the avatar must never crash the app:
+                // the failure is shown with its real reason instead.
+                Toast.makeText(
+                    this@MainActivity,
+                    "خطأ أثناء حفظ أو رفع الصورة: ${t.message ?: t.javaClass.simpleName}",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }

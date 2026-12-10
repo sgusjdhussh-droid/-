@@ -2166,6 +2166,7 @@ class ChatActivity : AppCompatActivity() {
     ) {
         Toast.makeText(this, "جاري تجهيز وتشفير الصورة...", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
+            try {
             val compressed = withContext(Dispatchers.IO) {
                 MediaHelper.compressImageUri(this@ChatActivity, uri, applyExifRotation = !fromCamera)
             }
@@ -2175,15 +2176,17 @@ class ChatActivity : AppCompatActivity() {
             }
             val overrideBmp = editedBmp ?: editorOverrideBmp
             editorOverrideBmp = null
-            // Every encode runs OFF the main thread, and every picture
-            // is squeezed under the server's 700,000-char payload with
-            // compressForPayload: an edited photo used to be encoded
-            // full-size on the main thread (the phone froze) and the
-            // server answered payload_too_large (the bubble stuck).
+            // Every encode runs OFF the main thread. The budget is on
+            // what the SERVER actually counts: the RPC receives
+            // base64(iv):base64(ciphertext) ≈ 4/3 of this base64, so
+            // 470,000 here lands at ≈ 627,000 chars — inside the
+            // server's 700,000-char limit with room for the caption.
+            // (A 660,000 inner budget encrypts to ~880,000 and every
+            // big photo came back payload_too_large.)
             val editedB64 = withContext(Dispatchers.IO) {
                 when {
                     overrideBmp != null -> {
-                        val bytes = MediaHelper.compressForPayload(overrideBmp, maxBase64Chars = 660_000)
+                        val bytes = MediaHelper.compressForPayload(overrideBmp, maxBase64Chars = 470_000)
                         if (bytes != null) {
                             android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
                         } else {
@@ -2198,7 +2201,7 @@ class ChatActivity : AppCompatActivity() {
                                 compressed.base64
                             } else {
                                 val edited = applyImageEdits(decoded, editRotation, editFlip, editCropSquare, editFilter)
-                                val bytes = MediaHelper.compressForPayload(edited, maxBase64Chars = 660_000) ?: run {
+                                val bytes = MediaHelper.compressForPayload(edited, maxBase64Chars = 470_000) ?: run {
                                     val out = java.io.ByteArrayOutputStream()
                                     edited.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
                                     out.toByteArray()
@@ -2219,11 +2222,11 @@ class ChatActivity : AppCompatActivity() {
             }
             // Safety net: burning text re-encodes too — if the result
             // still exceeds the budget, squeeze it once more before send.
-            val finalB64 = if (withText.length <= 660_000) withText else withContext(Dispatchers.IO) {
+            val finalB64 = if (withText.length <= 470_000) withText else withContext(Dispatchers.IO) {
                 try {
                     val raw = android.util.Base64.decode(withText, android.util.Base64.DEFAULT)
                     val decoded = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size)
-                    val bytes = decoded?.let { MediaHelper.compressForPayload(it, maxBase64Chars = 660_000) }
+                    val bytes = decoded?.let { MediaHelper.compressForPayload(it, maxBase64Chars = 470_000) }
                     if (bytes != null) android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
                     else compressed.base64
                 } catch (_: Throwable) {
@@ -2249,6 +2252,15 @@ class ChatActivity : AppCompatActivity() {
                 sendState = SendState.SENDING
             )
             dispatchOptimisticMessage(msg)
+            } catch (t: Throwable) {
+                // A preparation failure must surface as a toast — never
+                // as an uncaught exception that closes the app.
+                Toast.makeText(
+                    this@ChatActivity,
+                    "تعذّر تجهيز الصورة: ${t.message ?: t.javaClass.simpleName}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 
@@ -2639,8 +2651,9 @@ class ChatActivity : AppCompatActivity() {
         persistCache()
         uploadMessage(msg)
         // My own human messages also wake the third-party companion; its own
-        // marked AI messages never do (loop prevention).
-        if (!msg.isAi) queueAiCompanionReply(listOf(msg))
+        // marked AI messages never do (loop prevention). A companion bug
+        // must never take the chat down with it.
+        if (!msg.isAi) runCatching { queueAiCompanionReply(listOf(msg)) }
     }
 
     private fun retryFailedMessage(msg: ChatMessage) {
@@ -2723,8 +2736,9 @@ class ChatActivity : AppCompatActivity() {
         // foreground «uploading» badge (UploadService) — that is what
         // lets the upload finish after the user goes to the home
         // screen, exactly like the old always-on service used to.
-        UploadService.begin(this)
+        try { UploadService.begin(this) } catch (_: Throwable) {}
         val job = lifecycleScope.launch {
+            try {
             coroutineContext[Job]?.let { uploadJobs[msg.clientMsgId] = it }
             if (msg.msgType == "image" || msg.msgType == "file") {
                 // The bar starts at the real bytes that went out, not at
@@ -2762,6 +2776,23 @@ class ChatActivity : AppCompatActivity() {
             val encrypted = withContext(Dispatchers.Default) {
                 val key = getOrDeriveKey()
                 CryptoManager.encryptString(prepared.toPayloadJson(), key)
+            }
+            // The server counts the ENCRYPTED string (base64(iv):base64(ct)
+            // ≈ 4/3 of the JSON). Past its 700,000-char limit the RPC
+            // rejects the message — so a doomed request is never sent:
+            // it fails HERE, visibly, with the real reason.
+            if (encrypted.length > 660_000) {
+                uploadJobs.remove(msg.clientMsgId)
+                val idxBig = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
+                if (idxBig >= 0) messages[idxBig] = messages[idxBig].copy(sendState = SendState.FAILED)
+                renderMessages(scrollToEnd = false)
+                persistCache()
+                Toast.makeText(
+                    this@ChatActivity,
+                    "الحمولة بعد التشفير ${encrypted.length} حرف — فوق حد السيرفر (660,000 آمن). جرّب صورة أصغر.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@launch
             }
             // Only the messages that show a bar care about the bytes.
             val showsProgress = prepared.msgType == "image" || MediaRules.isVideo(prepared)
@@ -2825,6 +2856,21 @@ class ChatActivity : AppCompatActivity() {
                         Toast.LENGTH_SHORT
                     ).show()
                 }
+            }
+            } catch (t: Throwable) {
+                // ANY unexpected failure here used to kill the whole app
+                // (uncaught inside a lifecycle coroutine). The message
+                // now fails visibly with the real reason instead.
+                uploadJobs.remove(msg.clientMsgId)
+                val idxC = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
+                if (idxC >= 0) messages[idxC] = messages[idxC].copy(sendState = SendState.FAILED)
+                renderMessages(scrollToEnd = false)
+                persistCache()
+                Toast.makeText(
+                    this@ChatActivity,
+                    "تعذّر الإرسال: ${t.message ?: t.javaClass.simpleName}",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
         // Whatever the outcome, the foreground badge comes off with the

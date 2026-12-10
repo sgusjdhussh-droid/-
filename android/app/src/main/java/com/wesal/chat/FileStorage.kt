@@ -166,11 +166,21 @@ object FileStorage {
         onProgress: ((Int) -> Unit)? = null,
         cancelled: (() -> Boolean)? = null
     ): Boolean {
-        // New chunked method first; legacy bucket only for pre-v1.53 files.
-        if (downloadChunks(path, encryptedFile, onProgress, cancelled)) return true
-        // v1.68: if the user cancelled, do NOT silently retry the legacy bucket.
-        if (cancelled?.invoke() == true) return false
-        return downloadFromBucket(path, encryptedFile)
+        // New chunked method first; legacy bucket only when no chunk rows
+        // exist (pre-v1.53 files). Never hide a corrupt/new-format upload by
+        // falling back to a potentially stale legacy object at the same path.
+        return when (downloadChunks(path, encryptedFile, onProgress, cancelled)) {
+            ChunkDownloadResult.DOWNLOADED -> true
+            ChunkDownloadResult.FAILED -> false
+            ChunkDownloadResult.NOT_FOUND -> {
+                if (cancelled?.invoke() == true) false
+                else downloadFromBucket(path, encryptedFile)
+            }
+        }
+    }
+
+    internal enum class ChunkDownloadResult(val mayFallbackToLegacy: Boolean) {
+        DOWNLOADED(false), NOT_FOUND(true), FAILED(false)
     }
 
     private fun downloadChunks(
@@ -178,12 +188,12 @@ object FileStorage {
         encryptedFile: File,
         onProgress: ((Int) -> Unit)? = null,
         cancelled: (() -> Boolean)? = null
-    ): Boolean {
-        val (roomHash, msgId) = parsePath(path) ?: return false
+    ): ChunkDownloadResult {
+        val (roomHash, msgId) = parsePath(path) ?: return ChunkDownloadResult.FAILED
         return try {
             encryptedFile.parentFile?.mkdirs()
-            val idxs = fetchChunkIdxs(roomHash, msgId) ?: return false
-            if (idxs.isEmpty()) return false
+            val idxs = fetchChunkIdxs(roomHash, msgId) ?: return ChunkDownloadResult.FAILED
+            if (idxs.isEmpty()) return ChunkDownloadResult.NOT_FOUND
             // v1.68: the chunk set must be exactly 0..max — a missing middle
             // row used to assemble a silently-corrupt file that only failed
             // later at decryption with a misleading error message.
@@ -193,7 +203,7 @@ object FileStorage {
             ) {
                 // Corrupt/partial upload; do NOT fall back to the legacy
                 // bucket for something the new method owns.
-                return false
+                return ChunkDownloadResult.FAILED
             }
             // v1.68: resume-friendly parallel download. Chunks are stored
             // as part files next to the target; on failure the parts stay
@@ -241,7 +251,7 @@ object FileStorage {
                         false
                     }
                 }
-                if (!allOk || failed.get()) return false
+                if (!allOk || failed.get()) return ChunkDownloadResult.FAILED
             } finally {
                 pool.shutdownNow()
             }
@@ -249,8 +259,8 @@ object FileStorage {
             // the last (which may be shorter) must be one full chunk.
             for (idx in orderedIdxs) {
                 val partLen = File(partsDir, "c_$idx.bin").length()
-                if (partLen <= 0L) return false
-                if (idx < orderedIdxs.last() && partLen != CHUNK_BYTES.toLong()) return false
+                if (partLen <= 0L) return ChunkDownloadResult.FAILED
+                if (idx < orderedIdxs.last() && partLen != CHUNK_BYTES.toLong()) return ChunkDownloadResult.FAILED
             }
             val tmpOut = File(encryptedFile.parentFile, encryptedFile.name + ".tmp")
             FileOutputStream(tmpOut).use { out ->
@@ -260,7 +270,7 @@ object FileStorage {
             }
             if (tmpOut.length() <= 28L) {
                 tmpOut.delete()
-                return false
+                return ChunkDownloadResult.FAILED
             }
             if (encryptedFile.exists()) encryptedFile.delete()
             if (!tmpOut.renameTo(encryptedFile)) {
@@ -268,10 +278,10 @@ object FileStorage {
                 tmpOut.delete()
             }
             partsDir.deleteRecursively()
-            encryptedFile.length() > 28L
+            if (encryptedFile.length() > 28L) ChunkDownloadResult.DOWNLOADED else ChunkDownloadResult.FAILED
         } catch (_: Throwable) {
             // Keep .parts for resume; only a half-assembled target is dropped.
-            false
+            ChunkDownloadResult.FAILED
         }
     }
 

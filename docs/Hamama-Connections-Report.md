@@ -165,3 +165,24 @@ comfortably; the jump to Pro is a scale decision, not a launch requirement.
 3. Start **ANT-5**: staffing and the escalation runbook. This is the real blocker
    to launch.
 4. Then **ANT-4**: WebRTC voice rooms on top of the signalling already in place.
+
+---
+
+## 8. Addendum — Android compile confirmed
+
+The Android module had never been through a compiler when the sections above
+were written. It has now.
+
+- Commit `e62f140` on `arena/ad19e747-repo`; CI run **48549008546**: all three
+  jobs green — Android `assembleDebug` 2m17s, backend tests 23s, web build 13s.
+- Artifacts published: `hamama-debug-apk`, `hamama-web`.
+- A follow-up run cleared the Node 20 / `setup-java@v4` deprecation warnings by
+  moving to `checkout@v5`, `setup-node@v5`, `setup-java@v5`,
+  `upload-artifact@v5`. No annotations.
+
+The CI trigger was widened from `[main]` to `[main, 'arena/**']` so a branch is
+validated where it is written, not only after it merges.
+
+Nothing else in this report changes: the verification totals were re-confirmed
+by the same run, and **staffing the moderation queue (ANT-5) is still the gate
+between this and launch.**

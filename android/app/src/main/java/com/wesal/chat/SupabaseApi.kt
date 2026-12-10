@@ -143,6 +143,7 @@ object SupabaseApi {
         "blocked_by_me" -> "🚫 انت اللي حظرت هذا الاتصال — شيل الحظر لو عايز تكتب"
         "blocked_by_them" -> "🚫 هذا الاتصال حظرك — مش هيوصلك منه رسالة"
         "unauthorized" -> "انتهت الجلسة — سجّل دخولك برقمك مرة أخرى"
+        "auth_required" -> "للإرسال الآمن، سجّل حسابك برقم هاتفك أولاً"
         "network" -> "لا يوجد اتصال بالإنترنت"
         else -> "حدث خطأ — حاول مرة أخرى"
     }
@@ -223,6 +224,9 @@ object SupabaseApi {
         phoneHash: String,
         authTokenHash: String
     ): ApiResult<RemoteRawMessage> {
+        if (phoneHash.isBlank() || authTokenHash.isBlank()) {
+            return ApiResult.Error("auth_required", mapArabicError("auth_required"))
+        }
         val body = JSONObject().apply {
             put("p_room_hash", roomHash)
             put("p_device_id", deviceId)

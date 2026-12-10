@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
-import android.view.OrientationEventListener
 import android.view.Surface
 import android.view.View
 import android.widget.Toast
@@ -33,7 +32,6 @@ class CameraActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityCameraBinding
     private var imageCapture: ImageCapture? = null
-    private var preview: Preview? = null
     private var camera: androidx.camera.core.Camera? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private var lensFacing: Int = CameraSelector.LENS_FACING_BACK
@@ -51,16 +49,13 @@ class CameraActivity : AppCompatActivity() {
     /** The pinch: two fingers spreading = closer. */
     private var scaleDetector: android.view.ScaleGestureDetector? = null
 
-    /**
-     * The way the phone is held right now.
-     *
-     * The camera and the picture have to follow it: without this the
-     * preview can end up sideways (it happened after flipping the
-     * camera), and the picture was saved turned while the screen
-     * showed it straight.
-     */
+    // The camera screen is portrait-locked in the manifest; keep capture
+    // orientation tied to that display so confirmation never rotates after shutter.
     private var targetRotation = Surface.ROTATION_0
-    private var orientationListener: OrientationEventListener? = null
+    private var captureInProgress = false
+    private var captureLensFacing = CameraSelector.LENS_FACING_BACK
+    private var screenBrightnessBeforeFlash: Float? = null
+    private var delayedScreenFlashCapture: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -114,7 +109,6 @@ class CameraActivity : AppCompatActivity() {
             insets
         }
 
-        watchOrientation()
         setupPinchToZoom()
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -125,17 +119,13 @@ class CameraActivity : AppCompatActivity() {
 
         b.btnCamClose.setOnClickListener { finish() }
         b.btnCamFlip.setOnClickListener {
+            camera?.cameraControl?.enableTorch(false)
             lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
                 CameraSelector.LENS_FACING_FRONT
             } else CameraSelector.LENS_FACING_BACK
             startCamera()
         }
-        b.btnCamFlash.setOnClickListener {
-            flashOn = !flashOn
-            imageCapture?.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
-            b.btnCamFlash.alpha = if (flashOn) 1f else 0.55f
-            Toast.makeText(this, if (flashOn) "الفلاش شغال ⚡" else "الفلاش مطفي", Toast.LENGTH_SHORT).show()
-        }
+        b.btnCamFlash.setOnClickListener { toggleFlash() }
         b.btnCapture.setOnClickListener { takePhoto() }
         b.btnCamRetake.setOnClickListener { showPreviewMode() }
         b.btnCamUse.setOnClickListener {
@@ -167,9 +157,8 @@ class CameraActivity : AppCompatActivity() {
             try {
                 val provider = providerFuture.get()
                 cameraProvider = provider
-                // The direction the phone is held in: the preview AND
-                // the picture follow it, so the photo is the picture the
-                // user saw.
+                // The Activity is portrait-locked; keep the preview and
+                // the saved image in the same upright orientation.
                 targetRotation = b.cameraPreview.display?.rotation ?: Surface.ROTATION_0
                 val previewUseCase = Preview.Builder()
                     .setTargetRotation(targetRotation)
@@ -179,12 +168,12 @@ class CameraActivity : AppCompatActivity() {
                 imageCapture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .setTargetRotation(targetRotation)
-                    .setFlashMode(if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
+                    .setFlashMode(ImageCapture.FLASH_MODE_OFF)
                     .build()
                 val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, previewUseCase, imageCapture)
-                preview = previewUseCase
+                syncFlashForLens()
                 // What the lens has: the pinch is limited by the real
                 // zoom range, so the picture never turns to mush. The
                 // observer also carries the zoom the camera starts at,
@@ -245,59 +234,144 @@ class CameraActivity : AppCompatActivity() {
         b.cameraPreview.postDelayed(hide, 1200)
     }
 
+    /** Rear camera uses its actual torch; front camera uses a bright screen flash. */
+    private fun toggleFlash() {
+        val next = !flashOn
+        if (lensFacing == CameraSelector.LENS_FACING_BACK && camera?.cameraInfo?.hasFlashUnit() != true) {
+            flashOn = false
+            syncFlashForLens()
+            Toast.makeText(this, "مفيش كشاف خلفي متاح على الجهاز ده", Toast.LENGTH_SHORT).show()
+            return
+        }
+        flashOn = next
+        syncFlashForLens()
+        Toast.makeText(
+            this,
+            if (flashOn && lensFacing == CameraSelector.LENS_FACING_FRONT) "فلاش الشاشة الأمامي جاهز للتصوير ✨"
+            else if (flashOn) "الكشاف الخلفي شغال 🔦"
+            else "الفلاش مطفي",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun syncFlashForLens() {
+        val rearWithTorch = lensFacing == CameraSelector.LENS_FACING_BACK &&
+            camera?.cameraInfo?.hasFlashUnit() == true
+        try {
+            camera?.cameraControl?.enableTorch(flashOn && rearWithTorch)
+        } catch (_: Throwable) {
+        }
+        // The rear torch is continuous while enabled; front flash is the
+        // display itself, so CameraX's single-shot LED mode stays off.
+        b.btnCamFlash.alpha = if (flashOn) 1f else 0.58f
+        b.btnCamFlash.text = if (lensFacing == CameraSelector.LENS_FACING_FRONT) "✨" else "⚡"
+        b.btnCamFlash.contentDescription = if (lensFacing == CameraSelector.LENS_FACING_FRONT) {
+            if (flashOn) "فلاش الشاشة الأمامي مفعّل" else "تفعيل فلاش الشاشة الأمامي"
+        } else {
+            if (flashOn && rearWithTorch) "الكشاف الخلفي مفعّل" else "تفعيل الكشاف الخلفي"
+        }
+    }
+
     private fun takePhoto() {
-        val capture = imageCapture ?: return
+        if (captureInProgress || imageCapture == null) return
+        captureInProgress = true
+        captureLensFacing = lensFacing
+        b.btnCamFlip.isEnabled = false
+        b.btnCamFlash.isEnabled = false
+        if (lensFacing == CameraSelector.LENS_FACING_FRONT && flashOn) {
+            val attrs = window.attributes
+            screenBrightnessBeforeFlash = attrs.screenBrightness
+            attrs.screenBrightness = 1f
+            window.attributes = attrs
+            b.viewScreenFlash.alpha = 0f
+            b.viewScreenFlash.visibility = View.VISIBLE
+            b.viewScreenFlash.animate().alpha(0.96f).setDuration(70L).withEndAction {
+                val pending = Runnable {
+                    delayedScreenFlashCapture = null
+                    if (!isFinishing) capturePhotoNow() else finishScreenFlash()
+                }
+                delayedScreenFlashCapture = pending
+                b.root.postDelayed(pending, 110L)
+            }.start()
+        } else {
+            capturePhotoNow()
+        }
+    }
+
+    private fun capturePhotoNow() {
+        val capture = imageCapture ?: run {
+            captureInProgress = false
+            b.btnCamFlip.isEnabled = true
+            b.btnCamFlash.isEnabled = true
+            finishScreenFlash()
+            return
+        }
         val dir = File(cacheDir, "camera").apply { mkdirs() }
         val file = File(dir, "wesal_cam_${System.currentTimeMillis()}.jpg")
         val options = ImageCapture.OutputFileOptions.Builder(file).build()
         capture.takePicture(options, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                // The picture is put the right way up before anybody
-                // sees it: what the camera showed is what gets saved.
-                // The photo is turned the right way up — and it is NOT
-                // mirrored: the picture that comes out is exactly the
-                // one that was on the screen.
                 MediaHelper.straightenPhoto(
                     file,
                     mirror = false,
-                    frontLens = lensFacing == CameraSelector.LENS_FACING_FRONT
+                    frontLens = captureLensFacing == CameraSelector.LENS_FACING_FRONT
                 )
                 capturedFile = file
-                runOnUiThread { showConfirmMode(file) }
+                runOnUiThread {
+                    captureInProgress = false
+                    finishScreenFlash()
+                    showConfirmMode(file)
+                }
             }
 
             override fun onError(exception: ImageCaptureException) {
                 runOnUiThread {
+                    captureInProgress = false
+                    b.btnCamFlip.isEnabled = true
+                    b.btnCamFlash.isEnabled = true
+                    finishScreenFlash()
                     Toast.makeText(this@CameraActivity, "تعذر التصوير — جرّب تاني", Toast.LENGTH_SHORT).show()
                 }
             }
         })
     }
 
+    private fun finishScreenFlash() {
+        delayedScreenFlashCapture?.let { b.root.removeCallbacks(it) }
+        delayedScreenFlashCapture = null
+        b.viewScreenFlash.animate().cancel()
+        b.viewScreenFlash.visibility = View.GONE
+        b.viewScreenFlash.alpha = 0f
+        screenBrightnessBeforeFlash?.let { brightness ->
+            window.attributes = window.attributes.apply { screenBrightness = brightness }
+        }
+        screenBrightnessBeforeFlash = null
+    }
+
     private fun showConfirmMode(file: File) {
         val bmp = BitmapFactory.decodeFile(file.absolutePath)
         if (bmp != null) b.imgCaptured.setImageBitmap(bmp)
+        camera?.cameraControl?.enableTorch(false)
         b.imgCaptured.visibility = View.VISIBLE
         b.camCaptureRow.visibility = View.GONE
         b.camConfirmRow.visibility = View.VISIBLE
+        Motion.heroIn(b.imgCaptured)
     }
 
     private fun showPreviewMode() {
         b.imgCaptured.visibility = View.GONE
         b.camConfirmRow.visibility = View.GONE
         b.camCaptureRow.visibility = View.VISIBLE
+        b.btnCamFlip.isEnabled = true
+        b.btnCamFlash.isEnabled = true
         capturedFile?.delete()
         capturedFile = null
+        syncFlashForLens()
     }
 
     override fun onDestroy() {
-        orientationListener?.let {
-            try {
-                it.disable()
-            } catch (_: Throwable) {
-            }
-        }
-        orientationListener = null
+        finishScreenFlash()
+        camera?.cameraControl?.enableTorch(false)
         super.onDestroy()
         if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
     }
@@ -333,35 +407,6 @@ class CameraActivity : AppCompatActivity() {
             // so the listener always reports "handled".
             detector.onTouchEvent(event)
             true
-        }
-    }
-
-    /**
-     * Follows the way the phone is held: the camera turns with it, and
-     * the picture is never sideways.
-     */
-    private fun watchOrientation() {
-        if (orientationListener != null) return
-        val listener = object : OrientationEventListener(this) {
-            override fun onOrientationChanged(orientation: Int) {
-                if (orientation == ORIENTATION_UNKNOWN) return
-                val rotation = when (orientation) {
-                    in 45..134 -> Surface.ROTATION_270
-                    in 135..224 -> Surface.ROTATION_180
-                    in 225..314 -> Surface.ROTATION_90
-                    else -> Surface.ROTATION_0
-                }
-                if (rotation == targetRotation) return
-                targetRotation = rotation
-                // Both follow the phone right now — no need to rebind.
-                imageCapture?.setTargetRotation(rotation)
-                preview?.setTargetRotation(rotation)
-            }
-        }
-        orientationListener = listener
-        try {
-            listener.enable()
-        } catch (_: Throwable) {
         }
     }
 

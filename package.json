@@ -1,0 +1,9 @@
+{
+  "name": "hamama",
+  "private": true,
+  "type": "module",
+  "description": "Hamama — root package exists so the function entrypoint at api/server.ts can use ESM.",
+  "scripts": {
+    "build": "npm --prefix server ci && npm --prefix server run build"
+  }
+}

@@ -23,3 +23,11 @@ dist/
 
 # Local e2e scratch
 .venv/
+
+# Build scratch for the deployable bundle
+server/.vbuild*/
+server/.vbuild2/
+server/.vbuild3/
+
+# Dependencies of the prebuilt Vercel deployment (installed by the host)
+deploy/node_modules/

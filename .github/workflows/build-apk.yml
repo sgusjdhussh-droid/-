@@ -121,7 +121,9 @@ jobs:
           unzip -t "$APK_PATH" | tail -n 2
           cp "$APK_PATH" Wesal-debug.apk
           sha256sum Wesal-debug.apk | tee Wesal-debug.apk.sha256
+          APK_SHA=$(cut -d' ' -f1 Wesal-debug.apk.sha256)
           echo "Verified Debug APK size: $APK_BYTES bytes"
+          echo "::notice title=Verified Debug APK::size=$APK_BYTES bytes; sha256=$APK_SHA; signed and archive checks passed"
           {
             echo "### Verified Debug APK"
             echo "- Size: $APK_BYTES bytes"

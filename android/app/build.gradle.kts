@@ -11,8 +11,8 @@ android {
         applicationId = "com.wesal.chat"
         minSdk = 24
         targetSdk = 35
-        versionCode = 147
-        versionName = "1.125.6"
+        versionCode = 148
+        versionName = "1.125.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

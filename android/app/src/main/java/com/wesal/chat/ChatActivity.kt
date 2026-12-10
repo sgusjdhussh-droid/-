@@ -4428,7 +4428,10 @@ class ChatActivity : AppCompatActivity() {
                                 msg.senderDeviceId == deviceId
                             ) {
                                 withContext(Dispatchers.IO) {
-                                    FileStorage.deleteEncryptedFile(msg.filePath)
+                                    FileStorage.deleteEncryptedFile(
+                                        msg.filePath,
+                                        store.getMyPhoneHash(), store.getAuthTokenHash()
+                                    )
                                 }
                             }
                         }

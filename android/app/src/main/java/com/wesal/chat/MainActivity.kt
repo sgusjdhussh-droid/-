@@ -2920,6 +2920,11 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("إلغاء", null)
                 .show()
         }
+        sb.btnSettingsOffline.setOnClickListener {
+            dialog.dismiss()
+            startActivity(Intent(this, MeshActivity::class.java))
+        }
+
         sb.btnSettingsNearby.setOnClickListener {
             dialog.dismiss()
             isInPairMode = true

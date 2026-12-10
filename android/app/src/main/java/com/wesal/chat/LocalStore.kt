@@ -849,6 +849,20 @@ class LocalStore(context: Context) {
 
     @Synchronized
     fun loadCachedMessages(roomHash: String): List<ChatMessage> {
+        val cached = readCacheFile(roomHash)
+        // Messages that arrived over Bluetooth (no internet) live in their own
+        // file so a server sync can never wipe them; merge them back in here.
+        val offline = readMeshArchive(roomHash)
+        if (offline.isEmpty()) return cached
+        if (cached.isEmpty()) return offline
+        val known = HashSet<String>(cached.size)
+        cached.forEach { known.add(it.clientMsgId) }
+        val extra = offline.filter { it.clientMsgId.isNotBlank() && !known.contains(it.clientMsgId) }
+        if (extra.isEmpty()) return cached
+        return (cached + extra).sortedBy { it.createdAtMs }
+    }
+
+    private fun readCacheFile(roomHash: String): List<ChatMessage> {
         val f = File(cacheDir, "$roomHash.json")
         if (!f.exists()) return emptyList()
         return try {
@@ -863,13 +877,37 @@ class LocalStore(context: Context) {
         }
     }
 
+    /** Offline (Bluetooth) messages archived by [MeshService]. */
+    private fun readMeshArchive(roomHash: String): List<ChatMessage> = try {
+        val f = File(File(appContext.filesDir, MeshStore.MESH_DIR), "$roomHash.json")
+        if (!f.exists()) emptyList() else {
+            val arr = JSONArray(f.readText())
+            val out = ArrayList<ChatMessage>(arr.length())
+            for (i in 0 until arr.length()) {
+                out.add(ChatMessage.fromCacheJson(arr.getJSONObject(i)))
+            }
+            out
+        }
+    } catch (_: Throwable) {
+        emptyList()
+    }
+
     @Synchronized
     fun saveCachedMessages(roomHash: String, messages: List<ChatMessage>) {
         try {
             // Keep latest 300 messages cached to keep app storage crisp and fast
             val slice = if (messages.size > 300) messages.takeLast(300) else messages
+            // Never lose Bluetooth-delivered messages when the server sync
+            // overwrites this room's cache.
+            val offline = readMeshArchive(roomHash)
+            val merged: List<ChatMessage> = if (offline.isEmpty()) slice else {
+                val known = HashSet<String>(slice.size)
+                slice.forEach { known.add(it.clientMsgId) }
+                slice + offline.filter { it.clientMsgId.isNotBlank() && !known.contains(it.clientMsgId) }
+            }
+            val trimmed = if (merged.size > 300) merged.takeLast(300) else merged
             val arr = JSONArray()
-            slice.forEach { arr.put(it.toCacheJson()) }
+            trimmed.forEach { arr.put(it.toCacheJson()) }
             val tmp = File(cacheDir, "$roomHash.tmp")
             val dst = File(cacheDir, "$roomHash.json")
             tmp.writeText(arr.toString())

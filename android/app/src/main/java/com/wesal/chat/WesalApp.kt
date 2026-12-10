@@ -39,6 +39,11 @@ class WesalApp : Application() {
                     val awayMs = if (firstForeground) Long.MAX_VALUE else System.currentTimeMillis() - lastBackgroundMs
                     if (store.isAppLockEnabled() && awayMs > 45_000L) appLocked = true
                     firstForeground = false
+                    // Keep the zero-cost offline transport alive while the app is used.
+                    try {
+                        MeshService.startIfEnabled(activity)
+                    } catch (_: Throwable) {
+                    }
                 }
                 startedActivities++
             }

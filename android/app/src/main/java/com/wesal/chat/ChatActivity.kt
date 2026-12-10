@@ -230,8 +230,30 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    private var meshReceiverRegistered = false
+
+    private val meshIncomingReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val roomHash = intent?.getStringExtra(MeshService.EXTRA_ROOM) ?: return
+            if (roomHash != room.roomHash) return
+            onOfflineMessagesArrived()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        if (!meshReceiverRegistered) {
+            try {
+                ContextCompat.registerReceiver(
+                    this,
+                    meshIncomingReceiver,
+                    android.content.IntentFilter(MeshService.ACTION_MESH_INCOMING),
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+                meshReceiverRegistered = true
+            } catch (_: Throwable) {
+            }
+        }
         registerScreenshotWatch()
         WesalApp.guardWithLock(this)
         WesalApp.activeRoomHash = room.roomHash
@@ -251,6 +273,13 @@ class ChatActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        if (meshReceiverRegistered) {
+            try {
+                unregisterReceiver(meshIncomingReceiver)
+            } catch (_: Throwable) {
+            }
+            meshReceiverRegistered = false
+        }
         unregisterScreenshotWatch()
         store.setDraft(room.roomHash, b.etMessage.text?.toString().orEmpty())
         if (isCurrentlyTyping) {
@@ -1619,20 +1648,60 @@ class ChatActivity : AppCompatActivity() {
                     renderMessages(scrollToEnd = isNearBottom)
                 }
                 is ApiResult.Error -> {
+                    // Data icon on but no real internet (empty package, roaming)?
+                    // Hand the message to the zero-cost Bluetooth transport
+                    // instead of leaving it failed.
+                    val wentOffline = !hasInternetNow() &&
+                        MeshQueue.enqueueChatMessage(this@ChatActivity, room, prepared)
                     val idx = messages.indexOfFirst { it.clientMsgId == msg.clientMsgId }
                     if (idx >= 0) {
-                        messages[idx] = messages[idx].copy(sendState = SendState.FAILED)
+                        messages[idx] = messages[idx].copy(
+                            sendState = if (wentOffline) SendState.SENDING else SendState.FAILED
+                        )
                     }
                     renderMessages(scrollToEnd = false)
                     persistCache()
                     Toast.makeText(
                         this@ChatActivity,
-                        if (res.code == "muted") "🔇 أنت مكتوم في الجروب ده — المشرف وقّف كتابتك مؤقتًا" else res.message,
-                        Toast.LENGTH_SHORT
+                        when {
+                            wentOffline -> "📡 مفيش نت — الرسالة في طابور البلوتوث وهتوصله مجانًا لما تقربوا من بعض"
+                            res.code == "muted" -> "🔇 أنت مكتوم في الجروب ده — المشرف وقّف كتابتك مؤقتًا"
+                            else -> res.message
+                        },
+                        if (wentOffline) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
                     ).show()
                 }
             }
         }
+    }
+
+    /** True only when an actual, validated internet connection exists right now. */
+    private fun hasInternetNow(): Boolean = try {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    } catch (_: Throwable) {
+        false
+    }
+
+    /** A Bluetooth message for this room just landed while the chat is open. */
+    private fun onOfflineMessagesArrived() {
+        val cached = store.loadCachedMessages(room.roomHash)
+        var added = false
+        for (m in cached) {
+            if (m.clientMsgId.isBlank()) continue
+            if (messages.none { it.clientMsgId == m.clientMsgId }) {
+                messages.add(m)
+                added = true
+            }
+        }
+        if (!added) return
+        sortAndDedupeMessages()
+        renderMessages(scrollToEnd = isNearBottom)
+        persistCache()
+        NotificationHelper.cancelRoomNotification(this, room.roomHash)
+        markUnreadZeroLocally()
     }
 
     // --- Adaptive Delta Sync Loop ---

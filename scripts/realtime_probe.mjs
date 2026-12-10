@@ -65,10 +65,19 @@ async function main() {
   const room = crypto.createHash("sha256").update(`wesal:v1:room:${code}`).digest("hex");
   const devA = "ci_rt_a_" + crypto.randomUUID().slice(0, 8);
   const devB = "ci_rt_b_" + crypto.randomUUID().slice(0, 8);
+  const phone = "+2015" + Array.from({ length: 8 }, () => Math.floor(Math.random() * 10)).join("");
+  const phoneHash = crypto.createHash("sha256").update(`wesal:v3:phone:${phone}`).digest("hex");
+  const authHash = crypto.createHash("sha256").update(`wesal:v3:auth:${crypto.randomUUID()}${crypto.randomUUID()}`).digest("hex");
+  let r = await rpc("wesal_register_phone", {
+    p_phone_hash: phoneHash, p_phone_display: phone, p_display_name: "CI Realtime",
+    p_account_id: devA, p_auth_token_hash: authHash, p_identity_pub_spki: "R".repeat(120),
+    p_pin_verifier_hash: null, p_priv_backup_enc: null,
+  });
+  if (r.ok !== true) throw new Error(`register sender failed: ${JSON.stringify(r)}`);
 
   note(`[setup] room=${room.slice(0, 12)}… token=${token.slice(0, 8)}…`);
 
-  let r = await rpc("wesal_create_room", {
+  r = await rpc("wesal_create_room", {
     p_room_hash: room,
     p_device_id: devA,
     p_display_name_enc: "enc_a",
@@ -125,6 +134,9 @@ async function main() {
     p_client_msg_id: "msg_rt_" + crypto.randomUUID().slice(0, 8),
     p_msg_type: "text",
     p_payload_enc: "iv_ct",
+    p_presence: true,
+    p_phone_hash: phoneHash,
+    p_auth_token_hash: authHash,
   });
   if (r.ok !== true) throw new Error(`send failed: ${JSON.stringify(r)}`);
   note("[setup] message sent ✅");

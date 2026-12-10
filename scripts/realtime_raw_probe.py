@@ -229,6 +229,15 @@ def main() -> None:
     room = hashlib.sha256(f"wesal:v1:room:{code}".encode("utf-8")).hexdigest()
     dev_a = "ci_rt_a_" + uuid.uuid4().hex[:8]
     dev_b = "ci_rt_b_" + uuid.uuid4().hex[:8]
+    phone = "+2015" + "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+    phone_hash = hashlib.sha256(f"wesal:v3:phone:{phone}".encode()).hexdigest()
+    auth_hash = hashlib.sha256(f"wesal:v3:auth:{uuid.uuid4().hex}{uuid.uuid4().hex}".encode()).hexdigest()
+    registered = rpc("wesal_register_phone", {
+        "p_phone_hash": phone_hash, "p_phone_display": phone, "p_display_name": "CI Realtime Raw",
+        "p_account_id": dev_a, "p_auth_token_hash": auth_hash, "p_identity_pub_spki": "S" * 120,
+        "p_pin_verifier_hash": None, "p_priv_backup_enc": None,
+    })
+    assert registered.get("ok") is True, f"register sender failed: {registered}"
 
     note(f"[setup] room={room[:12]}… token={token[:8]}…")
 
@@ -262,6 +271,9 @@ def main() -> None:
             "p_client_msg_id": "msg_rt_" + uuid.uuid4().hex[:8],
             "p_msg_type": "text",
             "p_payload_enc": "iv_ct",
+            "p_presence": True,
+            "p_phone_hash": phone_hash,
+            "p_auth_token_hash": auth_hash,
         },
     )
     assert r.get("ok") is True, f"send failed: {r}"

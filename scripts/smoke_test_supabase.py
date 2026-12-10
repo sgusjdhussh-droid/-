@@ -11,6 +11,7 @@ import urllib.request
 import uuid
 
 BASE_URL = "https://rwxfdtlsllzdgxrujcsb.supabase.co"
+REGISTERED_ACCOUNTS: dict[str, tuple[str, str]] = {}
 ANON_KEY = (
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
     "eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ3eGZkdGxzbGx6ZGd4cnVqY3NiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5MjEyOTgsImV4cCI6MjEwNzQ5NzI5OH0."
@@ -51,11 +52,18 @@ def rpc(name: str, body: dict, attempts: int = 3) -> dict:
     answers 5xx while a free-tier instance restarts. That is not a
     product regression, so the call is retried before it is failed.
     """
+    request_body = dict(body)
+    if name == "wesal_send_message":
+        credentials = REGISTERED_ACCOUNTS.get(str(request_body.get("p_device_id", "")))
+        if credentials:
+            request_body.setdefault("p_phone_hash", credentials[0])
+            request_body.setdefault("p_auth_token_hash", credentials[1])
+        request_body.setdefault("p_presence", True)
     last_error: BaseException | None = None
     for attempt in range(attempts):
         req = urllib.request.Request(
             f"{BASE_URL}/rest/v1/rpc/{name}",
-            data=json.dumps(body).encode("utf-8"),
+            data=json.dumps(request_body).encode("utf-8"),
             headers={
                 "apikey": ANON_KEY,
                 "Authorization": f"Bearer {ANON_KEY}",
@@ -65,7 +73,12 @@ def rpc(name: str, body: dict, attempts: int = 3) -> dict:
         )
         try:
             with open_url(req, timeout=20) as resp:
-                return json.loads(resp.read().decode("utf-8"))
+                result = json.loads(resp.read().decode("utf-8"))
+                if name == "wesal_register_phone" and result.get("ok"):
+                    REGISTERED_ACCOUNTS[str(body["p_account_id"])] = (
+                        str(body["p_phone_hash"]), str(body["p_auth_token_hash"])
+                    )
+                return result
         except urllib.error.HTTPError as e:
             # 4xx is a real answer from the server: never retry it.
             if e.code < 500 or attempt == attempts - 1:
@@ -87,6 +100,22 @@ def test_messaging_flow() -> None:
     d1 = "ci_dev_1_" + uuid.uuid4().hex[:10]
     d2 = "ci_dev_2_" + uuid.uuid4().hex[:10]
     d3 = "ci_dev_3_" + uuid.uuid4().hex[:10]
+
+    def register_sender(account_id: str, prefix: str) -> None:
+        digits = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+        phone = f"+{prefix}{digits}"
+        phone_hash = hashlib.sha256(f"wesal:v3:phone:{phone}".encode("utf-8")).hexdigest()
+        auth_token_hash = hashlib.sha256(f"wesal:v3:auth:{uuid.uuid4().hex}{uuid.uuid4().hex}".encode("utf-8")).hexdigest()
+        registered = rpc("wesal_register_phone", {
+            "p_phone_hash": phone_hash, "p_phone_display": phone,
+            "p_display_name": "CI smoke sender", "p_account_id": account_id,
+            "p_auth_token_hash": auth_token_hash, "p_identity_pub_spki": "C" * 120,
+            "p_pin_verifier_hash": None, "p_priv_backup_enc": None,
+        })
+        assert registered.get("ok") is True, f"register {account_id} failed: {registered}"
+
+    register_sender(d1, "2015")
+    register_sender(d2, "2016")
 
     try:
         r = rpc("wesal_create_room", {"p_room_hash": room_hash, "p_device_id": d1, "p_display_name_enc": "enc_alice"})

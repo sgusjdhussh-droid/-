@@ -141,32 +141,15 @@ class ChatActivity : AppCompatActivity() {
     private var playingSec: Int = 0
     private var playbackTickJob: Job? = null
 
-    private var photoPickerMode: String = "image"
     private var groupMembers: List<GroupMember> = emptyList()
 
-    private val photoPicker = registerForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            when (photoPickerMode) {
-                "gif" -> handleGifImage(uri)
-                else -> handleSelectedImage(uri)
-            }
-            photoPickerMode = "image"
-        }
+    /** Prefer the Android Photo Picker (including Google Photos providers); it needs no broad media permission. */
+    private val systemPhotoPicker = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(10)
+    ) { uris ->
+        if (uris.isNotEmpty()) sendManyImages(uris)
     }
 
-    private val legacyPhotoPicker = registerForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) {
-            when (photoPickerMode) {
-                "gif" -> handleGifImage(uri)
-                else -> handleSelectedImage(uri)
-            }
-            photoPickerMode = "image"
-        }
-    }
 
     /** Edited bitmap returned by the full-screen photo editor. */
     private var editorOverrideBmp: android.graphics.Bitmap? = null
@@ -214,14 +197,6 @@ class ChatActivity : AppCompatActivity() {
                 sendVideo(android.net.Uri.fromFile(java.io.File(path)), showToast = false)
             }
         }
-    }
-
-    /** The attachment sheet shows the phone's photos — this asks for them. */
-    private val galleryPermLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) showAttachSheet()
-        else Toast.makeText(this, "من غير إذن المعرض هنتعامل مع منتقي النظام", Toast.LENGTH_SHORT).show()
     }
 
     /** Paperclip picker: truly any file type (audio, video, docs, archives…). */
@@ -1323,12 +1298,7 @@ class ChatActivity : AppCompatActivity() {
         renderMessages(scrollToEnd = false)
     }
 
-    /** Attach a photo: gallery or the in-app Wesal camera. */
-    /**
-     * The attachment sheet: round actions on top (camera, gallery, music,
-     * …) and the newest photos of the phone right underneath — the way
-     * WhatsApp does it.
-     */
+    /** Opens the attachment action grid; media is opened only after choosing Gallery or Camera. */
     private fun showAttachSheet() {
         // The attach sheet must never take the screen down.
         try {
@@ -1340,7 +1310,7 @@ class ChatActivity : AppCompatActivity() {
 
     private fun showAttachSheetSafe() {
         val actions = listOf(
-            MediaAttachSheet.Action("المعرض", R.drawable.ic_image_white) { launchPhotoPicker("image") },
+            MediaAttachSheet.Action("المعرض", R.drawable.ic_image_white) { launchSystemPhotoPicker() },
             MediaAttachSheet.Action("موسيقى", R.drawable.ic_music_note) { showMusicSheet() },
             MediaAttachSheet.Action("GIF", R.drawable.ic_gif_white) {
                 GifPicker.show(this) { bytes -> sendGifBytes(bytes) }
@@ -1353,13 +1323,7 @@ class ChatActivity : AppCompatActivity() {
         MediaAttachSheet.show(
             activity = this,
             actions = actions,
-            onCamera = { launchAppCamera() },
-            onPickImage = { uri -> handleSelectedImage(uri) },
-            onPickVideo = { uri -> handleSelectedVideo(uri) },
-            onPickMany = { uris -> sendManyImages(uris) },
-            onRequestPermission = {
-                galleryPermLauncher.launch(MediaGallery.requiredPermission())
-            }
+            onCamera = { launchAppCamera() }
         )
     }
 
@@ -1666,18 +1630,15 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    private fun launchPhotoPicker(mode: String) {
-        photoPickerMode = mode
+    private fun launchSystemPhotoPicker() {
         try {
-            if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(this)) {
-                photoPicker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
-            } else {
-                legacyPhotoPicker.launch("image/*")
-            }
+            // PickMultipleVisualMedia uses Android Photo Picker (including eligible cloud providers)
+            // and automatically falls back to ACTION_OPEN_DOCUMENT on older devices; no broad media permission.
+            systemPhotoPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+            )
         } catch (_: Throwable) {
-            legacyPhotoPicker.launch("image/*")
+            Toast.makeText(this, "تعذر فتح منتقي الصور — لم نطلب صلاحية تخزين شاملة", Toast.LENGTH_LONG).show()
         }
     }
 

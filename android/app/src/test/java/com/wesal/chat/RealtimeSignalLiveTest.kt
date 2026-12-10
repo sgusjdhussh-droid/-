@@ -41,7 +41,10 @@ class RealtimeSignalLiveTest {
         conn.setRequestProperty("Authorization", "Bearer $anonKey")
         conn.setRequestProperty("Content-Type", "application/json")
         conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-        val text = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { reader -> reader.readText() } }.orEmpty()
+        if (code !in 200..299) throw java.io.IOException("RPC $name HTTP $code: $text")
         return JSONObject(text)
     }
 

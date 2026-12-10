@@ -150,56 +150,45 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 refreshSettingsAvatar()
-                uploadPublicAvatar()
-                Toast.makeText(this@MainActivity, "تم تعيين صورتك الشخصية ✓", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "تم حفظ الصورة، جاري رفعها للحساب...", Toast.LENGTH_SHORT).show()
+                val uploaded = uploadPublicAvatar()
+                Toast.makeText(
+                    this@MainActivity,
+                    if (uploaded) "تم حفظ ورفع صورتك الشخصية ✓" else "تم حفظ الصورة على جهازك، لكن تعذّر رفعها للحساب. تحقق من الاتصال وحاول مرة أخرى.",
+                    if (uploaded) Toast.LENGTH_SHORT else Toast.LENGTH_LONG
+                ).show()
             } else {
                 Toast.makeText(this@MainActivity, "تعذر حفظ الصورة — جرّب صورة تانية", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    /** Pushes the (already downscaled) profile photo to the server so everyone can see it. */
-    private fun uploadPublicAvatar() {
+    /** Pushes the locally saved avatar to the server so everyone can see it. */
+    private suspend fun uploadPublicAvatar(): Boolean {
         val myHash = store.getMyPhoneHash()
         val authHash = store.getAuthTokenHash()
-        if (myHash.isBlank() || authHash.isBlank()) return
-        lifecycleScope.launch {
-            val b64 = withContext(Dispatchers.IO) {
-                runCatching {
-                    android.util.Base64.encodeToString(store.profilePhotoFile().readBytes(), android.util.Base64.NO_WRAP)
-                }.getOrNull().orEmpty()
+        if (myHash.isBlank() || authHash.isBlank()) return false
+        val b64 = withContext(Dispatchers.IO) {
+            runCatching {
+                android.util.Base64.encodeToString(store.profilePhotoFile().readBytes(), android.util.Base64.NO_WRAP)
+            }.getOrNull().orEmpty()
+        }
+        if (b64.isBlank() || b64.length > 130_000) return false
+        return when (val res = SupabaseApi.setAvatar(myHash, authHash, b64)) {
+            is ApiResult.Success -> {
+                store.putAvatarEntry(myHash, res.data, b64)
+                true
             }
-            if (b64.isBlank() || b64.length > 130_000) return@launch
-            when (val res = SupabaseApi.setAvatar(myHash, authHash, b64)) {
-                is ApiResult.Success -> store.putAvatarEntry(myHash, res.data, b64)
-                is ApiResult.Error -> Unit // keep local photo; next change retries
-            }
+            is ApiResult.Error -> false
         }
     }
 
-    /** Downscales the picked image to a 512px JPEG in filesDir (also the public avatar payload). */
+    /** Downscales and crops before saving; large camera images are never decoded at full size. */
     private fun saveProfilePhotoFromUri(uri: android.net.Uri): Boolean = try {
-        val original = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
-            ?: return false
-        val maxSide = 512
-        val scale = minOf(1f, maxSide.toFloat() / maxOf(original.width, original.height).coerceAtLeast(1))
-        val bmp = if (scale < 1f) {
-            android.graphics.Bitmap.createScaledBitmap(
-                original,
-                (original.width * scale).toInt().coerceAtLeast(1),
-                (original.height * scale).toInt().coerceAtLeast(1),
-                true
-            )
-        } else original
-        // center-crop to square for a clean circle
-        val side = minOf(bmp.width, bmp.height)
-        val square = android.graphics.Bitmap.createBitmap(
-            bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side
-        )
-        store.profilePhotoFile().outputStream().use { out ->
-            square.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
-        }
-        store.profilePhotoFile().length() > 0
+        val compressed = MediaHelper.compressSquareImageUri(this, uri) ?: return false
+        val bytes = android.util.Base64.decode(compressed.base64, android.util.Base64.NO_WRAP)
+        store.profilePhotoFile().outputStream().use { out -> out.write(bytes) }
+        store.profilePhotoFile().length() > 0L
     } catch (_: Throwable) {
         false
     }

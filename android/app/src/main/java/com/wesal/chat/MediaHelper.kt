@@ -121,6 +121,90 @@ object MediaHelper {
 
     data class SoundClip(val base64: String, val mime: String, val durationSec: Int)
 
+    /**
+     * Loads an avatar/group image without ever decoding the full-size source.
+     * The returned square JPEG stays small enough for the avatar RPC payload.
+     */
+    fun compressSquareImageUri(
+        context: Context,
+        uri: Uri,
+        maxPx: Int = 512,
+        maxBytes: Int = 90_000
+    ): CompressedImage? {
+        if (maxPx <= 0 || maxBytes <= 0) return null
+        var source: Bitmap? = null
+        var square: Bitmap? = null
+        try {
+            val resolver = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            var sample = 1
+            val decodeLimit = maxPx * 2
+            while (bounds.outWidth / sample > decodeLimit || bounds.outHeight / sample > decodeLimit) {
+                sample *= 2
+            }
+            val decodedBitmap = resolver.openInputStream(uri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                })
+            } ?: return null
+
+            val orientation = try {
+                resolver.openInputStream(uri)?.use { input ->
+                    ExifInterface(input).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )
+                } ?: ExifInterface.ORIENTATION_NORMAL
+            } catch (_: Throwable) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+            val orientedBitmap = rotateIfNeeded(decodedBitmap, orientation)
+            source = orientedBitmap
+            val side = minOf(orientedBitmap.width, orientedBitmap.height)
+            val croppedBitmap = Bitmap.createBitmap(
+                orientedBitmap,
+                (orientedBitmap.width - side) / 2,
+                (orientedBitmap.height - side) / 2,
+                side,
+                side
+            )
+            square = croppedBitmap
+
+            val sizes = listOf(maxPx, (maxPx * 3 / 4).coerceAtLeast(256), (maxPx / 2).coerceAtLeast(192)).distinct()
+            val qualities = intArrayOf(82, 72, 62, 52, 42)
+            for (size in sizes) {
+                val rendered = Bitmap.createScaledBitmap(croppedBitmap, size, size, true)
+                try {
+                    val output = ByteArrayOutputStream()
+                    for (quality in qualities) {
+                        output.reset()
+                        rendered.compress(Bitmap.CompressFormat.JPEG, quality, output)
+                        if (output.size() <= maxBytes) {
+                            val bytes = output.toByteArray()
+                            return CompressedImage(
+                                base64 = CryptoManager.encodeBase64(bytes),
+                                mime = "image/jpeg",
+                                byteSize = bytes.size
+                            )
+                        }
+                    }
+                } finally {
+                    if (rendered !== square && rendered !== source && !rendered.isRecycled) rendered.recycle()
+                }
+            }
+            return null
+        } catch (_: Throwable) {
+            return null
+        } finally {
+            square?.let { if (it !== source && !it.isRecycled) it.recycle() }
+            source?.let { if (!it.isRecycled) it.recycle() }
+        }
+    }
+
     /** Max downloadable sound size: keeps the encrypted payload under the server limit. */
     const val MAX_SOUND_BYTES: Int = 360_000
 

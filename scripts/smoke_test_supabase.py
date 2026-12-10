@@ -586,79 +586,56 @@ def test_rls_blocked() -> None:
 
 
 def test_file_chunks_flow() -> None:
-    """Files travel as encrypted-blob chunks in Postgres (v1.53+ method)."""
+    """Authenticated upload/read/delete and anonymous table isolation."""
     import base64 as _b64
     import os as _os
-    room = "b" * 64
+    account = "ci_chunks_" + uuid.uuid4().hex[:12]
+    phone = "+2015" + "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+    ph = hashlib.sha256(f"wesal:v3:phone:{phone}".encode()).hexdigest()
+    token = hashlib.sha256(f"wesal:v3:auth:{uuid.uuid4().hex}{uuid.uuid4().hex}".encode()).hexdigest()
+    registered = rpc("wesal_register_phone", {
+        "p_phone_hash": ph, "p_phone_display": phone, "p_display_name": "CI chunks",
+        "p_account_id": account, "p_auth_token_hash": token,
+        "p_identity_pub_spki": "C" * 120, "p_pin_verifier_hash": None, "p_priv_backup_enc": None,
+    })
+    assert registered.get("ok") is True, f"register chunk tester: {registered}"
+    room = hashlib.sha256(f"wesal:v1:room:chunks-{uuid.uuid4().hex}".encode()).hexdigest()
+    created = rpc("wesal_create_room", {"p_room_hash": room, "p_device_id": account, "p_display_name_enc": "ci"})
+    assert created.get("ok") is True, f"create chunk test room: {created}"
     msg = str(uuid.uuid4())
+
+    def chunk(action, *, idx=None, chunks=None, token_hash=token):
+        body = {"p_action": action, "p_room_hash": room, "p_msg_id": msg,
+                "p_phone_hash": ph, "p_auth_token_hash": token_hash,
+                "p_idx": idx, "p_chunks": chunks}
+        return rpc("wesal_file_chunks_rpc", body)
+
     blob = _os.urandom(600_000)
-    ch = 256 * 1024
-    rows = [{"room_hash": room, "msg_id": msg, "idx": i // ch,
-             "data": _b64.b64encode(blob[i:i + ch]).decode()} for i in range(0, len(blob), ch)]
-    headers = {"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}", "Content-Type": "application/json"}
+    size = 256 * 1024
+    parts = [_b64.b64encode(blob[i:i + size]).decode() for i in range(0, len(blob), size)]
+    assert chunk("reserve").get("ok") is True
+    bad = chunk("write", chunks=[{"idx": 0, "data": parts[0]}], token_hash="0" * 64)
+    assert bad.get("error") == "unauthorized", f"invalid auth accepted: {bad}"
+    for start in range(0, len(parts), 4):
+        batch = [{"idx": i, "data": parts[i]} for i in range(start, min(start + 4, len(parts)))]
+        assert chunk("write", chunks=batch).get("ok") is True
+    idxs = chunk("list").get("idxs")
+    assert idxs == list(range(len(parts))), f"chunk index list {idxs}"
+    assembled = b"".join(_b64.b64decode(chunk("read", idx=i)["data"]) for i in idxs)
+    assert assembled == blob, "authenticated chunk roundtrip mismatch"
+    assert chunk("delete").get("ok") is True
+    assert chunk("list").get("error") == "not_found"
+
     req = urllib.request.Request(
-        f"{BASE_URL}/rest/v1/wesal_file_chunks",
-        data=json.dumps(rows).encode(),
-        headers={**headers, "Prefer": "resolution=merge-duplicates"},
-        method="POST",
+        f"{BASE_URL}/rest/v1/wesal_file_chunks?select=*",
+        headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
     )
-    with open_url(req, timeout=30) as resp:
-        assert resp.status in (200, 201), f"chunk insert HTTP {resp.status}"
-    q = f"?room_hash=eq.{room}&msg_id=eq.{msg}&select=data&order=idx.asc"
-    req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{q}", headers=headers)
-    with open_url(req, timeout=30) as resp:
-        got_rows = json.loads(resp.read())
-    got = b"".join(_b64.b64decode(r["data"]) for r in got_rows)
-    assert got == blob, "chunk roundtrip mismatch"
-    req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{q}", headers=headers, method="DELETE")
-    with open_url(req, timeout=30) as resp:
-        assert resp.status in (200, 204), f"chunk delete HTTP {resp.status}"
-    print("FILE_CHUNKS_ROUNDTRIP_OK")
-
-    # v1.60 app transport shapes: parallel batch upserts, idx-list query,
-    # and per-chunk (resumable) downloads must reassemble byte-identically.
-    import threading as _th
-    msg2 = str(uuid.uuid4())
-    blob2 = _os.urandom(256 * 1024 * 9 + 999)
-    parts = [_b64.b64encode(blob2[i:i + ch]).decode() for i in range(0, len(blob2), ch)]
-    batches = [[{"room_hash": room, "msg_id": msg2, "idx": i + j, "data": parts[i + j]}
-                for j in range(4) if i + j < len(parts)] for i in range(0, len(parts), 4)]
-    statuses = []
-
-    def _post(batch):
-        r = urllib.request.Request(
-            f"{BASE_URL}/rest/v1/wesal_file_chunks",
-            data=json.dumps(batch).encode(),
-            headers={**headers, "Prefer": "resolution=merge-duplicates"},
-            method="POST",
-        )
-        with open_url(r, timeout=30) as resp:
-            statuses.append(resp.status)
-
-    threads = [_th.Thread(target=_post, args=(b,)) for b in batches]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    assert statuses and all(x in (200, 201) for x in statuses), f"parallel upsert {statuses}"
-    qi = f"?room_hash=eq.{room}&msg_id=eq.{msg2}&select=idx&order=idx.asc"
-    req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{qi}", headers=headers)
-    with open_url(req, timeout=30) as resp:
-        idxs = [r["idx"] for r in json.loads(resp.read())]
-    assert idxs == list(range(len(parts))), f"idx list {idxs}"
-    got2 = b""
-    for idx in idxs:
-        qs = f"?room_hash=eq.{room}&msg_id=eq.{msg2}&idx=eq.{idx}&select=data"
-        req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{qs}", headers=headers)
-        with open_url(req, timeout=30) as resp:
-            rows1 = json.loads(resp.read())
-        got2 += _b64.b64decode(rows1[0]["data"])
-    assert got2 == blob2, "resumable per-chunk reassembly mismatch"
-    qd = f"?room_hash=eq.{room}&msg_id=eq.{msg2}&select=data&order=idx.asc"
-    req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{qd}", headers=headers, method="DELETE")
-    with open_url(req, timeout=30) as resp:
-        assert resp.status in (200, 204), f"chunk2 delete HTTP {resp.status}"
-    print("FILE_CHUNKS_PARALLEL_RESUME_OK")
+    try:
+        with open_url(req, timeout=20) as resp:
+            raise AssertionError(f"anonymous chunk table access unexpectedly returned HTTP {resp.status}")
+    except urllib.error.HTTPError as exc:
+        assert exc.code in (401, 403), f"anonymous direct table access HTTP {exc.code}"
+    print("AUTHENTICATED_FILE_CHUNKS_OK; ANONYMOUS_TABLE_ACCESS_BLOCKED")
 
 
 def test_ai_models_endpoint() -> None:

@@ -124,9 +124,11 @@ class ReadReceiptLiveTest {
         var res = rpc(
             "wesal_register_phone",
             JSONObject()
+                .put("p_phone_hash", hashA)
                 .put("p_phone_display", phoneA)
                 .put("p_display_name", "CI Reader A")
                 .put("p_account_id", accA)
+                .put("p_auth_token_hash", tokA)
                 .put("p_identity_pub_spki", "A".repeat(120))
                 .put("p_pin_verifier_hash", JSONObject.NULL)
                 .put("p_priv_backup_enc", JSONObject.NULL)
@@ -136,9 +138,11 @@ class ReadReceiptLiveTest {
         res = rpc(
             "wesal_register_phone",
             JSONObject()
+                .put("p_phone_hash", hashB)
                 .put("p_phone_display", phoneB)
                 .put("p_display_name", "CI Reader B")
                 .put("p_account_id", accB)
+                .put("p_auth_token_hash", tokB)
                 .put("p_identity_pub_spki", "B".repeat(120))
                 .put("p_pin_verifier_hash", JSONObject.NULL)
                 .put("p_priv_backup_enc", JSONObject.NULL)
@@ -154,6 +158,7 @@ class ReadReceiptLiveTest {
                 .put("p_account_id", accA)
                 .put("p_device_id", "ci_read_thief_" + UUID.randomUUID().toString().take(8))
                 .put("p_token", "f".repeat(32))
+                .put("p_auth_token_hash", tokenHash())
         )
         assertFalse("a stranger registered a signal on somebody else's account: $res", res.optBoolean("ok", false))
         assertEquals("the wrong proof must be refused", "unauthorized", res.optString("error", ""))
@@ -165,12 +170,15 @@ class ReadReceiptLiveTest {
                 .put("p_account_id", accA)
                 .put("p_device_id", installA)
                 .put("p_token", tokenA)
+                .put("p_auth_token_hash", tokA)
         )
         assertTrue("register the account signal failed: $res", res.optBoolean("ok", false))
 
         res = rpc(
             "wesal_open_dm_by_phone",
             JSONObject()
+                .put("p_phone_hash", hashA)
+                .put("p_auth_token_hash", tokA)
                 .put("p_target_phone_hash", hashB)
                 .put("p_my_name_enc", "enc_a")
                 .put("p_target_name_enc", "enc_b")
@@ -241,6 +249,7 @@ class ReadReceiptLiveTest {
                     .put("p_account_id", accA)
                     .put("p_device_id", installB)
                     .put("p_token", tokenB)
+                    .put("p_auth_token_hash", tokA)
             )
             assertTrue("the second phone could not register its signal: $res", res.optBoolean("ok", false))
 

@@ -2704,6 +2704,11 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun uploadMessage(msg: ChatMessage) {
+        // While a photo/file/video is in the air, the process wears the
+        // foreground «uploading» badge (UploadService) — that is what
+        // lets the upload finish after the user goes to the home
+        // screen, exactly like the old always-on service used to.
+        UploadService.begin(this)
         val job = lifecycleScope.launch {
             coroutineContext[Job]?.let { uploadJobs[msg.clientMsgId] = it }
             if (msg.msgType == "image" || msg.msgType == "file") {
@@ -2807,6 +2812,9 @@ class ChatActivity : AppCompatActivity() {
                 }
             }
         }
+        // Whatever the outcome, the foreground badge comes off with the
+        // last upload in the air (sent, failed or cancelled).
+        job.invokeOnCompletion { UploadService.end(this@ChatActivity) }
     }
 
     // --- The safety net of the open chat ---

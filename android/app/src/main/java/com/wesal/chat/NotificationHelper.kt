@@ -23,6 +23,7 @@ object NotificationHelper {
     const val CHANNEL_BG_SERVICE = "wesal_live_service_v1"
     const val CHANNEL_UPDATES = "wesal_updates_v1"
     const val CHANNEL_DIGEST = "wesal_daily_digest_v1"
+    const val CHANNEL_UPLOAD = "wesal_upload_v1"
 
     /**
      * True when a decrypted payload is a call signal. Signals must never
@@ -114,6 +115,22 @@ object NotificationHelper {
             setSound(null, null)
         }
         nm.createNotificationChannel(digestChannel)
+
+        // The upload badge gets its own quiet channel: it must never
+        // ring or buzz like a message — it only says «جاري الرفع…»
+        // while a photo/file is on its way up.
+        val uploadChannel = NotificationChannel(
+            CHANNEL_UPLOAD,
+            "رفع الوسائط",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "يظهر أثناء رفع صورة أو ملف في الخلفية"
+            setShowBadge(false)
+            enableLights(false)
+            enableVibration(false)
+            setSound(null, null)
+        }
+        nm.createNotificationChannel(uploadChannel)
     }
 
     fun notifyNewMessage(

@@ -147,6 +147,30 @@ class LocalStore(context: Context) {
             .map { it.substringBefore('|') }
             .toSet()
 
+    // --- قفل الرسائل (خصوصية المحادثة) ---
+    // off | requested (أنا أرسلت الطلب) | incoming (طلب وارد بانتظار قبولي)
+    // | on (مقفلة — الجديد مخفي حتى الكشف)
+    fun getLockState(roomHash: String): String =
+        prefs.getString("lock_state_$roomHash", "off") ?: "off"
+
+    fun setLockState(roomHash: String, state: String) {
+        prefs.edit().putString("lock_state_$roomHash", state).apply()
+    }
+
+    fun getLockSince(roomHash: String): Long =
+        prefs.getLong("lock_since_$roomHash", 0L)
+
+    fun setLockSince(roomHash: String, ms: Long) {
+        prefs.edit().putLong("lock_since_$roomHash", ms).apply()
+    }
+
+    fun getLockHandledId(roomHash: String): Long =
+        prefs.getLong("lock_handled_$roomHash", 0L)
+
+    fun setLockHandledId(roomHash: String, id: Long) {
+        prefs.edit().putLong("lock_handled_$roomHash", id).apply()
+    }
+
     fun getHiddenThreadBaseline(roomHash: String, rootClientId: String): Int {
         val raw = prefs.getStringSet("hidden_threads_$roomHash", emptySet()) ?: emptySet()
         val entry = raw.firstOrNull { it.substringBefore('|') == rootClientId }

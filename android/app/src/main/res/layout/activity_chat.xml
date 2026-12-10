@@ -99,6 +99,16 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
+        <!-- قفل الرسائل: طلب/قبول/إلغاء خصوصية المحادثة -->
+        <ImageButton
+            android:id="@+id/btnLock"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="قفل الرسائل"
+            android:padding="10dp"
+            android:src="@android:drawable/ic_lock" />
+
         <!-- Search stays visible; share/info lives in the menu and on the title tap. -->
         <ImageButton
             android:id="@+id/btnCall"

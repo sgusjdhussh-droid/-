@@ -270,6 +270,19 @@ class MessagesAdapter(
         }
     }
 
+    // ====================== قفل الرسائل ======================
+    /** لما يكون مقفل: الوارد بعد lockSince مخفي حتى الكشف باللمس. */
+    var lockedMode = false
+    var lockSinceMs = 0L
+    val revealedIds = HashSet<String>()
+
+    private fun lockKey(m: ChatMessage): String = m.clientMsgId.ifEmpty { "id_${m.id}" }
+
+    private fun shouldLock(m: ChatMessage, isMine: Boolean): Boolean =
+        lockedMode && !isMine && m.systemEvent.isBlank() && !m.isDeleted &&
+            !m.decryptFailed && m.createdAtMs >= lockSinceMs &&
+            !revealedIds.contains(lockKey(m))
+
     fun clearBitmapCache() {
         bitmapCache.evictAll()
     }
@@ -508,6 +521,14 @@ class MessagesAdapter(
             bubble.setBackgroundResource(R.drawable.bg_date_pill)
             tvBody.text = when (m.systemEvent) {
                 "call_log" -> m.text.ifBlank { "📞 مكالمة صوتية" }
+                "lock_request" -> if (m.senderDeviceId == myDeviceId) {
+                    "🔒 أرسلت طلب قفل الرسائل — في الانتظار"
+                } else {
+                    "🔒 طلب قفل الرسائل — في انتظار موافقتك"
+                }
+                "lock_accepted" -> "🔒 تم تفعيل قفل الرسائل ✓"
+                "lock_rejected" -> "تم رفض طلب قفل الرسائل"
+                "lock_off" -> "تم إلغاء قفل الرسائل"
                 "screenshot" -> if (m.senderDeviceId == myDeviceId) {
                     "📸 أخذت لقطة شاشة — ووصل تنبيه للطرف الآخر"
                 } else {
@@ -546,6 +567,34 @@ class MessagesAdapter(
             tvBody.setTypeface(null, Typeface.ITALIC)
             tvBody.setTextColor(metaTextColor)
             tvBody.text = "🔒 تعذر فك تشفير هذه الرسالة"
+            bubble.setOnLongClickListener(null)
+            return
+        }
+
+        // رسالة مقفلة: المحتوى مخفي حتى لمسة كشف — لا نص ولا صورة.
+        if (shouldLock(m, row.isMine)) {
+            replyBox.visibility = View.GONE
+            tvSenderName?.visibility = View.GONE
+            ivPhoto.visibility = View.GONE
+            photoBox?.visibility = View.GONE
+            voiceBox.visibility = View.GONE
+            fileBox.visibility = View.GONE
+            tvReactions.visibility = View.GONE
+            pollBox.visibility = View.GONE
+            tvBody.visibility = View.VISIBLE
+            tvBody.textSize = 14f
+            tvBody.setTypeface(null, Typeface.ITALIC)
+            tvBody.setTextColor(metaTextColor)
+            tvBody.text = if (MediaRules.hasPicture(m)) {
+                "🔒 محتوى مقفل — اضغط لعرض"
+            } else {
+                "🔒 رسالة مقفلة — اضغط لعرض"
+            }
+            bubble.setOnClickListener {
+                val pos = bindingAdapterPosition
+                revealedIds.add(lockKey(m))
+                if (pos != RecyclerView.NO_POSITION) notifyItemChanged(pos)
+            }
             bubble.setOnLongClickListener(null)
             return
         }

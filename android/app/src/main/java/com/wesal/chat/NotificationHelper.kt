@@ -144,6 +144,14 @@ object NotificationHelper {
         // The user turned the background notifications off: the app still
         // counts what is waiting, it just stays quiet.
         if (!LocalStore(context).isLiveBgEnabled()) return
+        // قفل الرسائل: المحتوى المقفل ما يظهرش في الإشعار، ولون بنفسجي
+        // مع رقم عدد غير المقروء زي ما طلب المستخدم (1 أو 2 حسب العدد).
+        val lockState = LocalStore(context).getLockState(room.roomHash)
+        val isLocked = lockState == "on"
+        val violet = isLocked || bodyPreview.startsWith("🔒")
+        val effectivePreview = if (isLocked && !bodyPreview.startsWith("🔒")) {
+            "🔒 رسالة مقفلة"
+        } else bodyPreview
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -188,10 +196,11 @@ object NotificationHelper {
         val subtitle = if (unreadCount > 1) "$senderTitle ($unreadCount رسائل جديدة)" else senderTitle
         val notif = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)
-            .setColor(ContextCompat.getColor(context, R.color.brand_primary))
+            .setColor(ContextCompat.getColor(context, if (violet) R.color.lock_violet else R.color.brand_primary))
             .setContentTitle(subtitle)
-            .setContentText(bodyPreview)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyPreview))
+            .setContentText(effectivePreview)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(effectivePreview))
+            .setNumber(if (violet) unreadCount else 0)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)

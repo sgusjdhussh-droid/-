@@ -65,7 +65,19 @@ class ImageViewerActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val bmp = withContext(Dispatchers.IO) {
-                BitmapFactory.decodeFile(f.absolutePath)
+                // فك مُعاينة بمقاس أقصى — فك كامل الحلقة كان يجمّد ويخطر OOM.
+                try {
+                    val bo = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(f.absolutePath, bo)
+                    var s = 1
+                    while (bo.outWidth / s > 2560 || bo.outHeight / s > 2560) s *= 2
+                    BitmapFactory.decodeFile(
+                        f.absolutePath,
+                        BitmapFactory.Options().apply { inSampleSize = s }
+                    )
+                } catch (_: Throwable) {
+                    null
+                }
             }
             if (bmp != null) {
                 b.zoomImageView.setImageBitmap(bmp)

@@ -571,6 +571,8 @@ class ChatActivity : AppCompatActivity() {
         // 1:1 voice calls live on the header (never in groups in v1).
         b.btnCall.visibility = if (room.isGroup) View.GONE else View.VISIBLE
         b.btnCall.setOnClickListener { startOutgoingCall() }
+        refreshLockButton()
+        b.btnLock.setOnClickListener { toggleMessageLock() }
         b.headerTitleBox.setOnClickListener { showShareCodeDialog() }
         // Tap the contact's picture to open THEIR status (and its song).
         b.tvPartnerAvatar.setOnClickListener { openPartnerStatus() }
@@ -1066,6 +1068,8 @@ class ChatActivity : AppCompatActivity() {
         AudioPlayerEngine.listener = engineListener
         attachSwipeToReply()
         b.rvMessages.layoutManager = layoutManager
+        // تحديث فوري بلا وميض الـ item animations — سلاسة أعلى مع كل رسالة.
+        b.rvMessages.itemAnimator = null
         b.rvMessages.adapter = adapter
         applyChatTheme()
         adapter.starredIds = store.getStarredIds(room.roomHash)
@@ -1158,6 +1162,7 @@ class ChatActivity : AppCompatActivity() {
         Motion.pressable(b.btnAttachImage)
         Motion.pressable(b.btnComposerAi)
         Motion.pressable(b.btnCall)
+        Motion.pressable(b.btnLock)
         Motion.pressable(b.btnSearch)
         Motion.pressable(b.btnMore)
         Motion.pressable(b.btnScrollBottom)
@@ -2039,7 +2044,7 @@ class ChatActivity : AppCompatActivity() {
             // ~200MB in memory here and froze the editor on open.
             val bmp = withContext(Dispatchers.IO) {
                 try {
-                    MediaHelper.decodeUriBitmap(this@ChatActivity, uri, 2200)
+                    MediaHelper.decodeUriBitmap(this@ChatActivity, uri, 1600)
                 } catch (_: Throwable) {
                     null
                 }
@@ -3311,6 +3316,181 @@ class ChatActivity : AppCompatActivity() {
         b.suggestionScroll.visibility = View.GONE
     }
 
+    // ====================== قفل الرسائل (خصوصية) ======================
+
+    /** Sends a lock protocol event as a synced system message. */
+    private fun sendLockEvent(systemType: String, text: String) {
+        val msg = ChatMessage(
+            id = 0L,
+            rev = 0L,
+            clientMsgId = UUID.randomUUID().toString(),
+            senderDeviceId = deviceId,
+            msgType = "text",
+            text = text,
+            systemEvent = systemType,
+            createdAtMs = System.currentTimeMillis(),
+            sendState = SendState.SENDING
+        )
+        messages.add(msg)
+        sortAndDedupeMessages()
+        persistCache()
+        renderMessages(scrollToEnd = true)
+        uploadMessage(msg)
+    }
+
+    /** زرار القفل في الهيدر: الحالة الحالية تحدد الإجراء التالي. */
+    private fun toggleMessageLock() {
+        when (store.getLockState(room.roomHash)) {
+            "off" -> {
+                store.setLockState(room.roomHash, "requested")
+                refreshLockButton()
+                sendLockEvent("lock_request", "🔒 طلب قفل الرسائل — اضغط لقبول")
+                Toast.makeText(this, "تم إرسال طلب القفل — لازم موافقة الطرف الآخر", Toast.LENGTH_SHORT).show()
+            }
+            "requested" -> {
+                store.setLockState(room.roomHash, "off")
+                refreshLockButton()
+                sendLockEvent("lock_off", "تم إلغاء طلب القفل")
+            }
+            "incoming" -> showLockRequestSheet()
+            "on" -> {
+                store.setLockState(room.roomHash, "off")
+                store.setLockSince(room.roomHash, 0L)
+                refreshLockButton()
+                sendLockEvent("lock_off", "🔓 تم إلغاء قفل الرسائل")
+            }
+        }
+    }
+
+    /** مظهر الزرار حسب الحالة: مقفل = بنفسجي، طلب = نابض، عادي = ثابت. */
+    private fun refreshLockButton() {
+        if (!::b.isInitialized) return
+        val state = store.getLockState(room.roomHash)
+        try {
+            when (state) {
+                "on" -> {
+                    b.btnLock.setColorFilter(ContextCompat.getColor(this, R.color.lock_violet))
+                    b.btnLock.alpha = 1f
+                    b.btnLock.contentDescription = "الرسائل مقفلة — اضغط لإلغاء القفل"
+                }
+                "requested" -> {
+                    b.btnLock.setColorFilter(ContextCompat.getColor(this, R.color.text_secondary))
+                    b.btnLock.alpha = 0.6f
+                    b.btnLock.contentDescription = "في انتظار موافقة الطرف الآخر على القفل"
+                }
+                "incoming" -> {
+                    b.btnLock.setColorFilter(ContextCompat.getColor(this, R.color.lock_violet))
+                    b.btnLock.alpha = 0.75f
+                    b.btnLock.contentDescription = "طلب قفل وارد — اضغط لعرضه"
+                }
+                else -> {
+                    b.btnLock.clearColorFilter()
+                    b.btnLock.alpha = 1f
+                    b.btnLock.contentDescription = "قفل الرسائل"
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** ورقة موافقة/رفض الطلب — تظهر مرة واحدة لكل طلب جديد. */
+    private fun showLockRequestSheet() {
+        try {
+            val sheet = BottomSheetDialog(this)
+            val d = resources.displayMetrics.density
+            fun dp(v: Int) = (v * d).toInt()
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(18), dp(20), dp(22))
+            }
+            root.addView(TextView(this).apply {
+                text = "🔒 طلب قفل الرسائل"
+                textSize = 17f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            root.addView(TextView(this).apply {
+                text = "الطرف الآخر عايز المحادثة تبقى مقفلة: الجديد هيتخفي على جهازك لحد ما تكشفه. توافق؟"
+                textSize = 13.5f
+                setPadding(0, dp(8), 0, dp(14))
+            })
+            root.addView(com.google.android.material.button.MaterialButton(this).apply {
+                text = "قبول وتفعيل القفل 💜"
+                setBackgroundResource(R.drawable.bg_btn_3d)
+                backgroundTintList = null
+                setTextColor(android.graphics.Color.WHITE)
+                setOnClickListener {
+                    sheet.dismiss()
+                    val now = System.currentTimeMillis()
+                    store.setLockState(room.roomHash, "on")
+                    store.setLockSince(room.roomHash, now)
+                    refreshLockButton()
+                    sendLockEvent("lock_accepted", "🔒 تم قفل الرسائل ✓")
+                    Toast.makeText(this@ChatActivity, "تم تفعيل القفل — الجديد مقفل حتى تكشفه", Toast.LENGTH_SHORT).show()
+                }
+            })
+            root.addView(com.google.android.material.button.MaterialButton(this).apply {
+                text = "رفض"
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(10) }
+                setOnClickListener {
+                    sheet.dismiss()
+                    store.setLockState(room.roomHash, "off")
+                    refreshLockButton()
+                    sendLockEvent("lock_rejected", "تم رفض طلب قفل الرسائل")
+                }
+            })
+            sheet.setContentView(root)
+            sheet.show()
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * يُطبَّق على كل رسم: يمشي بروتوكول القفل على رسائل النظام الواردة
+     * (قبول/رفض/إلغاء) ويفتح ورقة القبول لطلب جديد مرة واحدة.
+     */
+    private fun applyLockEventsFromMessages(alive: List<ChatMessage>) {
+        val myId = deviceId
+        val state = store.getLockState(room.roomHash)
+        var latestRequest: ChatMessage? = null
+        var accepted: ChatMessage? = null
+        var rejected = false
+        var turnedOff = false
+        for (m in alive) {
+            if (m.senderDeviceId == myId) continue
+            when (m.systemEvent) {
+                "lock_request" -> if (m.id > store.getLockHandledId(room.roomHash)) latestRequest = m
+                "lock_accepted" -> if (accepted == null || m.createdAtMs > accepted!!.createdAtMs) accepted = m
+                "lock_rejected" -> rejected = true
+                "lock_off" -> turnedOff = true
+            }
+        }
+        if (accepted != null && state != "on") {
+            store.setLockState(room.roomHash, "on")
+            store.setLockSince(room.roomHash, accepted!!.createdAtMs)
+            refreshLockButton()
+            Toast.makeText(this, "تم تفعيل قفل الرسائل 💜", Toast.LENGTH_SHORT).show()
+        }
+        if (rejected && state == "requested") {
+            store.setLockState(room.roomHash, "off")
+            refreshLockButton()
+            Toast.makeText(this, "الطرف الآخر رفض طلب القفل", Toast.LENGTH_SHORT).show()
+        }
+        if (turnedOff && (state == "on" || state == "requested")) {
+            store.setLockState(room.roomHash, "off")
+            store.setLockSince(room.roomHash, 0L)
+            refreshLockButton()
+        }
+        val cur = store.getLockState(room.roomHash)
+        if (latestRequest != null && cur == "off") {
+            store.setLockState(room.roomHash, "incoming")
+            store.setLockHandledId(room.roomHash, latestRequest!!.id)
+            refreshLockButton()
+            showLockRequestSheet()
+        }
+    }
+
     private fun renderMessages(scrollToEnd: Boolean) {
         val nowMs = System.currentTimeMillis()
         val alive = messages.filter {
@@ -3371,7 +3551,10 @@ class ChatActivity : AppCompatActivity() {
             adapter.threadSnippets = threadSnippetsCache
             adapter.threadHiddenNewRoots = threadHiddenNewCache
             adapter.threadBadgesEnabled = store.isThreadBadgesEnabled()
+            adapter.lockedMode = store.getLockState(room.roomHash) == "on"
+            adapter.lockSinceMs = store.getLockSince(room.roomHash)
         }
+        applyLockEventsFromMessages(alive)
 
         val visible = if (searchQuery.isNotBlank()) {
             alive.filter {
@@ -5381,8 +5564,23 @@ class ChatActivity : AppCompatActivity() {
 
     /** Downscales to a 512px square JPEG, base64 (same recipe as profile photos). */
     private fun prepareGroupPhoto(uri: android.net.Uri): String? = try {
-        val original = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
-            ?: return null
+        // مقاسات مُعاينة أولاً — فك صورة كاملة (عشرات الميجابايت) كان
+        // يجمّد الشاشة ويخطر بـ OOM.
+        val boundsOpts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, boundsOpts)
+        }
+        if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
+        var sample = 1
+        while (boundsOpts.outWidth / sample > 1024 || boundsOpts.outHeight / sample > 1024) {
+            sample *= 2
+        }
+        val original = contentResolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(
+                it, null,
+                android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            )
+        } ?: return null
         val maxSide = 512
         val scale = minOf(1f, maxSide.toFloat() / maxOf(original.width, original.height).coerceAtLeast(1))
         val bmp = if (scale < 1f) {

@@ -147,7 +147,7 @@ class MeshBluetooth(
     private fun startServer() {
         val ad = adapter ?: return
         try {
-            serverSocket = ad.listenUsingRfcommWithServiceRecord(SERVICE_NAME, serviceUuid)
+            serverSocket = ad.listenUsingInsecureRfcommWithServiceRecord(SERVICE_NAME, serviceUuid)
         } catch (t: Throwable) {
             listener.onLog("تعذر تشغيل مستقبل البلوتوث")
             return
@@ -296,7 +296,7 @@ class MeshBluetooth(
         }
         thread(name = "mesh-connect", isDaemon = true) {
             val socket = try {
-                device.createRfcommSocketToServiceRecord(serviceUuid)
+                device.createInsecureRfcommSocketToServiceRecord(serviceUuid)
             } catch (_: Throwable) {
                 null
             } ?: return@thread

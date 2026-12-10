@@ -169,8 +169,9 @@ class MeshService : Service() {
                         .setPackage(packageName)
                         .putExtra(EXTRA_ROOM, room.roomHash)
                 )
-            } else {
+            } else if (!env.isMine(myHash)) {
                 // Not mine: keep it and forward it to other phones later.
+                // (Our own packets echoing back from a peer are skipped.)
                 if (!mesh.markSeen(env.id)) continue
                 val next = env.relayed() ?: continue
                 mesh.rememberForRelay(next)

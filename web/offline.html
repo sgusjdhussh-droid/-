@@ -39,6 +39,15 @@
 
   .grid{display:grid;grid-template-columns:1.35fr .9fr;gap:16px;align-items:start}
   @media (max-width: 900px){ .grid{grid-template-columns:1fr} }
+  @media (max-width: 620px){
+    .phone{width:142px;padding:7px;border-radius:20px}
+    .phone.relay{width:104px}
+    .screen{min-height:210px;padding:7px}
+    .bubble{font-size:11px}
+    .stage{padding:18px 10px 14px;min-height:0}
+    .phones{gap:6px}
+    h1{font-size:17px}
+  }
 
   .card{background:var(--card);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow)}
 
@@ -63,7 +72,7 @@
     background:linear-gradient(140deg,#7C3AED,#C026D3)}
   .avatar.friend{background:linear-gradient(140deg,#0EA5E9,#6366F1)}
   .avatar.relay{background:linear-gradient(140deg,#F59E0B,#F97316)}
-  .chat{flex:1;display:flex;flex-direction:column;gap:6px;overflow:hidden;max-height:210px}
+  .chat{flex:1;display:flex;flex-direction:column;gap:6px;overflow-y:auto;max-height:210px;scrollbar-width:thin}
   .bubble{
     max-width:88%;padding:7px 10px;border-radius:14px;font-size:12px;line-height:1.55;
     box-shadow:0 2px 8px rgba(76,29,149,.08);animation:pop .28s ease both;word-break:break-word;

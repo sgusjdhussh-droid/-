@@ -812,7 +812,8 @@
     pin_in_use: "الرقم مستخدم حالياً — جرّب رقم تاني",
     pair_unavailable: "الجهاز لم يعد متاحاً للربط",
     pair_not_found: "انتهى طلب الربط — اطلب المحاولة مرة أخرى",
-    network: "تأكد من الاتصال بالإنترنت وحاول مرة أخرى"
+    network: "تأكد من الاتصال بالإنترنت وحاول مرة أخرى",
+    unauthorized: "لا يمكن الإرسال من هذا الجهاز دون تسجيل حساب موثّق؛ افتح وصال على Android وسجّل الدخول أولاً"
   };
   async function rpc(fn, body) {
     try {
@@ -1744,7 +1745,8 @@
     const encPayload = await encryptStr(JSON.stringify(payload), key);
     const res = await rpc("wesal_send_message", {
       p_room_hash: r.roomHash, p_device_id: LS.deviceId(),
-      p_client_msg_id: m.clientMsgId, p_msg_type: m.type, p_payload_enc: encPayload
+      p_client_msg_id: m.clientMsgId, p_msg_type: m.type, p_payload_enc: encPayload,
+      p_presence: true, p_phone_hash: "", p_auth_token_hash: ""
     });
     if (res.ok && res.message) {
       m.id = res.message.id; m.rev = res.message.rev;

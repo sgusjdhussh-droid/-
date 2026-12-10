@@ -207,7 +207,9 @@ object SupabaseApi {
          * not mark the chat as read, and must not make the partner think
          * the human is sitting in that conversation.
          */
-        presence: Boolean = true
+        presence: Boolean = true,
+        phoneHash: String,
+        authTokenHash: String
     ): ApiResult<RemoteRawMessage> {
         val body = JSONObject().apply {
             put("p_room_hash", roomHash)
@@ -216,6 +218,8 @@ object SupabaseApi {
             put("p_msg_type", msgType)
             put("p_payload_enc", payloadEnc)
             put("p_presence", presence)
+            put("p_phone_hash", phoneHash)
+            put("p_auth_token_hash", authTokenHash)
         }
         // Automatic retries with the same client_msg_id (the send RPC is
         // idempotent per client_msg_id): a momentary network drop right

@@ -41,7 +41,10 @@ class RealtimeSignalLiveTest {
         conn.setRequestProperty("Authorization", "Bearer $anonKey")
         conn.setRequestProperty("Content-Type", "application/json")
         conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-        val text = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream?.let { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { reader -> reader.readText() } }.orEmpty()
+        if (code !in 200..299) throw java.io.IOException("RPC $name HTTP $code: $text")
         return JSONObject(text)
     }
 
@@ -65,8 +68,41 @@ class RealtimeSignalLiveTest {
         val room = sha256Hex("wesal:v1:room:$code")
         val devA = "ci_live_a_" + UUID.randomUUID().toString().take(8)
         val devB = "ci_live_b_" + UUID.randomUUID().toString().take(8)
+        val phoneA = "+2015" + (0 until 8).map { (Math.random() * 10).toInt() }.joinToString("")
+        val phoneB = "+2016" + (0 until 8).map { (Math.random() * 10).toInt() }.joinToString("")
+        val phoneHashA = sha256Hex("wesal:v3:phone:$phoneA")
+        val phoneHashB = sha256Hex("wesal:v3:phone:$phoneB")
+        val authHashA = sha256Hex("wesal:v3:auth:" + UUID.randomUUID().toString())
+        val authHashB = sha256Hex("wesal:v3:auth:" + UUID.randomUUID().toString())
 
         var res = rpc(
+            "wesal_register_phone",
+            JSONObject()
+                .put("p_phone_hash", phoneHashA)
+                .put("p_phone_display", phoneA)
+                .put("p_display_name", "CI Live A")
+                .put("p_account_id", devA)
+                .put("p_auth_token_hash", authHashA)
+                .put("p_identity_pub_spki", "A".repeat(120))
+                .put("p_pin_verifier_hash", JSONObject.NULL)
+                .put("p_priv_backup_enc", JSONObject.NULL)
+        )
+        assertTrue("register live sender failed: $res", res.optBoolean("ok", false))
+        res = rpc(
+            "wesal_register_phone",
+            JSONObject()
+                .put("p_phone_hash", phoneHashB)
+                .put("p_phone_display", phoneB)
+                .put("p_display_name", "CI Live B")
+                .put("p_account_id", devB)
+                .put("p_auth_token_hash", authHashB)
+                .put("p_identity_pub_spki", "B".repeat(120))
+                .put("p_pin_verifier_hash", JSONObject.NULL)
+                .put("p_priv_backup_enc", JSONObject.NULL)
+        )
+        assertTrue("register live recipient failed: $res", res.optBoolean("ok", false))
+
+        res = rpc(
             "wesal_create_room",
             JSONObject()
                 .put("p_room_hash", room)
@@ -131,6 +167,9 @@ class RealtimeSignalLiveTest {
                     .put("p_client_msg_id", "msg_live_" + UUID.randomUUID().toString().take(8))
                     .put("p_msg_type", "text")
                     .put("p_payload_enc", "iv_ct")
+                    .put("p_presence", true)
+                    .put("p_phone_hash", phoneHashA)
+                    .put("p_auth_token_hash", authHashA)
             )
             assertTrue("send failed: $sent", sent.optBoolean("ok", false))
 

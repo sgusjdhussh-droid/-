@@ -2747,7 +2747,9 @@ class ChatActivity : AppCompatActivity() {
                 // An AI reply is a real message, but it is not the human:
                 // it must not claim that the human is online and must not
                 // mark the chat as read on their behalf.
-                presence = AiCompanionEngine.carriesHumanPresence(prepared)
+                presence = AiCompanionEngine.carriesHumanPresence(prepared),
+                phoneHash = store.getMyPhoneHash(),
+                authTokenHash = store.getAuthTokenHash()
             )) {
                 is ApiResult.Success -> {
                     val saved = res.data
@@ -5621,7 +5623,9 @@ class ChatActivity : AppCompatActivity() {
                     deviceId,
                     forwarded.clientMsgId,
                     forwarded.msgType,
-                    encrypted
+                    encrypted,
+                    phoneHash = store.getMyPhoneHash(),
+                    authTokenHash = store.getAuthTokenHash()
                 )) {
                     is ApiResult.Success -> Toast.makeText(
                         this@ChatActivity,
@@ -5732,7 +5736,10 @@ class ChatActivity : AppCompatActivity() {
                 val key = CryptoManager.deriveAesKey(target.normalizedSecret, target.roomHash)
                 CryptoManager.encryptString(forwarded.toPayloadJson(), key)
             }
-            when (SupabaseApi.sendMessage(target.roomHash, deviceId, forwarded.clientMsgId, forwarded.msgType, encrypted)) {
+            when (SupabaseApi.sendMessage(
+                target.roomHash, deviceId, forwarded.clientMsgId, forwarded.msgType, encrypted,
+                phoneHash = store.getMyPhoneHash(), authTokenHash = store.getAuthTokenHash()
+            )) {
                 is ApiResult.Success -> Toast.makeText(
                     this@ChatActivity,
                     "تمت إعادة التوجيه إلى «${target.effectiveTitle()}» ↪️",

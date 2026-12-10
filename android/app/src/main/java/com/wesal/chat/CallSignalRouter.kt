@@ -146,7 +146,9 @@ object CallSignalRouter {
                             deviceId = deviceId,
                             clientMsgId = msg.clientMsgId,
                             msgType = msg.msgType,
-                            payloadEnc = encrypted
+                            payloadEnc = encrypted,
+                            phoneHash = store.getMyPhoneHash(),
+                            authTokenHash = store.getAuthTokenHash()
                         )
                     } catch (_: Throwable) {
                     }

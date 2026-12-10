@@ -54,7 +54,10 @@ class NotificationReplyReceiver : BroadcastReceiver() {
                     postResult(context, notifId, "تعذر تشفير الرد")
                     return@launch
                 }
-                when (val res = SupabaseApi.sendMessage(room.roomHash, deviceId, clientMsgId, "text", encrypted)) {
+                when (val res = SupabaseApi.sendMessage(
+                    room.roomHash, deviceId, clientMsgId, "text", encrypted,
+                    phoneHash = store.getMyPhoneHash(), authTokenHash = store.getAuthTokenHash()
+                )) {
                     is ApiResult.Success -> {
                         val saved = res.data
                         // keep the local chat cache + room preview in sync

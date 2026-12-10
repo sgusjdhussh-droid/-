@@ -3569,7 +3569,10 @@ class MainActivity : AppCompatActivity() {
                         val key = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
                         CryptoManager.encryptString(msg.toPayloadJson(), key)
                     }
-                    val res = SupabaseApi.sendMessage(room.roomHash, deviceId, s.clientMsgId, "text", enc)
+                    val res = SupabaseApi.sendMessage(
+                        room.roomHash, deviceId, s.clientMsgId, "text", enc,
+                        phoneHash = store.getMyPhoneHash(), authTokenHash = store.getAuthTokenHash()
+                    )
                     if (res is ApiResult.Success) store.removeScheduledMessage(s.clientMsgId)
                 } catch (_: Throwable) {
                 }

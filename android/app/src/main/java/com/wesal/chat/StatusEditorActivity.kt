@@ -179,21 +179,25 @@ class StatusEditorActivity : AppCompatActivity() {
     private fun loadPhoto() {
         b.ivEditorMedia.visibility = View.VISIBLE
         b.vvEditorMedia.visibility = View.GONE
-        try {
-            val uri = Uri.parse(photoUri)
-            b.ivEditorMedia.setImageURI(uri)
-            if (b.ivEditorMedia.drawable == null) {
-                val bmp = MediaHelper.decodeBase64Bitmap(
-                    android.util.Base64.encodeToString(
-                        contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0),
-                        android.util.Base64.NO_WRAP
-                    ),
-                    1400
-                )
-                if (bmp != null) b.ivEditorMedia.setImageBitmap(bmp)
+        val uriStr = photoUri
+        if (uriStr.isBlank()) return
+        // Decoded OFF the main thread and downsampled: setImageURI used to
+        // decode the full-resolution photo on the main thread (and the old
+        // fallback read the whole file + base64 there too), which froze the
+        // editor before its first frame — black screen + "isn't responding".
+        lifecycleScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                try {
+                    MediaHelper.decodeUriBitmap(
+                        this@StatusEditorActivity, Uri.parse(uriStr), 1600
+                    )
+                } catch (_: Throwable) {
+                    null
+                }
             }
-        } catch (_: Throwable) {
-            toast("تعذر فتح الصورة")
+            if (photoUri != uriStr) return@launch
+            if (bmp != null) b.ivEditorMedia.setImageBitmap(bmp)
+            else toast("تعذر فتح الصورة")
         }
     }
 

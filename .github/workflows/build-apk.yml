@@ -227,13 +227,13 @@ jobs:
           echo "Wesal signer certificate SHA-256: $SIGNER" | tee ../APK_SIGNER_SHA256.txt
           echo "### Wesal APK signer" >> "$GITHUB_STEP_SUMMARY"
           echo "Signer certificate SHA-256: \`$SIGNER\`" >> "$GITHUB_STEP_SUMMARY"
-          cp "$APK_PATH" ../Wesal-v1.125.2.apk
+          cp "$APK_PATH" ../Wesal-v1.125.3.apk
           cd ..
-          sha256sum Wesal-v1.125.2.apk | tee Wesal-v1.125.2.apk.sha256
+          sha256sum Wesal-v1.125.3.apk | tee Wesal-v1.125.3.apk.sha256
           # The size and the digest are published as check annotations so
           # they can be read (and verified) from outside the job log.
-          echo "::notice title=Wesal APK size::$(stat -c%s Wesal-v1.125.2.apk) bytes"
-          echo "::notice title=Wesal APK SHA-256::$(cut -d' ' -f1 Wesal-v1.125.2.apk.sha256)"
+          echo "::notice title=Wesal APK size::$(stat -c%s Wesal-v1.125.3.apk) bytes"
+          echo "::notice title=Wesal APK SHA-256::$(cut -d' ' -f1 Wesal-v1.125.3.apk.sha256)"
 
       - name: Live Supabase REST RPC smoke test
         run: |
@@ -252,10 +252,10 @@ jobs:
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Wesal-v1.125.2-apk
+          name: Wesal-v1.125.3-apk
           path: |
-            Wesal-v1.125.2.apk
-            Wesal-v1.125.2.apk.sha256
+            Wesal-v1.125.3.apk
+            Wesal-v1.125.3.apk.sha256
             APK_SIGNER_SHA256.txt
           retention-days: 90
 
@@ -263,14 +263,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="wesal-v1.125.2"
-          SIZE=$(du -h Wesal-v1.125.2.apk | cut -f1)
-          SHA=$(cut -d' ' -f1 Wesal-v1.125.2.apk.sha256)
+          TAG="wesal-v1.125.3"
+          SIZE=$(du -h Wesal-v1.125.3.apk | cut -f1)
+          SHA=$(cut -d' ' -f1 Wesal-v1.125.3.apk.sha256)
           # The release notes live in the repository so they can be
           # reviewed like any other text. {{SIZE}} and {{SHA}} are filled
           # in here, from the artifacts this run just produced.
-          NOTES="docs/release-notes-v1.125.2.md"
-          TITLE="وصال (Wesal) v1.125.2 — إصلاح طيران الصورة الشخصية 📷"
+          NOTES="docs/release-notes-v1.125.3.md"
+          TITLE="وصال (Wesal) v1.125.3 — إصلاح تجمّد التطبيق (الشاشة السوداء) 🧊"
           if [ -f "$NOTES" ]; then
             sed -e "s|{{SIZE}}|$SIZE|g" -e "s|{{SHA}}|$SHA|g" "$NOTES" > release-notes.md
           else
@@ -303,10 +303,10 @@ jobs:
           OK=0
           for attempt in 1 2 3; do
             if gh release view "$TAG" >/dev/null 2>&1; then
-              OUT=$(gh release upload "$TAG" Wesal-v1.125.2.apk Wesal-v1.125.2.apk.sha256 APK_SIGNER_SHA256.txt --clobber 2>&1) &&
+              OUT=$(gh release upload "$TAG" Wesal-v1.125.3.apk Wesal-v1.125.3.apk.sha256 APK_SIGNER_SHA256.txt --clobber 2>&1) &&
               OUT="$OUT$(gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md --latest 2>&1)" && OK=1
             else
-              OUT=$(gh release create "$TAG" Wesal-v1.125.2.apk Wesal-v1.125.2.apk.sha256 APK_SIGNER_SHA256.txt \
+              OUT=$(gh release create "$TAG" Wesal-v1.125.3.apk Wesal-v1.125.3.apk.sha256 APK_SIGNER_SHA256.txt \
                 --target "${{ github.sha }}" \
                 --title "$TITLE" \
                 --notes-file release-notes.md \

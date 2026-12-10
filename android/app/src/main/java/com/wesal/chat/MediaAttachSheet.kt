@@ -40,6 +40,14 @@ object MediaAttachSheet {
         val onClick: () -> Unit
     )
 
+    /**
+     * The sheet that is currently up. Re-showing after the gallery
+     * permission grant used to stack a SECOND dialog on top of the first
+     * one (the old sheet was never dismissed) — the window dance that
+     * followed could wedge the app. Always close the previous one first.
+     */
+    private var current: BottomSheetDialog? = null
+
     fun show(
         activity: AppCompatActivity,
         actions: List<Action>,
@@ -226,6 +234,17 @@ object MediaAttachSheet {
             gallery.visibility = View.GONE
         }
 
+        // Close a previous instance first (see `current`): after the
+        // gallery permission is granted the activity re-shows the sheet,
+        // and two stacked dialogs could wedge the app.
+        try {
+            current?.dismiss()
+        } catch (_: Throwable) {
+        }
+        current = sheet
+        sheet.setOnDismissListener {
+            if (current === sheet) current = null
+        }
         sheet.show()
         sheet.behavior?.peekHeight = (activity.resources.displayMetrics.heightPixels * 0.75).toInt()
     }

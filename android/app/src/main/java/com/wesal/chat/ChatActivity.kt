@@ -169,8 +169,16 @@ class ChatActivity : AppCompatActivity() {
         if (res.resultCode == RESULT_OK) {
             val path = res.data?.getStringExtra(PhotoEditorActivity.EXTRA_RESULT_PATH)
             if (!path.isNullOrBlank()) {
-                editorOverrideBmp = android.graphics.BitmapFactory.decodeFile(path)
-                sheetPreviewRefresh?.invoke()
+                // Decoding off the main thread: a big edited photo used to
+                // freeze the whole app here for seconds (the "isn't
+                // responding" dialog).
+                lifecycleScope.launch {
+                    val bmp = withContext(Dispatchers.IO) {
+                        android.graphics.BitmapFactory.decodeFile(path)
+                    }
+                    editorOverrideBmp = bmp
+                    sheetPreviewRefresh?.invoke()
+                }
             }
         }
     }
@@ -189,8 +197,14 @@ class ChatActivity : AppCompatActivity() {
         if (res.resultCode == RESULT_OK) {
             val path = res.data?.getStringExtra(CropActivity.EXTRA_RESULT_PATH)
             if (!path.isNullOrBlank()) {
-                editorOverrideBmp = android.graphics.BitmapFactory.decodeFile(path)
-                sheetPreviewRefresh?.invoke()
+                // Off the main thread — same freeze as the editor result.
+                lifecycleScope.launch {
+                    val bmp = withContext(Dispatchers.IO) {
+                        android.graphics.BitmapFactory.decodeFile(path)
+                    }
+                    editorOverrideBmp = bmp
+                    sheetPreviewRefresh?.invoke()
+                }
             }
         }
     }
@@ -2032,9 +2046,11 @@ class ChatActivity : AppCompatActivity() {
         }
         sheetPreviewRefresh = { renderPreview() }
         lifecycleScope.launch {
+            // Sampled decode: a full-resolution gallery photo used to be
+            // ~200MB in memory here and froze the editor on open.
             val bmp = withContext(Dispatchers.IO) {
                 try {
-                    contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+                    MediaHelper.decodeUriBitmap(this@ChatActivity, uri, 2200)
                 } catch (_: Throwable) {
                     null
                 }

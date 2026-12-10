@@ -107,7 +107,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="قفل الرسائل"
             android:padding="10dp"
-            android:src="@android:drawable/ic_lock" />
+            android:src="@drawable/ic_lock" />
 
         <!-- Search stays visible; share/info lives in the menu and on the title tap. -->
         <ImageButton

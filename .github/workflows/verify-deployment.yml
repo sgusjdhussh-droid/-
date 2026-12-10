@@ -1,0 +1,63 @@
+name: Verify a deployment
+
+# The deployment must be proven from outside, not from the machine that built it.
+# This runs against a public https URL and fails if the API is not really on the
+# database, if either WebSocket direction fails to deliver, or if history does
+# not survive a reconnect.
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Deployment URL to verify (e.g. https://hamama-api.vercel.app)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: External checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install
+        working-directory: server
+        run: npm ci
+
+      - name: Health over HTTPS
+        run: |
+          set -euo pipefail
+          URL="${{ inputs.base_url }}"
+          URL="${URL%/}"
+          echo "GET $URL/health"
+          BODY=$(curl -sS --max-time 30 -w '\n%{http_code}' "$URL/health")
+          CODE=$(printf '%s' "$BODY" | tail -n1)
+          JSON=$(printf '%s' "$BODY" | sed '$d')
+          echo "$JSON"
+          if [ "$CODE" != "200" ]; then
+            echo "::error::/health returned HTTP $CODE. 503 here means the API cannot reach PostgreSQL."
+            exit 1
+          fi
+          echo "$JSON" | grep -q '"storage":"postgres"' || {
+            echo "::error::API is not serving from PostgreSQL — data will not survive a restart."
+            exit 1
+          }
+
+      - name: Conversations over WebSocket
+        working-directory: server
+        run: node ../scripts/verify-remote.mjs "${{ inputs.base_url }}"
+
+      - name: Save the result
+        if: always()
+        run: |
+          echo "# Verification of ${{ inputs.base_url }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Run at $(date -u +%Y-%m-%dT%H:%M:%SZ). Full output is in the job log." >> "$GITHUB_STEP_SUMMARY"

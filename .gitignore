@@ -13,3 +13,10 @@ android/app/*.keystore
 Wesal-*.apk
 apk/
 __pycache__/
+
+# Node / web build artifacts
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.local

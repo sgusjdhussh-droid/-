@@ -1,0 +1,121 @@
+name: Hamama — test & build
+
+on:
+  push:
+    # Run on main and on Arena working branches, so work is validated before it
+    # reaches main rather than after.
+    branches: [main, 'arena/**']
+    paths:
+      - 'server/**'
+      - 'web-admin/**'
+      - 'android/hamama/**'
+      - 'android/settings.gradle.kts'
+      - '.github/workflows/hamama.yml'
+  pull_request:
+    paths:
+      - 'server/**'
+      - 'web-admin/**'
+      - 'android/hamama/**'
+      - '.github/workflows/hamama.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hamama-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Backend — typecheck, unit tests, live smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install
+        working-directory: server
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        working-directory: server
+        run: npx tsc -p tsconfig.json --noEmit
+
+      - name: Unit tests
+        working-directory: server
+        run: npm test
+
+      # Boots the real server against the in-memory store and drives it over HTTP
+      # and WebSocket. Catches wiring bugs that unit tests cannot see.
+      - name: Live smoke test
+        working-directory: server
+        run: |
+          NODE_ENV=development ALLOW_MEMORY_FALLBACK=true PORT=8787 \
+            npx tsx src/index.ts & SRV=$!
+          for i in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:8787/health >/dev/null 2>&1 && break
+            sleep 0.5
+          done
+          node scripts/smoke.mjs
+          kill $SRV
+
+  web:
+    name: Web — typecheck & production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web-admin/package-lock.json
+      - name: Install
+        working-directory: web-admin
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        working-directory: web-admin
+        run: npx tsc -b --noEmit
+      - name: Build
+        working-directory: web-admin
+        run: npm run build
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: hamama-web
+          path: web-admin/dist
+          retention-days: 7
+
+  android:
+    name: Android — assemble & upload APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build debug APK
+        working-directory: android
+        run: gradle :hamama:assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: hamama-debug-apk
+          path: android/hamama/build/outputs/apk/debug/*.apk
+          retention-days: 14

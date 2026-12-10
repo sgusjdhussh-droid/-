@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The device secret is the user's entire account, so it must never leave the
+     device through cloud backup or device-to-device transfer. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="hamama_secure.xml" />
+        <exclude domain="sharedpref" path="hamama_plain.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="hamama_secure.xml" />
+        <exclude domain="sharedpref" path="hamama_plain.xml" />
+    </device-transfer>
+</data-extraction-rules>

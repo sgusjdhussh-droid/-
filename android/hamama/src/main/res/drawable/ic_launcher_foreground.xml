@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A dove glyph: Hamama's mark. Simple geometry so it survives adaptive-icon masking. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,38c-6,0 -11,4 -12.5,9.5L30,52l9,-1.5c1,3 3.5,5 6.5,5.5v9h-6v4h24v-4h-6v-9c5,-1 9,-5 9,-10.5V36h-4.5C60,36.6 57,38 54,38z" />
+</vector>

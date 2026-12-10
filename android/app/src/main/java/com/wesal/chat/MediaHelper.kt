@@ -4,10 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.Matrix
 import android.media.MediaRecorder
 import android.net.Uri
@@ -578,97 +575,7 @@ object MediaHelper {
         return rotated
     }
 
-    /**
-     * Builds a WhatsApp-style collage out of 2..4 photos:
-     * two side by side, one big + two small, or a clean 2x2 grid.
-     * Every cell is centre-cropped so nothing gets stretched.
-     */
-    fun buildCollage(bitmaps: List<Bitmap>, size: Int = 1080): Bitmap? {
-        val list = bitmaps.filter { !it.isRecycled && it.width > 0 && it.height > 0 }.take(4)
-        if (list.size < 2) return null
-        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        val s = size.toFloat()
-        val cells: List<RectF> = when (list.size) {
-            2 -> listOf(
-                RectF(0f, 0f, s * 0.5f, s),
-                RectF(s * 0.5f, 0f, s, s)
-            )
-            3 -> listOf(
-                RectF(0f, 0f, s * 0.6f, s),
-                RectF(s * 0.6f, 0f, s, s * 0.5f),
-                RectF(s * 0.6f, s * 0.5f, s, s)
-            )
-            else -> listOf(
-                RectF(0f, 0f, s * 0.5f, s * 0.5f),
-                RectF(s * 0.5f, 0f, s, s * 0.5f),
-                RectF(0f, s * 0.5f, s * 0.5f, s),
-                RectF(s * 0.5f, s * 0.5f, s, s)
-            )
-        }
-        for (i in list.indices) {
-            drawCropped(canvas, list[i], cells[i], paint)
-        }
-        return out
-    }
 
-    /**
-     * Reads 2..4 picked images and lays them out as one collage picture
-     * inside the app cache. Returns the file, or null when there were
-     * not enough readable images.
-     */
-    fun buildCollageFile(context: Context, uris: List<Uri>, prefix: String = "wesal_collage"): File? = try {
-        val bitmaps = ArrayList<Bitmap>()
-        for (uri in uris.take(4)) {
-            val bmp = runCatching {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it, null, bounds)
-                }
-                var sample = 1
-                while (bounds.outWidth / sample > 1200 || bounds.outHeight / sample > 1200) sample *= 2
-                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                context.contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it, null, opts)
-                }
-            }.getOrNull()
-            if (bmp != null) bitmaps.add(bmp)
-        }
-        if (bitmaps.size < 2) {
-            bitmaps.forEach { runCatching { it.recycle() } }
-            null
-        } else {
-            val collage = buildCollage(bitmaps)
-            bitmaps.forEach { runCatching { it.recycle() } }
-            if (collage == null) {
-                null
-            } else {
-                val file = File(context.cacheDir, prefix + "_" + System.currentTimeMillis() + ".jpg")
-                file.outputStream().use { collage.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-                collage.recycle()
-                file
-            }
-        }
-    } catch (_: Throwable) {
-        null
-    }
-
-    private fun drawCropped(canvas: Canvas, src: Bitmap, dst: RectF, paint: Paint) {
-        val scale = maxOf(dst.width() / src.width, dst.height() / src.height)
-        val w = dst.width() / scale
-        val h = dst.height() / scale
-        val left = (src.width - w) / 2f
-        val top = (src.height - h) / 2f
-        val srcRect = Rect(
-            left.toInt().coerceAtLeast(0),
-            top.toInt().coerceAtLeast(0),
-            (left + w).toInt().coerceAtMost(src.width),
-            (top + h).toInt().coerceAtMost(src.height)
-        )
-        if (srcRect.width() <= 0 || srcRect.height() <= 0) return
-        canvas.drawBitmap(src, srcRect, dst, paint)
-    }
 
     /**
      * The first frame of a video, small enough to travel inside the

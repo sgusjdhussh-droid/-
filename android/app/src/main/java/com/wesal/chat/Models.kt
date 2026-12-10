@@ -448,7 +448,7 @@ data class DirectoryUser(
 }
 
 /** A public profile avatar fetched on demand (versioned, cached locally). */
-data class AvatarInfo(val phoneHash: String, val avatarVer: Long, val avatarB64: String)
+data class AvatarInfo(val phoneHash: String, val avatarVer: Long, val avatarB64: String, val avatarUrl: String = "")
 
 /** One incoming friend request. */
 data class FriendRequestUser(

@@ -86,7 +86,23 @@ class LocalStore(context: Context) {
     /** Local profile photo (my avatar). JPEG lives in filesDir/profile_photo.jpg; version busts caches. */
     fun profilePhotoFile(): File = File(appContext.filesDir, "profile_photo.jpg")
 
-    fun hasProfilePhoto(): Boolean = profilePhotoFile().exists() && profilePhotoFile().length() > 0
+    fun setProfilePhotoOwner(phoneHash: String) {
+        if (phoneHash.isNotBlank()) prefs.edit().putString(KEY_PROFILE_PHOTO_OWNER, phoneHash).apply()
+    }
+
+    /** Bind an older local photo to the currently signed-in account once, before logout can occur. */
+    fun bindLegacyProfilePhotoToCurrentAccount() {
+        if (profilePhotoFile().isFile && prefs.getString(KEY_PROFILE_PHOTO_OWNER, "").isNullOrBlank()) {
+            setProfilePhotoOwner(getMyPhoneHash())
+        }
+    }
+
+    fun hasProfilePhoto(): Boolean {
+        if (!profilePhotoFile().isFile || profilePhotoFile().length() <= 0L) return false
+        val current = getMyPhoneHash()
+        val owner = prefs.getString(KEY_PROFILE_PHOTO_OWNER, "").orEmpty()
+        return current.isNotBlank() && owner == current
+    }
 
     fun getProfilePhotoVersion(): Long = prefs.getLong(KEY_PROFILE_PHOTO_VER, 0L)
 
@@ -775,6 +791,9 @@ class LocalStore(context: Context) {
 
     @Synchronized
     fun logoutPhoneAccount() {
+        // Keep the local avatar available if this same account signs in again,
+        // but never let a different account inherit it.
+        if (hasProfilePhoto()) setProfilePhotoOwner(getMyPhoneHash())
         val nonDmRooms = getRooms().filterNot { it.isPhoneDm() }
         getRooms().filter { it.isPhoneDm() }.forEach { r ->
             File(cacheDir, "${r.roomHash}.json").delete()
@@ -1944,6 +1963,7 @@ class LocalStore(context: Context) {
         private const val KEY_DAY_CYCLE = "paper_day_cycle"
         private const val KEY_AI_HISTORY = "ai_chat_history"
         private const val KEY_PROFILE_PHOTO_VER = "profile_photo_ver"
+        private const val KEY_PROFILE_PHOTO_OWNER = "profile_photo_owner_hash"
         private const val KEY_VOICE_SPEED = "voice_speed_idx"
         private const val KEY_ACCOUNT_PRIVATE = "account_private"
         private const val KEY_ACCENT = "accent_key"

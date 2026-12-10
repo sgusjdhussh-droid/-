@@ -23,8 +23,7 @@ import java.io.File
 /**
  * The "add status" screen.
  *
- * The tools sit in one row at the top (text / song / collage / voice /
- * AI picture) and the phone's newest photos are underneath, so a photo
+ * The tools sit in one row at the top (text / song / voice / AI picture) and the phone's newest photos are underneath, so a photo
  * becomes a status in one tap.
  */
 class AddStatusActivity : AppCompatActivity() {
@@ -51,10 +50,6 @@ class AddStatusActivity : AppCompatActivity() {
     private val videoPicker = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) openVideo(uri) }
-
-    private val multiPicker = registerForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(4)
-    ) { uris -> if (uris.isNotEmpty()) buildCollage(uris) }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -137,7 +132,6 @@ class AddStatusActivity : AppCompatActivity() {
         val tools = listOf(
             Tool("نص", R.drawable.ic_draw_white) { StatusTools.textStatus(this, store) },
             Tool("أغنية", R.drawable.ic_music_note) { StatusTools.musicStatus(this, store) },
-            Tool("كولاج", R.drawable.ic_grid_white) { pickCollage() },
             Tool("صوت", R.drawable.ic_mic_white) { StatusTools.voiceStatus(this, store) },
             Tool("صورة AI", R.drawable.ic_ai_white) {
                 StatusTools.aiImage(this, store) { file -> openEditor(Uri.fromFile(file)) }
@@ -296,36 +290,4 @@ class AddStatusActivity : AppCompatActivity() {
         }
     }
 
-    /** The collage tool: 2..4 photos become one picture. */
-    private fun pickCollage() {
-        try {
-            multiPicker.launch(
-                androidx.activity.result.PickVisualMediaRequest(
-                    ActivityResultContracts.PickVisualMedia.ImageOnly
-                )
-            )
-        } catch (_: Throwable) {
-            Toast.makeText(this, "تعذر فتح منتقي الصور", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun buildCollage(uris: List<Uri>) {
-        Toast.makeText(this, "جاري تجهيز الكولاج... 🎨", Toast.LENGTH_SHORT).show()
-        lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) {
-                MediaHelper.buildCollageFile(this@AddStatusActivity, uris, "wesal_status_collage")
-            }
-            if (file == null) {
-                Toast.makeText(this@AddStatusActivity, "اختار صورتين على الأقل", Toast.LENGTH_SHORT).show()
-            } else {
-                startActivity(
-                    Intent(this@AddStatusActivity, StatusEditorActivity::class.java)
-                        .putExtra(
-                            StatusEditorActivity.EXTRA_MEDIA_URI,
-                            Uri.fromFile(file).toString()
-                        )
-                )
-            }
-        }
-    }
 }

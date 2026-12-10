@@ -1547,11 +1547,12 @@ object SupabaseApi {
     }
 
     /** Uploads (or clears, with empty text) my public profile avatar. Returns the new version. */
-    suspend fun setAvatar(myPhoneHash: String, authTokenHash: String, avatarB64: String): ApiResult<Long> {
+    suspend fun setAvatar(myPhoneHash: String, authTokenHash: String, avatarB64: String, avatarUrl: String): ApiResult<Long> {
         val body = JSONObject().apply {
             put("p_phone_hash", myPhoneHash)
             put("p_auth_token_hash", authTokenHash)
             put("p_avatar_b64", avatarB64)
+            put("p_avatar_url", avatarUrl)
         }
         return when (val res = callRpc("wesal_set_avatar", body)) {
             is ApiResult.Success -> ApiResult.Success(res.data.optLong("avatar_ver", 0L))
@@ -1578,7 +1579,8 @@ object SupabaseApi {
                         AvatarInfo(
                             phoneHash = o.optString("phone_hash", ""),
                             avatarVer = o.optLong("avatar_ver", 0L),
-                            avatarB64 = o.optString("avatar_b64", "")
+                            avatarB64 = o.optString("avatar_b64", ""),
+                            avatarUrl = o.optString("avatar_url", "")
                         )
                     )
                 }

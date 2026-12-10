@@ -638,6 +638,43 @@ def test_file_chunks_flow() -> None:
     print("AUTHENTICATED_FILE_CHUNKS_OK; ANONYMOUS_TABLE_ACCESS_BLOCKED")
 
 
+def test_profile_avatar_flow() -> None:
+    """Avatar payload and reproducible DiceBear source URL persist per account."""
+    account = "ci_avatar_" + uuid.uuid4().hex[:12]
+    phone = "+2015" + "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+    ph = hashlib.sha256(f"wesal:v3:phone:{phone}".encode()).hexdigest()
+    token = hashlib.sha256(f"wesal:v3:auth:{uuid.uuid4().hex}{uuid.uuid4().hex}".encode()).hexdigest()
+    registration = rpc("wesal_register_phone", {
+        "p_phone_hash": ph, "p_phone_display": phone, "p_display_name": "CI avatar",
+        "p_account_id": account, "p_auth_token_hash": token,
+        "p_identity_pub_spki": "V" * 120, "p_pin_verifier_hash": None, "p_priv_backup_enc": None,
+    })
+    assert registration.get("ok") is True, registration
+    source_url = f"https://api.dicebear.com/11.x/notionists/png?seed={uuid.uuid4()}&size=256"
+    avatar_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGx8AAAAASUVORK5CYII="
+    saved = rpc("wesal_set_avatar", {
+        "p_phone_hash": ph, "p_auth_token_hash": token,
+        "p_avatar_b64": avatar_b64, "p_avatar_url": source_url,
+    })
+    assert saved.get("ok") is True, f"avatar save failed: {saved}"
+    fetched = rpc("wesal_get_avatars", {
+        "p_phone_hash": ph, "p_auth_token_hash": token, "p_hashes": [ph],
+    })
+    rows = fetched.get("avatars", [])
+    assert rows and rows[0].get("avatar_b64") == avatar_b64, f"avatar bytes missing: {fetched}"
+    assert rows[0].get("avatar_url") == source_url, f"avatar URL missing: {fetched}"
+    rejected = rpc("wesal_set_avatar", {
+        "p_phone_hash": ph, "p_auth_token_hash": token,
+        "p_avatar_b64": avatar_b64, "p_avatar_url": "https://attacker.example/avatar.png",
+    })
+    assert rejected.get("error") == "invalid_avatar_url", f"unsafe URL accepted: {rejected}"
+    cleared = rpc("wesal_set_avatar", {
+        "p_phone_hash": ph, "p_auth_token_hash": token, "p_avatar_b64": "", "p_avatar_url": None,
+    })
+    assert cleared.get("ok") is True, f"avatar cleanup failed: {cleared}"
+    print("PROFILE_AVATAR_BYTES_AND_SOURCE_URL_PERSIST_OK")
+
+
 def test_ai_models_endpoint() -> None:
     """Live check of the ai-models probe: the app shows this data, so it
     must be reachable, shaped correctly, and name a real serving model."""
@@ -824,6 +861,7 @@ def main() -> None:
         ("social-discover", test_social_discover_flow),
         ("rls", test_rls_blocked),
         ("file-chunks", test_file_chunks_flow),
+        ("profile-avatar", test_profile_avatar_flow),
         ("ai-models", test_ai_models_endpoint),
     ]
     for name, step in steps:

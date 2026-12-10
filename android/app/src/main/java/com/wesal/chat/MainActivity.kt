@@ -103,45 +103,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var settingsAvatarViews: Pair<android.widget.ImageView, android.widget.TextView>? = null
+    private var requestedOwnAvatarHash: String? = null
 
-    private val profilePhotoPicker = registerForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri == null) return@registerForActivityResult
-        // The picture is cropped first — a circle is one of the shapes
-        // there, and a square is what the round avatar needs.
-        lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) {
-                MediaHelper.copyUriToCacheFile(this@MainActivity, uri, "wesal_avatar_src")
-            }
-            if (file == null) {
-                Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show()
-                return@launch
-            }
-            avatarCropLauncher.launch(
-                android.content.Intent(this@MainActivity, CropActivity::class.java)
-                    .putExtra(
-                        CropActivity.EXTRA_URI,
-                        android.net.Uri.fromFile(file).toString()
-                    )
-                    .putExtra(CropActivity.EXTRA_ASPECT, 1f)
-            )
-        }
-    }
-
-    /** The cropped avatar: it becomes the picture of the profile. */
-    private val avatarCropLauncher = registerForActivityResult(
+    private val avatarMakerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        val path = res.data?.getStringExtra(CropActivity.EXTRA_RESULT_PATH)
-        if (res.resultCode != RESULT_OK || path.isNullOrBlank()) {
-            return@registerForActivityResult
-        }
+    ) { result ->
+        val path = result.data?.getStringExtra(AvatarMakerActivity.EXTRA_RESULT_PATH)
+        val sourceUrl = result.data?.getStringExtra(AvatarMakerActivity.EXTRA_RESULT_URL).orEmpty()
+        if (result.resultCode != RESULT_OK || path.isNullOrBlank()) return@registerForActivityResult
         lifecycleScope.launch {
+            val source = java.io.File(path)
             val saved = withContext(Dispatchers.IO) {
-                saveProfilePhotoFromUri(android.net.Uri.fromFile(java.io.File(path)))
+                try { saveProfilePhotoFromUri(android.net.Uri.fromFile(source)) } finally { source.delete() }
             }
             if (saved) {
+                store.setProfilePhotoOwner(store.getMyPhoneHash())
                 store.bumpProfilePhotoVersion()
                 welcomeAvatarImg?.let { img ->
                     runCatching {
@@ -150,29 +126,45 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 refreshSettingsAvatar()
-                uploadPublicAvatar()
-                Toast.makeText(this@MainActivity, "تم تعيين صورتك الشخصية ✓", Toast.LENGTH_SHORT).show()
+                uploadPublicAvatar(sourceUrl) { synced ->
+                    val message = if (synced) "تم حفظ أيقونتك الشخصية في حسابك ✓"
+                    else "الأيقونة محفوظة على الجهاز، لكن تعذر مزامنتها مع الحساب. افحص الاتصال وحاول تغييرها مرة أخرى."
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                }
             } else {
-                Toast.makeText(this@MainActivity, "تعذر حفظ الصورة — جرّب صورة تانية", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "تعذر حفظ الأيقونة — حاول مرة أخرى", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
+    private fun openAvatarMaker() {
+        avatarMakerLauncher.launch(Intent(this, AvatarMakerActivity::class.java))
+    }
+
     /** Pushes the (already downscaled) profile photo to the server so everyone can see it. */
-    private fun uploadPublicAvatar() {
+    private fun uploadPublicAvatar(sourceUrl: String, onComplete: (Boolean) -> Unit) {
         val myHash = store.getMyPhoneHash()
         val authHash = store.getAuthTokenHash()
-        if (myHash.isBlank() || authHash.isBlank()) return
+        if (myHash.isBlank() || authHash.isBlank()) {
+            onComplete(false)
+            return
+        }
         lifecycleScope.launch {
             val b64 = withContext(Dispatchers.IO) {
                 runCatching {
                     android.util.Base64.encodeToString(store.profilePhotoFile().readBytes(), android.util.Base64.NO_WRAP)
                 }.getOrNull().orEmpty()
             }
-            if (b64.isBlank() || b64.length > 130_000) return@launch
-            when (val res = SupabaseApi.setAvatar(myHash, authHash, b64)) {
-                is ApiResult.Success -> store.putAvatarEntry(myHash, res.data, b64)
-                is ApiResult.Error -> Unit // keep local photo; next change retries
+            if (b64.isBlank() || b64.length > 130_000) {
+                onComplete(false)
+                return@launch
+            }
+            when (val res = SupabaseApi.setAvatar(myHash, authHash, b64, sourceUrl)) {
+                is ApiResult.Success -> {
+                    store.putAvatarEntry(myHash, res.data, b64)
+                    onComplete(true)
+                }
+                is ApiResult.Error -> onComplete(false)
             }
         }
     }
@@ -207,28 +199,37 @@ class MainActivity : AppCompatActivity() {
     private fun refreshSettingsAvatar() {
         val views = settingsAvatarViews ?: return
         val (img, letter) = views
-        if (store.hasProfilePhoto()) {
-            val bmp = runCatching { android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath) }.getOrNull()
-            if (bmp != null) {
-                img.setImageBitmap(bmp)
-                img.visibility = View.VISIBLE
-                letter.visibility = View.GONE
-                return
-            }
+        val bmp = if (store.hasProfilePhoto()) {
+            runCatching { android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath) }.getOrNull()
+        } else {
+            store.avatarBitmap(store.getMyPhoneHash())
+        }
+        if (bmp != null) {
+            img.setImageBitmap(bmp)
+            img.visibility = View.VISIBLE
+            letter.visibility = View.GONE
+            return
         }
         img.visibility = View.GONE
         letter.visibility = View.VISIBLE
+        requestOwnAvatarIfNeeded()
     }
 
-    private fun launchProfilePhotoPicker() {
-        runCatching {
-            profilePhotoPicker.launch(
-                androidx.activity.result.PickVisualMediaRequest(
-                    ActivityResultContracts.PickVisualMedia.ImageOnly
-                )
-            )
-        }.onFailure {
-            Toast.makeText(this, "تعذر فتح منتقي الصور", Toast.LENGTH_SHORT).show()
+    private fun requestOwnAvatarIfNeeded() {
+        val phoneHash = store.getMyPhoneHash()
+        val token = store.getAuthTokenHash()
+        if (phoneHash.isBlank() || token.isBlank() || requestedOwnAvatarHash == phoneHash) return
+        requestedOwnAvatarHash = phoneHash
+        lifecycleScope.launch {
+            when (val result = SupabaseApi.getAvatars(phoneHash, token, listOf(phoneHash))) {
+                is ApiResult.Success -> {
+                    result.data.firstOrNull { it.phoneHash == phoneHash }?.let {
+                        store.putAvatarEntry(it.phoneHash, it.avatarVer, it.avatarB64)
+                        refreshSettingsAvatar()
+                    }
+                }
+                is ApiResult.Error -> requestedOwnAvatarHash = null
+            }
         }
     }
 
@@ -414,6 +415,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = LocalStore(this)
+        store.bindLegacyProfilePhotoToCurrentAccount()
         // The night mode of the app is the one from Settings — applied
         // BEFORE the views inflate, otherwise the light colours never
         // show up and the switch looks broken.
@@ -848,6 +850,7 @@ class MainActivity : AppCompatActivity() {
                         hasPin = result.hasPin,
                         countryDial = countryDial
                     )
+                    store.bindLegacyProfilePhotoToCurrentAccount()
                     store.setIdentityEcdhPair(restoredPair ?: ecdhPair)
 
                     withContext(Dispatchers.Main) {
@@ -923,12 +926,11 @@ class MainActivity : AppCompatActivity() {
             welcomeRingAnimator = pulse
             pulse.start()
         }
-        val pickPhoto = View.OnClickListener {
-            profilePhotoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }
-        wb.btnWelcomePhoto.setOnClickListener(pickPhoto)
-        wb.imgWelcomeAvatar.setOnClickListener(pickPhoto)
-        wb.tvWelcomeAvatarLetter.setOnClickListener(pickPhoto)
+        val chooseAvatar = View.OnClickListener { openAvatarMaker() }
+        wb.btnWelcomePhoto.setText("🎨 اختار أيقونتك")
+        wb.btnWelcomePhoto.setOnClickListener(chooseAvatar)
+        wb.imgWelcomeAvatar.setOnClickListener(chooseAvatar)
+        wb.tvWelcomeAvatarLetter.setOnClickListener(chooseAvatar)
         wb.btnWelcomePeople.setOnClickListener {
             dialog.dismiss()
             startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_DISCOVER))
@@ -3255,7 +3257,7 @@ class MainActivity : AppCompatActivity() {
             store.getDisplayName().trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
         UiKit.avatarGradient(sb.tvSettingsAvatarLetter, store.getMyPhoneHash().ifBlank { "me" })
         refreshSettingsAvatar()
-        sb.btnChangeAvatar.setOnClickListener { launchProfilePhotoPicker() }
+        sb.btnChangeAvatar.setOnClickListener { openAvatarMaker() }
         sb.imgSettingsAvatar.setOnClickListener {
             if (store.hasProfilePhoto()) {
                 startActivity(
@@ -3266,7 +3268,7 @@ class MainActivity : AppCompatActivity() {
                         .putExtra(ProfilePhotoActivity.EXTRA_MINE, true)
                 )
             } else {
-                launchProfilePhotoPicker()
+                openAvatarMaker()
             }
         }
 

@@ -74,34 +74,6 @@ class StatusEditorActivity : AppCompatActivity() {
         0xFF8E24AA.toInt(), 0xFFEC407A.toInt()
     )
 
-    private val multiPicker = registerForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(4)
-    ) { uris -> if (uris.isNotEmpty()) buildCollage(uris) }
-
-    /** The cropped picture of the status. */
-    private val cropLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val path = result.data?.getStringExtra(CropActivity.EXTRA_RESULT_PATH)
-        if (result.resultCode == RESULT_OK && !path.isNullOrBlank()) {
-            photoUri = Uri.fromFile(File(path)).toString()
-            loadPhoto()
-            toast("✂️ اتقصت الصورة")
-        }
-    }
-
-    /** The trimmed video of the status. */
-    private val trimLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val path = result.data?.getStringExtra(VideoTrimActivity.EXTRA_RESULT_PATH)
-        if (result.resultCode == RESULT_OK && !path.isNullOrBlank()) {
-            videoFilePath = path
-            loadVideo()
-            toast("✂️ اتقص الفيديو")
-        }
-    }
-
     private val drawLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -143,9 +115,8 @@ class StatusEditorActivity : AppCompatActivity() {
         }
 
         if (mediaKind == "video") {
-            // A video cannot be a collage and cannot be repainted.
+            // A video cannot be repainted; the collage/crop controls are intentionally not offered here.
             b.btnEditorDraw.visibility = View.GONE
-            b.btnEditorLayout.visibility = View.GONE
             b.btnEditAi.visibility = View.GONE
             loadVideo()
         } else {
@@ -153,13 +124,9 @@ class StatusEditorActivity : AppCompatActivity() {
         }
 
         b.btnEditorClose.setOnClickListener { finish() }
-        b.btnEditorCrop.setOnClickListener {
-            if (mediaKind == "video") openVideoTrim() else openCrop()
-        }
         b.btnEditorMusic.setOnClickListener {
             StatusMusicPicker.show(this) { picked -> applyTrack(picked) }
         }
-        b.btnEditorLayout.setOnClickListener { pickCollage() }
         b.btnEditorText.setOnClickListener { askOverlayText() }
         // The caption can be bigger or smaller: the user asked for the
         // text to be as big as they want it.
@@ -227,41 +194,6 @@ class StatusEditorActivity : AppCompatActivity() {
         } catch (_: Throwable) {
             toast("تعذر تشغيل الفيديو")
         }
-    }
-
-    /**
-     * The professional crop of the picture of the status.
-     *
-     * The circle is one of the shapes in there, so a picture can
-     * become a round one — exactly like the ring around an avatar.
-     */
-    private fun openCrop() {
-        if (photoUri.isBlank()) {
-            toast("مفيش صورة تقصها")
-            return
-        }
-        cropLauncher.launch(
-            Intent(this, CropActivity::class.java)
-                .putExtra(CropActivity.EXTRA_URI, photoUri)
-        )
-    }
-
-    /**
-     * The trimming of the video of the status.
-     *
-     * A long video is cut here, before it is published — the strip
-     * with the two handles says exactly which part stays.
-     */
-    private fun openVideoTrim() {
-        val file = if (videoFilePath.isNotBlank()) File(videoFilePath) else null
-        if (file == null || !file.exists()) {
-            toast("مفيش فيديو تقصه")
-            return
-        }
-        trimLauncher.launch(
-            Intent(this, VideoTrimActivity::class.java)
-                .putExtra(VideoTrimActivity.EXTRA_FILE_PATH, file.absolutePath)
-        )
     }
 
     /**
@@ -537,35 +469,6 @@ class StatusEditorActivity : AppCompatActivity() {
                     true
                 }
                 else -> false
-            }
-        }
-    }
-
-    /** The collage tool: 2..4 photos become the picture of the status. */
-    private fun pickCollage() {
-        try {
-            multiPicker.launch(
-                androidx.activity.result.PickVisualMediaRequest(
-                    ActivityResultContracts.PickVisualMedia.ImageOnly
-                )
-            )
-        } catch (_: Throwable) {
-            toast("تعذر فتح منتقي الصور")
-        }
-    }
-
-    private fun buildCollage(uris: List<android.net.Uri>) {
-        toast("جاري تجهيز الكولاج... 🎨")
-        lifecycleScope.launch {
-            val file = withContext(Dispatchers.IO) {
-                MediaHelper.buildCollageFile(this@StatusEditorActivity, uris, "wesal_status_collage")
-            }
-            if (file == null) {
-                toast("اختار صورتين على الأقل")
-            } else {
-                photoUri = android.net.Uri.fromFile(file).toString()
-                loadPhoto()
-                toast("🎨 الكولاج جاهز")
             }
         }
     }

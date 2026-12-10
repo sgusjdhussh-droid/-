@@ -1,0 +1,58 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Hamama backend — Render Blueprint.
+#
+# Render is the chosen host because it is the free tier that actually supports
+# what this server is:
+#
+#   * a long-running Node process (not serverless),
+#   * inbound WebSocket upgrades on a custom domain with TLS,
+#   * outbound TCP to Postgres.
+#
+# Vercel is deliberately NOT used for the API. Its serverless functions cannot
+# hold a WebSocket open, and the whole app is one WebSocket room. Vercel is fine
+# for the static web client only.
+#
+# Free-tier consequences, stated plainly because they affect users:
+#   * The instance sleeps after ~15 minutes idle; the first request afterwards
+#     takes 30–60s to wake. A chat app that takes a minute to wake is a chat app
+#     people abandon, so this is a pilot host, not a launch host.
+#   * 512 MB RAM, shared CPU. Fine for tens of concurrent users, not thousands.
+#
+# Deploy: Render Dashboard → New → Blueprint → select this repo.
+# Secrets are prompted for and stored by Render. They are never in this file.
+# ─────────────────────────────────────────────────────────────────────────────
+services:
+  - type: web
+    name: hamama-api
+    runtime: node
+    plan: free
+    region: frankfurt # eu-west-1-ish, next to the Supabase project
+    rootDir: server
+    buildCommand: npm ci --no-audit --no-fund && npm run build
+    startCommand: node dist/index.js
+    healthCheckPath: /health
+    autoDeploy: false # deploy deliberately, never on every push to main
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Postgres. Paste the Supabase **pooler** URI (port 6543, transaction mode).
+      # The direct host is IPv6-only from Render and will not connect.
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true # Render generates 64 bytes; never typed by hand
+      - key: DEVICE_PEPPER
+        generateValue: true
+      # Only gates the moderation endpoints. Generate, then store it in the
+      # moderation console, not in a chat log.
+      - key: ADMIN_TOKEN
+        generateValue: true
+      # Comma-separated. Set to the deployed web client origin(s).
+      - key: CORS_ORIGINS
+        sync: false
+      # One hop: Render's proxy. See config.ts.
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      # The in-memory store must never be reachable in production.
+      - key: ALLOW_MEMORY_FALLBACK
+        value: "false"

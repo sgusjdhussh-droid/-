@@ -29,6 +29,13 @@ export function createApp(deps: AppDeps): express.Express {
   const { repo, config } = deps;
   const app = express();
   app.disable('x-powered-by');
+
+  // Behind a managed host (Render, Fly, Railway, Vercel) every request arrives
+  // from the platform's proxy. Without this, Express sees the proxy's address as
+  // the client for everyone, which makes per-IP behaviour meaningless and would
+  // let one abuser's traffic be attributed to the whole platform.
+  app.set('trust proxy', config.trustProxy);
+
   app.use(express.json({ limit: '64kb' }));
   app.use(
     cors({
@@ -50,21 +57,41 @@ export function createApp(deps: AppDeps): express.Express {
     next();
   });
 
+  /**
+   * Health check.
+   *
+   * A health endpoint that returns 200 while the database is unreachable is
+   * worse than none: every uptime monitor and deploy gate reads it as healthy.
+   * So an unreachable database is a 503, and `ok` is false.
+   *
+   * In production, storage must be `postgres`. The in-memory store is reachable
+   * by definition and would otherwise report a green check while losing every
+   * message on restart, so it fails the check in production too.
+   */
   app.get('/health', async (_req, res) => {
     let db = false;
+    let dbError: string | null = null;
     try {
       await repo.init();
       db = true;
-    } catch {
+    } catch (err) {
       db = false;
+      dbError = err instanceof Error ? err.message : String(err);
     }
-    res.json({
-      ok: true,
+
+    const storageOk = !config.isProd || repo.kind === 'postgres';
+    const healthy = db && storageOk;
+
+    res.status(healthy ? 200 : 503).json({
+      ok: healthy,
       service: 'hamama',
       version: '0.1.0',
       storage: repo.kind,
       databaseReachable: db,
+      ...(dbError ? { databaseError: dbError } : {}),
+      ...(storageOk ? {} : { storageError: 'production requires the postgres store' }),
       onlineNow: deps.hub()?.onlineCount() ?? 0,
+      uptimeSeconds: Math.round(process.uptime()),
       time: new Date().toISOString(),
     });
   });

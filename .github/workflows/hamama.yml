@@ -57,6 +57,17 @@ jobs:
         working-directory: server
         run: npm test
 
+      # Applies db/migrations/0001_core.sql to a real Postgres 17 (PGlite is
+      # Postgres compiled to WASM) and boots the compiled server against it.
+      # The unit tests never execute SQL, so only this catches a bad column.
+      - name: Build
+        working-directory: server
+        run: npm run build
+
+      - name: Postgres 17 end-to-end
+        working-directory: server
+        run: node scripts/pg-e2e.mjs
+
       # Boots the real server against the in-memory store and drives it over HTTP
       # and WebSocket. Catches wiring bugs that unit tests cannot see.
       - name: Live smoke test
@@ -69,6 +80,7 @@ jobs:
             sleep 0.5
           done
           node scripts/smoke.mjs
+          node scripts/two-device.mjs
           kill $SRV
 
   web:

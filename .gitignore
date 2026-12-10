@@ -20,3 +20,6 @@ dist/
 *.tsbuildinfo
 .env
 .env.local
+
+# Local e2e scratch
+.venv/

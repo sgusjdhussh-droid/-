@@ -62,6 +62,7 @@ private fun HamamaApp(vm: RoomViewModel = viewModel()) {
             onSend = vm::onSend,
             onReact = vm::onReact,
             onReply = vm::onReply,
+            onReport = vm::onReport,
             onRotate = vm::onRotateIdentity,
             onDismissNotice = vm::dismissNotice,
         )

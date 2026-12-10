@@ -10,6 +10,12 @@ export interface Config {
   allowMemoryFallback: boolean;
   sessionTtlDays: number;
   limits: { messagesPerMinute: number; reportsPerDay: number };
+  /**
+   * Express `trust proxy` setting. A managed host puts a proxy in front of the
+   * process, so the socket address is never the real client. 1 means "trust the
+   * first hop". Set to 0 to disable when the process is exposed directly.
+   */
+  trustProxy: number;
 }
 
 function int(raw: string | undefined, fallback: number): number {
@@ -47,6 +53,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       .filter(Boolean),
     allowMemoryFallback: env.ALLOW_MEMORY_FALLBACK !== 'false',
     sessionTtlDays: int(env.SESSION_TTL_DAYS, 30),
+    trustProxy: int(env.TRUST_PROXY_HOPS, 1),
     limits: {
       messagesPerMinute: int(env.MESSAGES_PER_MINUTE, 6),
       reportsPerDay: int(env.REPORTS_PER_DAY, 20),

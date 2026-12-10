@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,11 +68,16 @@ fun RoomScreen(
     onSend: () -> Unit,
     onReact: (String, String) -> Unit,
     onReply: (Message?) -> Unit,
+    onReport: (String, String) -> Unit,
     onRotate: () -> Unit,
     onDismissNotice: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
+
+    // Which message is being reported, if any. The dialog collects a reason
+    // because a report with no category cannot be triaged.
+    var pendingReport by remember { mutableStateOf<Message?>(null) }
 
     // Stay pinned to the newest message as the room moves.
     LaunchedEffect(state.messages.size, state.typingWho) {
@@ -164,6 +174,7 @@ fun RoomScreen(
                             mine = message.author?.id == state.me?.id,
                             onReact = onReact,
                             onReply = onReply,
+                            onReport = { pendingReport = it },
                         )
                     }
                 }
@@ -253,6 +264,7 @@ private fun MessageBubble(
     mine: Boolean,
     onReact: (String, String) -> Unit,
     onReply: (Message?) -> Unit,
+    onReport: (Message) -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth(),
@@ -343,8 +355,92 @@ private fun MessageBubble(
                             .padding(horizontal = 3.dp, vertical = 2.dp),
                     )
                 }
+
+                // Reporting someone else's message is the one moderation tool a
+                // user needs. It is deliberately quiet (a small flag, not a
+                // prominent button) so it does not dominate a support space,
+                // but it must be reachable: an unreportable room has no safety.
+                if (!mine) {
+                    Text(
+                        "⚑",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onReport(message) }
+                            .padding(horizontal = 3.dp, vertical = 2.dp),
+                    )
+                }
             }
             Spacer(Modifier.height(2.dp))
         }
     }
+
+    pendingReport?.let { target ->
+        ReportDialog(
+            excerpt = target.body.take(80),
+            onDismiss = { pendingReport = null },
+            onSubmit = { reason ->
+                onReport(target.id, reason)
+                pendingReport = null
+            },
+        )
+    }
+}
+
+/**
+ * Report reasons the server accepts.
+ *
+ * Kept in sync with the allow-list in server/src/hub.ts. An unknown reason is
+ * rejected server-side, so the UI must never offer one that would be refused.
+ */
+private val REPORT_REASONS = listOf(
+    "harassment" to "تحرّش أو تنمّر",
+    "self_harm" to "حد في خطر على نفسه",
+    "hate" to "كلام كراهية",
+    "sexual" to "محتوى جنسي",
+    "violence" to "تهديد أو عنف",
+    "spam" to "سبام أو إعلانات",
+    "other" to "حاجة تانية",
+)
+
+@Composable
+private fun ReportDialog(
+    excerpt: String,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("بلّغ عن الرسالة") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "«$excerpt»",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "اختار السبب. فريق المراجعة هيشوف البلاغ، وصاحب الرسالة مش هيعرف مين بلّغ.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    REPORT_REASONS.forEach { (code, label) ->
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .clickable { onSubmit(code) }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        },
+    )
 }

@@ -16,11 +16,15 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.MediaController
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import android.widget.VideoView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
@@ -38,6 +42,7 @@ class FileViewerActivity : AppCompatActivity() {
     private var mime: String = "application/octet-stream"
     private var pdfPage = 0
     private var pdfPageCount = 0
+    private var mediaPlayer: ExoPlayer? = null
     private var pdfImage: ImageView? = null
     private var pdfCounter: TextView? = null
 
@@ -88,23 +93,32 @@ class FileViewerActivity : AppCompatActivity() {
     }
 
     private fun showMedia() {
-        val player = VideoView(this).apply {
+        val view = PlayerView(this).apply {
             layoutParams = FrameLayoutParams.MATCH
             setBackgroundColor(Color.BLACK)
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            useController = true
         }
-        b.viewerContainer.addView(player)
-        val controller = MediaController(this)
-        controller.setAnchorView(player)
-        player.setMediaController(controller)
-        player.setVideoPath(file.absolutePath)
-        player.setOnPreparedListener { media ->
-            media.isLooping = false
-            player.start()
-        }
-        player.setOnErrorListener { _, _, _ ->
-            Toast.makeText(this, "هذا الترميز غير مدعوم على الجهاز؛ جرّب الفتح بتطبيق آخر", Toast.LENGTH_LONG).show()
-            true
-        }
+        b.viewerContainer.addView(view)
+        val player = ExoPlayer.Builder(this).build()
+        mediaPlayer = player
+        view.player = player
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY && !player.isPlaying) player.play()
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Toast.makeText(
+                    this@FileViewerActivity,
+                    if (effectiveMime().startsWith("audio/")) "تعذر تشغيل هذا الملف الصوتي. جرّب فتحه بتطبيق آخر من زر المشاركة."
+                    else "تعذر تشغيل هذا الفيديو على الجهاز. جرّب فتحه بتطبيق آخر من زر المشاركة.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        })
+        player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+        player.prepare()
     }
 
     private fun showPdf() {
@@ -243,8 +257,15 @@ class FileViewerActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        mediaPlayer?.pause()
+        super.onPause()
+    }
+
     override fun onDestroy() {
         pdfImage?.setImageDrawable(null)
+        mediaPlayer?.release()
+        mediaPlayer = null
         super.onDestroy()
     }
 

@@ -52,26 +52,23 @@ object MediaGallery {
             android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 
-    /** The newest photos on the phone (newest first). */
-    fun recentPhotos(context: Context, limit: Int = 90): List<MediaItem> = query(
+    /** All photos on the phone, newest first (the grid must not truncate the library). */
+    fun allPhotos(context: Context): List<MediaItem> = query(
         context = context,
         collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-        limit = limit,
         isVideo = false
     )
 
-    /** The newest videos on the phone (newest first). */
-    fun recentVideos(context: Context, limit: Int = 60): List<MediaItem> = query(
+    /** All videos on the phone, newest first. */
+    fun allVideos(context: Context): List<MediaItem> = query(
         context = context,
         collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-        limit = limit,
         isVideo = true
     )
 
     private fun query(
         context: Context,
         collection: Uri,
-        limit: Int,
         isVideo: Boolean
     ): List<MediaItem> = try {
         val projection = arrayOf(
@@ -84,7 +81,7 @@ object MediaGallery {
             collection, projection, null, null,
             "${MediaStore.MediaColumns.DATE_ADDED} DESC"
         )?.use { cursor ->
-            while (cursor.moveToNext() && out.size < limit) {
+            while (cursor.moveToNext()) {
                 val id = cursor.getLong(0)
                 val mime = cursor.getString(1).orEmpty()
                 val added = cursor.getLong(2)

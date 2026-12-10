@@ -156,8 +156,10 @@ class AddStatusActivity : AppCompatActivity() {
                 setImageResource(tool.icon)
                 setColorFilter(0xFFFFFFFF.toInt())
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = dp(15).toFloat()
                     setColor(0xFF241B3D.toInt())
+                    setStroke(dp(1), 0xFF5C438D.toInt())
                 }
                 layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
                 setPadding(dp(13), dp(13), dp(13), dp(13))
@@ -176,11 +178,11 @@ class AddStatusActivity : AppCompatActivity() {
 
     private fun showSectionMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
-        popup.menu.add(0, 1, 0, "🖼️ الأحدث")
+        popup.menu.add(0, 1, 0, "🖼️ كل الصور")
         popup.menu.add(0, 2, 1, "🎬 الفيديوهات")
         popup.setOnMenuItemClickListener { item ->
             videos = item.itemId == 2
-            b.tvAddSection.text = if (videos) "الفيديوهات" else "الأحدث"
+            b.tvAddSection.text = if (videos) "كل الفيديوهات" else "كل الصور"
             if (videos) {
                 if (MediaGallery.hasVideoPermission(this)) loadGallery()
                 else videoPermissionLauncher.launch(MediaGallery.requiredVideoPermission())
@@ -199,8 +201,8 @@ class AddStatusActivity : AppCompatActivity() {
         b.addProgress.visibility = View.VISIBLE
         lifecycleScope.launch {
             val list = withContext(Dispatchers.IO) {
-                if (videos) MediaGallery.recentVideos(this@AddStatusActivity)
-                else MediaGallery.recentPhotos(this@AddStatusActivity)
+                if (videos) MediaGallery.allVideos(this@AddStatusActivity)
+                else MediaGallery.allPhotos(this@AddStatusActivity)
             }
             b.addProgress.visibility = View.GONE
             if (list.isEmpty()) {
@@ -225,9 +227,9 @@ class AddStatusActivity : AppCompatActivity() {
         b.permBox.visibility = View.VISIBLE
         b.addProgress.visibility = View.GONE
         b.tvPermText.text = if (video) {
-            "اسمح بالوصول للفيديوهات عشان تشوف فيديوهاتك الأخيرة — أو استخدم منتقي النظام."
+            "اسمح بالوصول للفيديوهات عشان تظهر مكتبتك كاملة — أو استخدم منتقي النظام."
         } else {
-            "من فضلك اسمح بالوصول للمعرض عشان تشوف صورك الأخيرة — أو استخدم منتقي الصور."
+            "من فضلك اسمح بالوصول للمعرض عشان تظهر كل صورك — أو استخدم منتقي الصور."
         }
         b.btnGrantPhotos.visibility = View.VISIBLE
         b.btnPickInstead.visibility = View.VISIBLE

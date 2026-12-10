@@ -10,6 +10,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0B0814"
+    android:layoutDirection="rtl"
     android:orientation="vertical">
 
     <FrameLayout
@@ -65,7 +66,7 @@
             android:id="@+id/tvAddSection"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="الأحدث"
+            android:text="كل الصور"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -92,36 +93,52 @@
             android:id="@+id/permBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginBottom="14dp"
+            android:background="@drawable/bg_card"
+            android:elevation="8dp"
             android:gravity="center"
             android:orientation="vertical"
-            android:padding="24dp"
+            android:padding="20dp"
             android:visibility="gone">
+
+            <ImageView
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:contentDescription="@null"
+                android:padding="10dp"
+                android:src="@drawable/ic_image_white"
+                app:tint="@color/brand_primary" />
 
             <TextView
                 android:id="@+id/tvPermText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:text="من فضلك اسمح بالوصول للمعرض عشان تشوف صورك الأخيرة."
+                android:text="من فضلك اسمح بالوصول للمعرض عشان تظهر كل صورك."
                 android:textColor="#D9D2F2"
                 android:textSize="14sp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnGrantPhotos"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
                 android:layout_marginTop="16dp"
-                android:text="🖼️ اسمح بالوصول للمعرض"
+                android:text="اسمح بالوصول للمعرض  ▧"
+                android:textColor="@color/brand_on_primary"
+                android:textStyle="bold"
                 app:backgroundTint="@color/brand_primary"
                 app:cornerRadius="24dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnPickInstead"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
                 android:layout_marginTop="8dp"
-                android:text="📁 افتح منتقي الصور"
+                android:text="افتح منتقي الصور  ▰"
+                android:textColor="@color/brand_primary"
+                android:textStyle="bold"
                 app:backgroundTint="@color/bg_surface_elevated"
                 app:cornerRadius="24dp" />
         </LinearLayout>

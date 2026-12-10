@@ -254,6 +254,17 @@ fun RoomScreen(
             }
         }
     }
+
+    pendingReport?.let { target ->
+        ReportDialog(
+            excerpt = target.body.take(80),
+            onDismiss = { pendingReport = null },
+            onSubmit = { reason ->
+                onReport(target.id, reason)
+                pendingReport = null
+            },
+        )
+    }
 }
 
 private val QUICK = listOf("🤍", "🫂", "😢", "💪", "😂")
@@ -374,17 +385,6 @@ private fun MessageBubble(
             }
             Spacer(Modifier.height(2.dp))
         }
-    }
-
-    pendingReport?.let { target ->
-        ReportDialog(
-            excerpt = target.body.take(80),
-            onDismiss = { pendingReport = null },
-            onSubmit = { reason ->
-                onReport(target.id, reason)
-                pendingReport = null
-            },
-        )
     }
 }
 

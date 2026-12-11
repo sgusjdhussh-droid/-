@@ -1141,6 +1141,9 @@ class ChatActivity : AppCompatActivity() {
         }
         AudioPlayerEngine.listener = engineListener
         attachSwipeToReply()
+        // The RecyclerView viewport keeps the same measured bounds while
+        // rows change. Avoid re-measuring its parent on every message diff.
+        b.rvMessages.setHasFixedSize(true)
         b.rvMessages.layoutManager = layoutManager
         b.rvMessages.adapter = adapter
         applyChatTheme()

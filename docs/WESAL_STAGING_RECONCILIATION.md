@@ -123,7 +123,20 @@ A full schema/RPC/policy/index/grant export-and-diff against all 63 migration so
 - The separate project `hamama` was inspected read-only: zero public base tables, zero Auth users, zero migrations, and Realtime reported `db_connected=false`. It was not renamed or modified because it may belong to another purpose and is not a ready Wesal backend.
 - No new project named **Wesal Staging** was created. Creating an empty project before recovering/reviewing the missing foundational SQL would not meet the requested schema-matching criterion, and the available provisioning flow also requires an initial database password input. No password was requested or placed in this report.
 
-## 6. Readiness decision and next prerequisites
+## 6. Additional source search (2026-12-05 follow-up)
+
+The earlier Git/PR/artifact search was incomplete. This follow-up expanded it, without changing local migration files or contacting production for writes:
+
+- Fetched remote tags (`git fetch --tags origin`): 148 tags are now locally visible, including many `wesal-v*` releases. Scanning reachable tag objects found migration SQL beyond the 14 files in this checkout, notably `20261211_friend_removal.sql`, `20261213_presence_and_block_direction.sql`, `20261214_message_views_and_self_guards.sql`, `20261212_account_settings.sql`, and two later `20261215...` files. These are useful recovery candidates, but tags point at later commits and do not by themselves prove the files correspond to the live 63-row history or are safe to apply.
+- The GitHub branches endpoint previously showed additional remote refs. Recursive-tree checks found one unrelated `server/db/migrations/0001_core.sql` on one ref: its contents declare a `hamama` schema and identify a different Supabase project, so it is not a Wesal bootstrap source. Another ref contains eight later Wesal migration files, none a foundational bootstrap; the rest of the tested refs did not expose matching migration/dump paths.
+- PR #2 was closed, not merged. Its files API includes 12 migration paths (the 12 files introduced at that stage, not all 63 history entries); local tag/object history provides further migration candidates. PR file-list evidence is not proof of review/production execution or original-source identity. The GitHub PR file response also lists the SQL blob SHAs, allowing an auditable content comparison; no automated byte/semantic comparison to all 63 live entries has yet been completed.
+- Enumerating all Actions artifact names found APK release artifacts and unrelated build artifacts; none named for SQL, migration, database, backup, dump, or Supabase. This is only a name-based negative result—artifact payloads were not downloaded, so embedded SQL cannot be ruled out.
+- Supabase SQL snippets contain an old `Lamma Chat` schema script for `profiles/chat_rooms/messages`, not the Wesal schema. It is not a valid bootstrap candidate.
+- GitHub releases yielded no assets with SQL/database/backup/migration-like names. No project backup or database dump was recovered.
+
+**Revised assessment:** some previously unavailable migration sources can be recovered from tags/PR history, so the earlier blanket “not in Git” conclusion must not be repeated. However, exact mapping of all 63 executed migrations remains unproven, the foundational source is still not recovered, and no complete live-schema/content comparison has been performed. Do not mark any of these candidates “restored” solely because a similarly named file exists; verify exact SQL/blob provenance and content first.
+
+## 7. Readiness decision and next prerequisites
 
 Staging is **not ready**. The blocker is missing canonical migration source, not a known migration failure. Do not apply the 14 local files as a bootstrap, do not reconstruct migrations from live definitions, and do not use production as a test target.
 

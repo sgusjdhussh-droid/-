@@ -45,6 +45,9 @@ jobs:
       - name: Check Android backup privacy policy
         run: python3 scripts/test_android_backup_policy.py
 
+      - name: Test isolated Supabase smoke-test guard
+        run: python3 scripts/test_smoke_test_guard.py
+
       - name: Prepare the test-report helper
         run: |
           mkdir -p /tmp
@@ -85,10 +88,8 @@ jobs:
 
       - name: Run Kotlin unit tests
         working-directory: android
-        env:
-          # Enables the live instant-delivery test (real server + real
-          # websocket + the real Kotlin client).
-          WESAL_LIVE: '1'
+        # Live Kotlin tests create accounts/messages; keep them disabled until
+        # an isolated test backend is configured and explicitly targeted.
         run: |
           set +e
           ./gradlew testDebugUnitTest --no-daemon --stacktrace > /tmp/test.log 2>&1
@@ -316,19 +317,20 @@ jobs:
           echo "::notice title=Wesal APK size::$(stat -c%s Wesal-v1.125.3.apk) bytes"
           echo "::notice title=Wesal APK SHA-256::$(cut -d' ' -f1 Wesal-v1.125.3.apk.sha256)"
 
-      - name: Live Supabase REST RPC smoke test
+      - name: Isolated Supabase REST RPC smoke test
+        env:
+          WESAL_TEST_SUPABASE_URL: ${{ secrets.WESAL_TEST_SUPABASE_URL }}
+          WESAL_TEST_SUPABASE_PROJECT_REF: ${{ secrets.WESAL_TEST_SUPABASE_PROJECT_REF }}
+          WESAL_TEST_SUPABASE_ANON_KEY: ${{ secrets.WESAL_TEST_SUPABASE_ANON_KEY }}
+          WESAL_TEST_SUPABASE_ALLOW_WRITES: ${{ secrets.WESAL_TEST_SUPABASE_ALLOW_WRITES }}
         run: |
-          set +e
-          python3 scripts/smoke_test_supabase.py > /tmp/smoke.log 2>&1
-          CODE=$?
-          tail -n 60 /tmp/smoke.log
-          if [ $CODE -ne 0 ]; then
-            # The log is shipped as an annotation: the job log itself
-            # cannot be downloaded from outside GitHub.
-            TAIL=$(tail -n 40 /tmp/smoke.log | sed 's/%/%25/g; s/\r/%0D/g' | tr '\n' ' ')
-            echo "::error title=Supabase smoke test failed::${TAIL:0:3000}"
-            exit $CODE
+          set -euo pipefail
+          if [[ -z "$WESAL_TEST_SUPABASE_URL" || -z "$WESAL_TEST_SUPABASE_PROJECT_REF" || \
+                -z "$WESAL_TEST_SUPABASE_ANON_KEY" || "$WESAL_TEST_SUPABASE_ALLOW_WRITES" != "1" ]]; then
+            echo "Live Supabase write smoke test skipped: no explicitly authorized isolated test project is configured."
+            exit 0
           fi
+          python3 scripts/smoke_test_supabase.py
 
       - name: Upload APK workflow artifact
         if: github.ref == 'refs/heads/main'

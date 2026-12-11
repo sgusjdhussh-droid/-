@@ -8,7 +8,7 @@
 - Enumerated the Android application package (127 Kotlin source files) and searched for explicit TODO/stub/unsupported markers.
 - Inspected the real-time delivery path in `MainActivity`, `DeliveryCoordinator`, and `NotificationHelper`, including unread-room updates and retry/coalescing handling.
 - Matched the app's configured Supabase project (`rwxfdtlsllzdgxrujcsb`) to the connected Supabase project.
-- Read service health, migration history, required RPC signatures, and function execution privileges. No database writes or migrations were performed.
+- Read service health, migration history, required RPC signatures, and function execution privileges. During the initial `44e26c6` audit, no database writes or migrations were performed.
 - Reviewed the most recent CI result for this checkpoint: unit tests, debug APK verification, Android emulator smoke test, and Supabase REST RPC smoke test all passed.
 
 ## Findings
@@ -43,7 +43,9 @@
 
 ## Controlled-test attempt from `8250030`
 
-A Supabase branch was requested as a no-data test environment. The tool reported branch `wesal-controlled-functional-test` with `with_data=false`, `persistent=false`, status `FUNCTIONS_DEPLOYED`. However, the branch does not appear in the project branch list; branch detail/health/database calls using the returned UUID fail (`404` / invalid project ref), and the returned `project_ref` is the production parent. Therefore it is **not safely addressable for app testing**, and no account, message, object, or migration was created there. The other accessible Supabase project (`hamama`) is empty of Wesal tables and has no migrations; Realtime reports disconnected from its database, so it is not ready as a Wesal test backend. Production remains untouched.
+A Supabase branch was requested as a no-data test environment. The tool reported branch `wesal-controlled-functional-test` with `with_data=false`, `persistent=false`, status `FUNCTIONS_DEPLOYED`. However, the branch does not appear in the project branch list; branch detail/health/database calls using the returned UUID fail (`404` / invalid project ref), and the returned `project_ref` is the production parent. Therefore it is **not safely addressable for app testing**. The other accessible Supabase project (`hamama`) is empty of Wesal tables and has no migrations; Realtime reports disconnected from its database, so it is not ready as a Wesal test backend.
+
+**Production-test incident:** the manually dispatched workflow below ran the existing live REST/RPC smoke script against the hard-coded production project. Inspection of that script after the run shows that it registers randomly named CI accounts and creates test rooms/messages/statuses (some rooms/statuses are cleaned up in `finally`; registered test-account rows and some other test records are not globally cleaned). This violated the new no-production-write constraint. These were synthetic CI records, not real user accounts, but production was modified. I did not attempt cleanup because that would perform further production writes/deletes without a reviewed, exact cleanup plan. No production migration was run. The test harness has now been changed to refuse production and require an explicitly configured isolated project; subsequent CI runs will not run live write tests unless all isolated-target opt-ins are configured.
 
 A fresh CI run was manually dispatched for commit `8250030`: `https://github.com/sgusjdhussh-droid/-/actions/runs/48797054694`. Kotlin unit tests, APK build/signature/archive verification, emulator smoke test, and Supabase REST/RPC smoke test passed. Debug APK artifact is `Wesal-debug-apk` (artifact archive 12,308,837 bytes; verified APK 13,914,850 bytes; SHA-256 `540ff957e1a78a7246546cce6b524c38064701b9a94e0647c70c0590e60104ca`). Release steps were skipped because this is not `main`; this is not a Release APK and no signing changes were made.
 
@@ -61,4 +63,4 @@ A fresh CI run was manually dispatched for commit `8250030`: `https://github.com
 | Supabase service health / core objects | Passed, infrastructure-only | No repair needed based on read-only checks | Auth/DB/Realtime/REST/Storage healthy on production; required objects/signatures present | Does not establish app-level end-to-end correctness |
 | Release APK | Not produced | No repair | Debug APK built and verified on `8250030` | Workflow only builds/releases signed Release on `main` |
 
-**Safety:** No production users, messages, files, avatars, or schema were changed. No Supabase migration was run. The returned no-data branch resource was not used because its database endpoint could not be resolved by the available connector.
+**Safety:** Production synthetic CI test records were created by workflow `48797054694` as disclosed above; do not infer production was untouched. No real user data was intentionally used, no blanket cleanup was attempted, and no Supabase migration/schema change was run. The returned no-data branch resource was not used because its database endpoint could not be resolved by the available connector.

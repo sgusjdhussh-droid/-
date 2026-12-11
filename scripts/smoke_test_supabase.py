@@ -4,19 +4,35 @@
 import hashlib
 from datetime import datetime
 import json
+import os
 import ssl
 import time
 import urllib.error
+from urllib.parse import urlparse
 import urllib.request
 import uuid
 
-BASE_URL = "https://rwxfdtlsllzdgxrujcsb.supabase.co"
+# This script creates synthetic users, messages, statuses, and files. It must
+# only ever point at an explicitly provisioned, isolated test project.
+PRODUCTION_PROJECT_REF = "rwxfdtlsllzdgxrujcsb"
+BASE_URL = os.environ.get("WESAL_TEST_SUPABASE_URL", "").rstrip("/")
+ANON_KEY = os.environ.get("WESAL_TEST_SUPABASE_ANON_KEY", "")
+TEST_PROJECT_REF = os.environ.get("WESAL_TEST_SUPABASE_PROJECT_REF", "")
+ALLOW_TEST_WRITES = os.environ.get("WESAL_TEST_SUPABASE_ALLOW_WRITES") == "1"
 REGISTERED_ACCOUNTS: dict[str, tuple[str, str]] = {}
-ANON_KEY = (
-    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
-    "eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ3eGZkdGxzbGx6ZGd4cnVqY3NiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5MjEyOTgsImV4cCI6MjEwNzQ5NzI5OH0."
-    "WHKZXHsKpA9EuizJFTivOHOQKgxETKzotkrmGceMN80"
-)
+
+
+def validate_test_target(base_url: str, project_ref: str, anon_key: str, allow_writes: bool) -> None:
+    """Refuse missing, malformed, or production targets before any request."""
+    if not allow_writes:
+        raise ValueError("Refusing smoke test: WESAL_TEST_SUPABASE_ALLOW_WRITES=1 is required")
+    if not base_url or not project_ref or not anon_key:
+        raise ValueError("Refusing smoke test: isolated test URL, project ref, and anon key are required")
+    parsed = urlparse(base_url)
+    if parsed.scheme != "https" or parsed.hostname != f"{project_ref}.supabase.co":
+        raise ValueError("Refusing smoke test: URL host must match the explicit Supabase test project ref")
+    if project_ref == PRODUCTION_PROJECT_REF:
+        raise ValueError("Refusing smoke test: production Supabase project is forbidden")
 
 
 def open_url(req, attempts: int = 3, timeout: int = 30):
@@ -848,6 +864,7 @@ def test_account_signal_and_presence() -> None:
 
 
 def main() -> None:
+    validate_test_target(BASE_URL, TEST_PROJECT_REF, ANON_KEY, ALLOW_TEST_WRITES)
     steps = [
         ("messaging", test_messaging_flow),
         ("instant-typing", test_instant_typing_flow),

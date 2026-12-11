@@ -48,18 +48,47 @@ jobs:
 
       - name: Run unit tests
         working-directory: android
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+        shell: bash
+        run: |
+          set +e
+          ./gradlew testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee gradle-test.log
+          result=${PIPESTATUS[0]}
+          if [ "$result" -ne 0 ]; then
+            {
+              echo '### Gradle unit-test failure (last 120 lines)'
+              echo '```text'
+              tail -n 120 gradle-test.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$result"
 
       - name: Build Debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        shell: bash
+        run: |
+          set +e
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee gradle-build.log
+          result=${PIPESTATUS[0]}
+          if [ "$result" -ne 0 ]; then
+            {
+              echo '### Gradle assembleDebug failure (last 120 lines)'
+              echo '```text'
+              tail -n 120 gradle-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$result"
 
       - name: Collect unit-test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-test-reports-${{ github.run_id }}
-          path: android/app/build/test-results/testDebugUnitTest/
+          path: |
+            android/app/build/test-results/testDebugUnitTest/
+            android/gradle-test.log
+            android/gradle-build.log
           if-no-files-found: warn
           retention-days: 30
 

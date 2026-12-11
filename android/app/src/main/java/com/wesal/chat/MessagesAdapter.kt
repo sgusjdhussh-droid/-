@@ -11,6 +11,7 @@ import android.util.LruCache
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -41,7 +42,15 @@ sealed class ChatRow {
         val searchQuery: String,
         val isVoicePlaying: Boolean,
         val voiceProgress: Int,
-        val voicePositionSec: Int
+        val voicePositionSec: Int,
+        /** Partner device is online / has the message: renders ✓✓ (grey). */
+        val isDeliveredToPartner: Boolean = false,
+        /**
+         * How many people opened this message (server truth). It is
+         * part of the row, so the list diff knows when the counter
+         * changed and rebinds exactly that bubble.
+         */
+        val viewCount: Int = 0
     ) : ChatRow()
 }
 
@@ -49,6 +58,8 @@ class MessagesAdapter(
     private val scope: CoroutineScope,
     private val onLongPress: (ChatMessage) -> Unit,
     private val onImageClick: (ChatMessage) -> Unit,
+    /** Tapping a video opens the player. */
+    private val onVideoClick: (ChatMessage) -> Unit = {},
     private val onVoiceToggle: (ChatMessage) -> Unit,
     private val onVoiceSpeed: (ChatMessage) -> Unit = {},
     private val onReplyClick: (Long) -> Unit,
@@ -57,11 +68,78 @@ class MessagesAdapter(
     private val onPollVote: (ChatMessage, String) -> Unit = { _, _ -> },
     private val onDoubleTapReact: (ChatMessage) -> Unit = {},
     private val onAiNoteClick: (ChatRow.AiNote) -> Unit = {},
-    private val onFileClick: (ChatMessage) -> Unit = {}
+    private val onFileClick: (ChatMessage) -> Unit = {},
+    private val onMusicToggle: (ChatMessage) -> Unit = {},
+    private val onMusicSeek: (Float) -> Unit = {},
+    /**
+     * The bytes of a picture that is not in memory (the cache keeps
+     * them in their own file). Returns null when there is nothing.
+     */
+    private val mediaProvider: (ChatMessage) -> ByteArray? = { null },
 ) : ListAdapter<ChatRow, RecyclerView.ViewHolder>(RowDiff) {
 
     /** AiNote ids whose entrance/typewriter animation already played. */
     private val animatedAiNotes = HashSet<Long>()
+
+    /** Draws a fading horizontal ink stroke along the bubble's lower edge. */
+    private fun traceInkStroke(bubble: View, ctx: android.content.Context) {
+        bubble.post {
+            val h = bubble.height
+            val w = bubble.width
+            if (h <= 0 || w <= 0) return@post
+            val d = ctx.resources.displayMetrics.density
+            val ink = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    android.graphics.Color.TRANSPARENT,
+                    ContextCompat.getColor(ctx, R.color.ink_blue),
+                    android.graphics.Color.TRANSPARENT
+                )
+            )
+            val layer = android.graphics.drawable.LayerDrawable(arrayOf(ink))
+            val insetX = (10 * d).toInt()
+            layer.setLayerInset(0, insetX, h - (6 * d).toInt(), insetX, (2 * d).toInt())
+            bubble.foreground = layer
+            val traceAnim = android.animation.ValueAnimator.ofInt(225, 0).apply {
+                duration = 2_000L
+                addUpdateListener { ink.alpha = it.animatedValue as Int }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        if (bubble.foreground === layer) bubble.foreground = null
+                        if (bubble.getTag(R.id.wesal_trace_animator) === animation) {
+                            bubble.setTag(R.id.wesal_trace_animator, null)
+                        }
+                    }
+                })
+            }
+            bubble.setTag(R.id.wesal_trace_animator, traceAnim)
+            traceAnim.start()
+        }
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        // A recycled row must take no running animator with it.
+        holder.itemView.animate().cancel()
+        super.onViewRecycled(holder)
+    }
+
+    /**
+     * The bytes of the picture of a message: from memory when they are
+     * there, from the cached media file when they are not.
+     */
+    private suspend fun mediaBytesOf(m: ChatMessage): ByteArray? {
+        if (m.mediaBase64.isNotEmpty()) {
+            return withContext(Dispatchers.Default) {
+                try {
+                    android.util.Base64.decode(m.mediaBase64, android.util.Base64.DEFAULT)
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        }
+        // The picture waits on the disk: reading it is I/O.
+        return withContext(Dispatchers.IO) { mediaProvider(m) }
+    }
 
     /** Message at an adapter position (for swipe gestures), or null for headers. */
     fun messageAt(position: Int): ChatMessage? =
@@ -73,6 +151,22 @@ class MessagesAdapter(
 
     /** accountId -> display name, used to label senders inside group chats. */
     var groupSenderNames: Map<String, String> = emptyMap()
+
+    // ---- «الخيط» (threads) ----
+    /** Root clientMsgId -> visible reply count. */
+    var threadCounts: Map<String, Int> = emptyMap()
+
+    /** Root clientMsgId -> last-reply snippet (1-1 chats only). */
+    var threadSnippets: Map<String, String> = emptyMap()
+
+    /** Settings gate for thread badges (default on). */
+    var threadBadgesEnabled: Boolean = true
+
+    /** Hidden roots with NEW replies — they resurface with a special badge. */
+    var threadHiddenNewRoots: Set<String> = emptySet()
+
+    /** Badge tap: open the thread for this message (root or reply). */
+    var onThreadOpen: ((ChatMessage) -> Unit)? = null
 
     /** Optional per-chat bubble gradient for outgoing messages (start,end colors). */
     var outBubbleColors: Pair<Int, Int>? = null
@@ -94,7 +188,25 @@ class MessagesAdapter(
     var livePlayingKey: String? = null
     var liveProgress: Int = 0
     var livePosSec: Int = 0
+    /** Live music-card state, fed by the chat screen's engine ticker. */
+    var liveMusicKey: String? = null
+    var liveMusicPlaying: Boolean = false
+    var liveMusicPosMs: Int = 0
+    var liveMusicDurMs: Int = 0
     private val shakenKeys = HashSet<String>()
+
+    /** Keys of long text messages the user expanded with «المزيد». */
+    private val expandedTextKeys = HashSet<String>()
+
+    /** Last ink-drop time for my messages (rapid-burst animation throttle). */
+    private var lastMineAnimMs: Long = 0L
+
+    /**
+     * Per-message (total reaction count, my emoji) — the «الأثر» ink
+     * trace fires only when the count GROWS, and inside groups only for
+     * my own reactions or reactions on my own messages.
+     */
+    private val reactionSigs = HashMap<String, Pair<Int, String>>()
 
     /** Set to true by the host after the first render: only messages arriving afterwards animate in. */
     var animateNewMessages: Boolean = false
@@ -147,9 +259,18 @@ class MessagesAdapter(
                 val isNew = seenMsgKeys.add(key)
                 if (isNew && animateNewMessages) {
                     if (seenMsgKeys.size > 3000) seenMsgKeys.clear()
-                    // Motion tokens: mine pops from the bottom edge (spring),
-                    // theirs fades/slides in quietly.
-                    if (row.isMine) Motion.popOut(holder.itemView) else Motion.slideIn(holder.itemView)
+                    // Motion tokens: mine lands like an ink drop, theirs
+                    // fades/slides in quietly. Rapid-fire sends (<600 ms
+                    // apart) skip the swell so bursts don't look jittery.
+                    if (row.isMine) {
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - lastMineAnimMs >= 600L) {
+                            lastMineAnimMs = nowMs
+                            Motion.inkDrop(holder.itemView)
+                        }
+                    } else {
+                        Motion.slideIn(holder.itemView)
+                    }
                 }
             }
         }
@@ -174,6 +295,8 @@ class MessagesAdapter(
                 tvReplyAuthor = b.tvReplyAuthor,
                 tvReplyText = b.tvReplyText,
                 ivPhoto = b.ivPhoto,
+                photoBox = b.photoBox,
+                tvVideoMark = b.tvVideoMark,
                 voiceBox = b.voiceBox,
                 btnPlayVoice = b.btnPlayVoice,
                 pbVoice = b.pbVoice,
@@ -185,9 +308,12 @@ class MessagesAdapter(
                 tvFileName = b.tvFileName,
                 tvFileMeta = b.tvFileMeta,
                 tvFileAction = b.tvFileAction,
+                sbMusic = b.sbMusic,
                 tvBody = b.tvBody,
+                tvExpand = b.tvExpand,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
+                tvThread = b.tvThread,
                 pollBox = b.pollBox,
                 tvSenderName = null,
                 bubbleBgRes = R.drawable.bg_bubble_out,
@@ -198,25 +324,41 @@ class MessagesAdapter(
 
             // per-chat bubble gradient + favorite star
             val oc = outBubbleColors
-            if (oc != null && m.msgType != "sticker") {
+            if (oc != null) {
                 b.bubble.background = android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                     intArrayOf(oc.first, oc.second)
                 ).apply {
                     val d = ctx.resources.displayMetrics.density
-                    cornerRadii = floatArrayOf(22*d, 22*d, 10*d, 10*d, 22*d, 22*d, 22*d, 22*d)
+                    // Paper corner, physical: message rows pin
+                    // layoutDirection="rtl", so my bubbles always sit on
+                    // the physical right — the sharp crease is always the
+                    // bottom-right corner, in RTL and LTR locales alike.
+                    cornerRadii = floatArrayOf(18*d, 18*d, 18*d, 18*d, 3*d, 3*d, 18*d, 18*d)
                 }
             }
             if (starredIds.contains(m.clientMsgId)) {
                 b.tvTime.text = b.tvTime.text.toString() + " ⭐"
             }
 
+            // 👁 the server's count of the people who opened this message.
+            // Nothing is shown until somebody actually looked.
+            val seenCount = row.viewCount
+            if (seenCount > 0) {
+                b.tvViews.visibility = View.VISIBLE
+                b.tvViews.text = "👁 $seenCount"
+            } else {
+                b.tvViews.visibility = View.GONE
+            }
+
             // Delivery & Read receipt indicator
             when {
                 m.isDeleted -> b.tvStatus.visibility = View.GONE
                 m.sendState == SendState.SENDING -> {
+                    // A small clock means the message is still waiting to
+                    // leave this device (including while offline).
                     b.tvStatus.visibility = View.VISIBLE
-                    b.tvStatus.text = "⏱"
+                    b.tvStatus.text = "◷"
                     b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta))
                 }
                 m.sendState == SendState.FAILED -> {
@@ -225,14 +367,21 @@ class MessagesAdapter(
                     b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_danger))
                 }
                 row.isReadByPartner -> {
+                    // ✓✓ blue: the partner actually saw it.
                     b.tvStatus.visibility = View.VISIBLE
                     b.tvStatus.text = "✓✓"
                     b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_read))
                 }
-                else -> {
-                    // WhatsApp-style: ✓ sent, ✓✓ delivered (grey), ✓✓ blue when read
+                row.isDeliveredToPartner -> {
+                    // ✓✓ grey: it reached the partner's device (they're online).
                     b.tvStatus.visibility = View.VISIBLE
-                    b.tvStatus.text = if (m.id > 0L) "✓✓" else "✓"
+                    b.tvStatus.text = "✓✓"
+                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta))
+                }
+                else -> {
+                    // ✓ single: on the server, partner offline — not yet delivered.
+                    b.tvStatus.visibility = View.VISIBLE
+                    b.tvStatus.text = "✓"
                     b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.text_on_bubble_out_meta))
                 }
             }
@@ -240,6 +389,7 @@ class MessagesAdapter(
             if (m.sendState == SendState.FAILED) {
                 b.tvRetry.visibility = View.VISIBLE
                 b.tvRetry.setOnClickListener { onRetryClick(m) }
+                Motion.pressable(b.tvRetry)
                 if (shakenKeys.add(m.clientMsgId.ifBlank { "id:${m.id}" })) Motion.shake(b.bubble)
                 if (shakenKeys.size > 500) shakenKeys.clear()
             } else {
@@ -261,6 +411,8 @@ class MessagesAdapter(
                 tvReplyAuthor = b.tvReplyAuthor,
                 tvReplyText = b.tvReplyText,
                 ivPhoto = b.ivPhoto,
+                photoBox = b.photoBox,
+                tvVideoMark = b.tvVideoMark,
                 voiceBox = b.voiceBox,
                 btnPlayVoice = b.btnPlayVoice,
                 pbVoice = b.pbVoice,
@@ -272,9 +424,12 @@ class MessagesAdapter(
                 tvFileName = b.tvFileName,
                 tvFileMeta = b.tvFileMeta,
                 tvFileAction = b.tvFileAction,
+                sbMusic = b.sbMusic,
                 tvBody = b.tvBody,
+                tvExpand = b.tvExpand,
                 tvTime = b.tvTime,
                 tvReactions = b.tvReactions,
+                tvThread = b.tvThread,
                 pollBox = b.pollBox,
                 tvSenderName = b.tvSenderName,
                 bubbleBgRes = R.drawable.bg_bubble_in,
@@ -296,6 +451,8 @@ class MessagesAdapter(
         tvReplyAuthor: TextView,
         tvReplyText: TextView,
         ivPhoto: ImageView,
+        photoBox: FrameLayout?,
+        tvVideoMark: TextView?,
         voiceBox: LinearLayout,
         btnPlayVoice: ImageButton,
         pbVoice: WaveformView,
@@ -307,9 +464,12 @@ class MessagesAdapter(
         tvFileName: TextView,
         tvFileMeta: TextView,
         tvFileAction: TextView,
+        sbMusic: android.widget.SeekBar,
         tvBody: TextView,
+        tvExpand: TextView,
         tvTime: TextView,
         tvReactions: TextView,
+        tvThread: TextView,
         pollBox: LinearLayout,
         tvSenderName: TextView?,
         bubbleBgRes: Int,
@@ -320,6 +480,14 @@ class MessagesAdapter(
         val m = row.message
         val ctx = rowContainer.context
         val density = ctx.resources.displayMetrics.density
+        // Recycled-holder hygiene: location bubbles own the click, and the
+        // read-more toggle must never leak into the next message.
+        bubble.setOnClickListener(null)
+        (bubble.getTag(R.id.wesal_trace_animator) as? android.animation.ValueAnimator)?.cancel()
+        bubble.setTag(R.id.wesal_trace_animator, null)
+        bubble.foreground = null
+        tvExpand.visibility = View.GONE
+        tvExpand.setOnClickListener(null)
         bubble.setBackgroundResource(bubbleBgRes)
         bubble.minimumWidth = (84 * density).toInt()
         bubble.setPadding((11 * density).toInt(), (7 * density).toInt(), (11 * density).toInt(), (6 * density).toInt())
@@ -355,6 +523,7 @@ class MessagesAdapter(
             tvBody.setTextColor(metaTextColor)
             bubble.setBackgroundResource(R.drawable.bg_date_pill)
             tvBody.text = when (m.systemEvent) {
+                "call_log" -> m.text.ifBlank { "📞 مكالمة صوتية" }
                 "screenshot" -> if (m.senderDeviceId == myDeviceId) {
                     "📸 أخذت لقطة شاشة — ووصل تنبيه للطرف الآخر"
                 } else {
@@ -411,28 +580,47 @@ class MessagesAdapter(
             replyBox.setOnClickListener(null)
         }
 
-        // Image / photo sticker
-        if ((m.msgType == "image" || m.msgType == "sticker") && m.mediaBase64.isNotEmpty()) {
+        // Image attachment
+        // A video is a file whose first frame travels with it: the chat
+        // shows the frame and a play mark, and the tap opens the video.
+        val isVideo = MediaRules.isVideo(m)
+        if (MediaRules.hasPicture(m)) {
             ivPhoto.visibility = View.VISIBLE
-            val isStickerImg = m.msgType == "sticker"
-            ivPhoto.layoutParams = ivPhoto.layoutParams.apply {
-                width = ((if (isStickerImg) 188 else 230) * density).toInt()
-                height = if (isStickerImg) (188 * density).toInt() else ViewGroup.LayoutParams.WRAP_CONTENT
+            // The box around the picture (and the play mark of a video).
+            photoBox?.visibility = View.VISIBLE
+            // Soft themed placeholder while decoding (and behind the
+            // photo): never a dark slab on the bubble's side.
+            ivPhoto.setBackgroundColor(
+                ContextCompat.getColor(ctx, R.color.bg_surface_elevated)
+            )
+            if (photoBox != null) {
+                photoBox.layoutParams = photoBox.layoutParams.apply {
+                    width = (230 * density).toInt()
+                    height = ViewGroup.LayoutParams.WRAP_CONTENT
+                }
+                ivPhoto.layoutParams = ivPhoto.layoutParams.apply {
+                    width = ViewGroup.LayoutParams.MATCH_PARENT
+                    height = ViewGroup.LayoutParams.WRAP_CONTENT
+                }
+            } else {
+                ivPhoto.layoutParams = ivPhoto.layoutParams.apply {
+                    width = (230 * density).toInt()
+                    height = ViewGroup.LayoutParams.WRAP_CONTENT
+                }
             }
-            if (isStickerImg) {
-                bubble.background = null
-                bubble.minimumWidth = 0
-                bubble.setPadding(0, 0, 0, 0)
-            }
+            tvVideoMark?.visibility = if (isVideo) View.VISIBLE else View.GONE
             val key = m.clientMsgId.ifEmpty { "id_${m.id}" }
             ivPhoto.tag = key
             if (m.mediaMime.equals("image/gif", ignoreCase = true)) {
                 ivPhoto.setImageDrawable(null)
                 scope.launch {
+                    val mediaBytes = mediaBytesOf(m)
                     val drawable = withContext(Dispatchers.Default) {
                         try {
-                            val bytes = android.util.Base64.decode(m.mediaBase64, android.util.Base64.DEFAULT)
-                            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                            val bytes = mediaBytes
+                            if (bytes == null) {
+                                null
+                            } else if (android.os.Build.VERSION.SDK_INT >= 28) {
                                 val src = android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
                                 android.graphics.ImageDecoder.decodeDrawable(src)
                             } else {
@@ -448,7 +636,9 @@ class MessagesAdapter(
                         (drawable as? android.graphics.drawable.AnimatedImageDrawable)?.start()
                     }
                 }
-                ivPhoto.setOnClickListener { onImageClick(m) }
+                ivPhoto.setOnClickListener {
+                    if (isVideo) onVideoClick(m) else onImageClick(m)
+                }
                 ivPhoto.setOnLongClickListener {
                     onLongPress(m)
                     true
@@ -460,8 +650,12 @@ class MessagesAdapter(
             } else {
                 ivPhoto.setImageDrawable(null)
                 scope.launch {
+                    // The picture is not in memory: it waits in its
+                    // cached file and is read only now.
+                    val mediaBytes = mediaBytesOf(m)
                     val bmp = withContext(Dispatchers.Default) {
-                        MediaHelper.decodeBase64Bitmap(m.mediaBase64, 720)
+                        if (mediaBytes == null) null
+                        else MediaHelper.decodeBytesBitmap(mediaBytes, 720)
                     }
                     if (bmp != null) {
                         bitmapCache.put(key, bmp)
@@ -471,7 +665,9 @@ class MessagesAdapter(
                     }
                 }
             }
-            ivPhoto.setOnClickListener { onImageClick(m) }
+            ivPhoto.setOnClickListener {
+                if (isVideo) onVideoClick(m) else onImageClick(m)
+            }
             ivPhoto.setOnLongClickListener {
                 onLongPress(m)
                 true
@@ -479,12 +675,19 @@ class MessagesAdapter(
             }
         } else {
             ivPhoto.visibility = View.GONE
+            tvVideoMark?.visibility = View.GONE
+            photoBox?.visibility = View.GONE
             ivPhoto.setImageDrawable(null)
             ivPhoto.setOnClickListener(null)
         }
 
+        // NO sending bar over the picture: the user asked for it to go
+        // away completely. The bubble still shows that the message is
+        // on its way (the clock in its time row), and stopping it lives
+        // in the message menu ("إلغاء الإرسال").
+
         // Voice note
-        if (m.msgType == "voice" && m.mediaBase64.isNotEmpty()) {
+        if (m.msgType == "voice" && (m.mediaBase64.isNotEmpty() || m.mediaFile.isNotBlank())) {
             voiceBox.visibility = View.VISIBLE
             val isLive = livePlayingKey != null && m.clientMsgId == livePlayingKey
             val effPlaying = row.isVoicePlaying || isLive
@@ -503,6 +706,8 @@ class MessagesAdapter(
             }
             tvVoiceDuration.text = durText
             btnPlayVoice.setOnClickListener { onVoiceToggle(m) }
+            Motion.pressable(btnPlayVoice)
+            Motion.pressable(tvVoiceSpeed)
             tvVoiceSpeed.text = voiceSpeedLabel
             tvVoiceSpeed.setOnClickListener { onVoiceSpeed(m) }
             val transcriptKey = m.clientMsgId.ifEmpty { "id_${m.id}" }
@@ -520,8 +725,77 @@ class MessagesAdapter(
             tvVoiceSpeed.setOnClickListener(null)
         }
 
-        // Generic file card (any type: audio, video, documents, archives…)
-        if (m.msgType == "file") {
+        // Music card: album art + play/pause + interactive progress.
+        val musicTrack = if (m.msgType == "music") MusicTrack.parse(m.musicJson) else null
+        if (musicTrack != null) {
+            fileBox.visibility = View.VISIBLE
+            sbMusic.visibility = View.VISIBLE
+            tvFileIcon.text = "🎵"
+            tvFileName.text = musicTrack.title.ifBlank { "أغنية" }
+            val musicKey = "mus_" + m.clientMsgId.ifBlank { "id:${m.id}" }
+            val isThis = liveMusicKey == musicKey
+            val durMs = if (isThis && liveMusicDurMs > 0) liveMusicDurMs else musicTrack.durationMs.toInt()
+            val posMs = if (isThis) liveMusicPosMs else 0
+            tvFileMeta.text = buildString {
+                append(musicTrack.artist)
+                if (musicTrack.album.isNotBlank()) append(" • ").append(musicTrack.album)
+                append("\n")
+                if (isThis && (liveMusicPlaying || posMs > 0)) {
+                    append("▶️ ")
+                    append("%d:%02d".format(posMs / 60000, (posMs / 1000) % 60))
+                    append(" من ")
+                    append(musicTrack.durationText())
+                } else {
+                    append("⏱ المدة ")
+                    append(musicTrack.durationText())
+                }
+            }
+            tvFileAction.text = if (isThis && liveMusicPlaying) "⏸️" else "▶️"
+            fileBox.setOnClickListener { onMusicToggle(m) }
+            Motion.pressable(fileBox)
+            Motion.pressable(tvFileAction)
+            fileBox.setOnLongClickListener {
+                onLongPress(m)
+                true
+            }
+            tvFileAction.setOnClickListener { onMusicToggle(m) }
+            sbMusic.max = 1000
+            sbMusic.progress = if (durMs > 0) (posMs * 1000 / durMs) else 0
+            sbMusic.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser && isThis) onMusicSeek(progress / 1000f)
+                }
+                override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+            })
+            if (musicTrack.artworkUrl.isNotBlank()) {
+                ivPhoto.visibility = View.VISIBLE
+                val artKey = "art_" + musicTrack.artworkUrl
+                ivPhoto.tag = artKey
+                val cachedArt = bitmapCache.get(artKey)
+                if (cachedArt != null) {
+                    ivPhoto.setImageBitmap(cachedArt)
+                } else {
+                    ivPhoto.setImageDrawable(null)
+                    scope.launch {
+                        val bmp = withContext(Dispatchers.IO) {
+                            try {
+                                java.net.URL(musicTrack.artworkUrl).openStream().use {
+                                    BitmapFactory.decodeStream(it)
+                                }
+                            } catch (_: Throwable) {
+                                null
+                            }
+                        }
+                        if (bmp != null) {
+                            bitmapCache.put(artKey, bmp)
+                            if (ivPhoto.tag == artKey) ivPhoto.setImageBitmap(bmp)
+                        }
+                    }
+                }
+                ivPhoto.setOnClickListener { onMusicToggle(m) }
+            }
+        } else if (m.msgType == "file" && !isVideo) {
             fileBox.visibility = View.VISIBLE
             val mime = m.mediaMime.lowercase()
             tvFileIcon.text = when {
@@ -535,12 +809,15 @@ class MessagesAdapter(
             }
             tvFileName.text = m.fileName.ifBlank { "ملف مرفق" }
             val stateText = when (m.sendState) {
-                SendState.SENDING -> "جاري الرفع والتشفير…"
+                SendState.SENDING -> if (m.sendProgress > 0 && (m.msgType == "file" || m.msgType == "image" || isVideo)) {
+                    "جاري الرفع والتشفير… ${m.sendProgress.coerceIn(0, 99)}٪"
+                } else "جاري الرفع والتشفير…"
                 SendState.FAILED -> "فشل الإرسال — اضغط لإعادة المحاولة"
                 SendState.SENT -> "اضغط للتنزيل والفتح"
             }
             tvFileMeta.text = "${FileStorage.formatSize(m.fileSize)} • ${m.mediaMime.ifBlank { "نوع غير معروف" }}\n$stateText"
             tvFileAction.text = if (m.sendState == SendState.FAILED) "إعادة" else "فتح"
+            tvFileAction.setOnClickListener(null)
             fileBox.setOnClickListener { onFileClick(m) }
             fileBox.setOnLongClickListener {
                 Motion.breathe(bubble)
@@ -549,6 +826,7 @@ class MessagesAdapter(
             }
         } else {
             fileBox.visibility = View.GONE
+            sbMusic.visibility = View.GONE
             fileBox.setOnClickListener(null)
             fileBox.setOnLongClickListener(null)
         }
@@ -558,41 +836,82 @@ class MessagesAdapter(
             tvBody.visibility = View.VISIBLE
             tvBody.setTypeface(null, Typeface.NORMAL)
             tvBody.setTextColor(normalTextColor)
-            val isPhraseSticker = m.msgType == "sticker" && m.mediaBase64.isEmpty() && m.text.trim().length > 2
-            tvBody.textSize = when {
-                isPhraseSticker -> 20f
-                m.msgType == "sticker" && m.mediaBase64.isEmpty() -> 58f
-                m.msgType == "text" && m.reply == null && isShortEmojiOnly(m.text) -> 32f
-                else -> 15.5f
-            }
-            if (isPhraseSticker) {
-                bubble.setBackgroundResource(R.drawable.bg_sticker_phrase)
-                bubble.setPadding((18 * density).toInt(), (12 * density).toInt(), (18 * density).toInt(), (10 * density).toInt())
-                tvBody.setTypeface(null, Typeface.BOLD)
-                tvBody.setTextColor(0xFFFFFFFF.toInt())
-                tvTime.setTextColor(0xFFE9E2FF.toInt())
-            } else {
-                tvTime.setTextColor(metaTextColor)
-            }
-            if (m.msgType == "sticker" && m.mediaBase64.isEmpty() && !isPhraseSticker) {
-                bubble.background = null
-                bubble.minimumWidth = 0
-                bubble.setPadding(0, 0, 0, 0)
-            }
+            // No giant emoji: every message uses the normal text size.
+            tvBody.textSize = 15.5f
+            tvTime.setTextColor(metaTextColor)
             if (row.searchQuery.isNotBlank()) {
                 tvBody.text = highlightQuery(m.text, row.searchQuery)
             } else {
                 tvBody.text = m.text
             }
+
+            // One-time location share: the whole bubble opens Maps.
+            if (m.msgType == "location" && (m.locLat != 0.0 || m.locLng != 0.0)) {
+                tvBody.text = "📍 موقعي الحالي\n🗺️ اضغط للفتح في الخرائط"
+                bubble.setOnClickListener {
+                    val uri = android.net.Uri.parse("geo:${m.locLat},${m.locLng}?q=${m.locLat},${m.locLng}")
+                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                    try {
+                        ctx.startActivity(intent)
+                    } catch (_: Throwable) {
+                        try {
+                            ctx.startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://maps.google.com/?q=${m.locLat},${m.locLng}")
+                                )
+                            )
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+            }
+
+            // «المزيد»: long texts start folded (10 lines) with a toggle.
+            val expandKey = m.clientMsgId.ifBlank { "id:${m.id}" }
+            val isLongText = m.msgType == "text" && m.text.length > 600 && row.searchQuery.isBlank()
+            if (isLongText) {
+                val expanded = expandedTextKeys.contains(expandKey)
+                tvBody.maxLines = if (expanded) Int.MAX_VALUE else 10
+                tvExpand.visibility = View.VISIBLE
+                tvExpand.text = if (expanded) "طي ▲" else "المزيد ▼"
+                tvExpand.setOnClickListener {
+                    if (expandedTextKeys.contains(expandKey)) {
+                        expandedTextKeys.remove(expandKey)
+                        tvBody.maxLines = 10
+                        tvExpand.text = "المزيد ▼"
+                    } else {
+                        expandedTextKeys.add(expandKey)
+                        tvBody.maxLines = Int.MAX_VALUE
+                        tvExpand.text = "طي ▲"
+                    }
+                }
+            } else {
+                tvBody.maxLines = Int.MAX_VALUE
+                tvExpand.visibility = View.GONE
+                tvExpand.setOnClickListener(null)
+            }
         } else {
             tvBody.visibility = View.GONE
+            tvExpand.visibility = View.GONE
+            tvExpand.setOnClickListener(null)
         }
 
         // Poll card (votes ride on the reactions map: one option-emoji per voter)
         if (m.pollQuestion.isNotBlank() && m.pollOptions.isNotEmpty()) {
             pollBox.visibility = View.VISIBLE
             pollBox.removeAllViews()
-            pollBox.minimumWidth = (264 * density).toInt()
+            // Explicit width (minWidth alone got squeezed in wrap_content
+            // bubbles): a poll is a card, ~264dp wide, capped for small screens.
+            val pollTargetW = minOf(
+                (264 * density).toInt(),
+                (ctx.resources.displayMetrics.widthPixels - (104 * density).toInt())
+                    .coerceAtLeast((190 * density).toInt())
+            )
+            (pollBox.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                lp.width = pollTargetW
+                pollBox.layoutParams = lp
+            }
             val voterCount = m.reactions.values.count { v -> POLL_EMOJIS.any { v.contains(it) } }
             val totalVotes = m.reactions.values.sumOf { v -> POLL_EMOJIS.count { v.contains(it) } }
             val questionView = TextView(ctx).apply {
@@ -610,21 +929,22 @@ class MessagesAdapter(
                 val mine = m.reactions[myDeviceId]?.contains(emoji) == true
                 val rowView = TextView(ctx).apply {
                     text = "${if (mine) "✅" else "▫️"} $option   •   $votes صوت ($pct٪)"
-                    textSize = 15f
+                    textSize = 14.5f
                     if (mine) setTypeface(null, Typeface.BOLD)
                     setTextColor(normalTextColor)
                     setBackgroundResource(R.drawable.bg_reply_quote)
                     gravity = android.view.Gravity.CENTER_VERTICAL
-                    minHeight = (56 * density).toInt()
+                    minHeight = (46 * density).toInt()
                     setPadding(
-                        (14 * density).toInt(), (12 * density).toInt(),
-                        (14 * density).toInt(), (12 * density).toInt()
+                        (12 * density).toInt(), (8 * density).toInt(),
+                        (12 * density).toInt(), (8 * density).toInt()
                     )
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = (8 * density).toInt() }
                     setOnClickListener { onPollVote(m, emoji) }
+                    Motion.pressable(this)
                 }
                 pollBox.addView(rowView)
             }
@@ -643,6 +963,10 @@ class MessagesAdapter(
         } else {
             pollBox.visibility = View.GONE
             pollBox.removeAllViews()
+            (pollBox.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                lp.width = LinearLayout.LayoutParams.MATCH_PARENT
+                pollBox.layoutParams = lp
+            }
         }
 
         // Reactions pill
@@ -660,6 +984,24 @@ class MessagesAdapter(
                     tvReactions.tag = label
                     UiKit.pop(tvReactions)
                 }
+                // «الأثر»: a thin ink stroke blooms under the bubble and
+                // dries over ~2 s — but ONLY when reactions actually grow
+                // (an un-react or a swap never re-traces), and in groups
+                // only around my own activity. First sight never traces.
+                val traceKey = m.clientMsgId.ifBlank { "id:${m.id}" }
+                val total = m.reactions.values.count { it.isNotBlank() }
+                val myEmoji = m.reactions[myDeviceId].orEmpty()
+                val prevSig = reactionSigs.put(traceKey, total to myEmoji)
+                if (reactionSigs.size > 600) reactionSigs.clear()
+                if (prevSig != null && total > prevSig.first &&
+                    UiKit.animationsEnabled(ctx)
+                ) {
+                    val inGroup = groupSenderNames.isNotEmpty()
+                    val mineInvolved = row.isMine || myEmoji != prevSig.second
+                    if (!inGroup || mineInvolved) {
+                        traceInkStroke(bubble, ctx)
+                    }
+                }
                 tvReactions.text = label
                 tvReactions.setOnClickListener { onLongPress(m) }
             } else {
@@ -667,6 +1009,42 @@ class MessagesAdapter(
             }
         } else {
             tvReactions.visibility = View.GONE
+        }
+
+        // «الخيط» badge: roots show their reply count (tap opens the
+        // thread); a thread reply surfacing in search identifies itself.
+        when {
+            m.threadRootId.isBlank() && m.clientMsgId in threadHiddenNewRoots -> {
+                tvThread.visibility = View.VISIBLE
+                tvThread.text = "🧵 خيط مخفي — رد جديد، اضغط للعرض"
+                tvThread.setOnClickListener { onThreadOpen?.invoke(m) }
+            }
+            m.threadRootId.isNotBlank() && row.searchQuery.isNotBlank() -> {
+                tvThread.visibility = View.VISIBLE
+                tvThread.text = "🧵 نتيجة داخل خيط — اضغط للفتح"
+                tvThread.setOnClickListener { onThreadOpen?.invoke(m) }
+            }
+            m.threadRootId.isBlank() && threadBadgesEnabled &&
+                (threadCounts[m.clientMsgId] ?: 0) > 0 -> {
+                val count = threadCounts.getValue(m.clientMsgId)
+                val label = when (count) {
+                    1 -> "🧵 رد واحد"
+                    2 -> "🧵 ردان"
+                    else -> "🧵 $count ردود"
+                }
+                val snippet = threadSnippets[m.clientMsgId].orEmpty()
+                tvThread.visibility = View.VISIBLE
+                tvThread.text = if (snippet.isNotBlank()) {
+                    "$label\nآخر رد: $snippet"
+                } else {
+                    label
+                }
+                tvThread.setOnClickListener { onThreadOpen?.invoke(m) }
+            }
+            else -> {
+                tvThread.visibility = View.GONE
+                tvThread.setOnClickListener(null)
+            }
         }
 
         bubble.setOnLongClickListener {

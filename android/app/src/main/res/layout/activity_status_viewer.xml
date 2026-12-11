@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/statusRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -20,12 +21,23 @@
         android:scaleType="centerCrop"
         android:visibility="gone" />
 
-    <VideoView
+    <androidx.media3.ui.PlayerView
         android:id="@+id/vvStatus"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_gravity="center"
-        android:visibility="gone" />
+        android:keepScreenOn="true"
+        android:visibility="gone"
+        app:resize_mode="fit"
+        app:use_controller="false" />
+
+    <!-- the shade that keeps the clock and the name readable -->
+    <View
+        android:id="@+id/statusTopScrim"
+        android:layout_width="match_parent"
+        android:layout_height="150dp"
+        android:layout_gravity="top"
+        android:background="@drawable/bg_status_top_scrim" />
 
     <TextView
         android:id="@+id/tvStatusText"
@@ -59,6 +71,7 @@
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/statusTopBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
@@ -123,6 +136,152 @@
                 android:src="@drawable/ic_more_white" />
         </LinearLayout>
     </LinearLayout>
+
+    <!-- the music player: slides down from the top of the screen -->
+    <LinearLayout
+        android:id="@+id/statusMusicPanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:layout_marginHorizontal="10dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_status_music_panel"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="8dp">
+
+            <ImageButton
+                android:id="@+id/btnMusicPlay"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:background="@drawable/bg_circle_brand"
+                android:contentDescription="تشغيل الأغنية"
+                android:padding="11dp"
+                android:src="@drawable/ic_play" />
+
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/ivMusicArt"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="10dp"
+                android:contentDescription="صورة الأغنية"
+                android:scaleType="centerCrop"
+                android:src="@drawable/ic_music_note" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvMusicTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvMusicArtist"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#C9BEE8"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
+
+            <com.wesal.chat.MusicBarsView
+                android:id="@+id/musicBars"
+                android:layout_width="26dp"
+                android:layout_height="22dp"
+                android:layout_marginStart="8dp" />
+        </LinearLayout>
+
+        <ProgressBar
+            android:id="@+id/musicProgress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:max="100"
+            android:progress="0"
+            android:progressTint="#A855F7"
+            android:progressBackgroundTint="#33FFFFFF" />
+    </LinearLayout>
+
+    <!-- the ♪ badge on the media: tap it to open the player, drag it
+         to move it, and use the ✕ to hide it while the song plays -->
+    <LinearLayout
+        android:id="@+id/statusMusicBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="14dp"
+        android:layout_marginBottom="96dp"
+        android:background="@drawable/bg_status_music_chip"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="9dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/ivMusicBadgeIcon"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:contentDescription="أغنية"
+            android:src="@drawable/ic_music_note" />
+
+        <TextView
+            android:id="@+id/tvMusicBadgeLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="7dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:maxWidth="210dp"
+            android:textColor="#FFFFFF"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnMusicHide"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="إخفاء شارة الأغنية"
+            android:padding="5dp"
+            android:src="@drawable/ic_close_white" />
+    </LinearLayout>
+
+    <!-- the play button of a voice status -->
+    <ImageButton
+        android:id="@+id/btnVoicePlay"
+        android:layout_width="68dp"
+        android:layout_height="68dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="120dp"
+        android:background="@drawable/bg_circle_brand"
+        android:contentDescription="تشغيل الحالة الصوتية"
+        android:padding="18dp"
+        android:src="@drawable/ic_play"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/tvStatusCaption"
@@ -193,18 +352,4 @@
             android:textSize="14sp"
             android:textStyle="bold" />
     </LinearLayout>
-
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnMusic"
-        android:layout_width="wrap_content"
-        android:layout_height="48dp"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="92dp"
-        android:text="🎵 اسمع الأغنية"
-        android:textColor="@color/brand_on_primary"
-        android:textStyle="bold"
-        android:visibility="gone"
-        app:backgroundTint="@color/brand_primary"
-        app:cornerRadius="24dp"
-        xmlns:app="http://schemas.android.com/apk/res-auto" />
 </FrameLayout>

@@ -21,21 +21,20 @@ object LocalAi {
         "the", "a", "an", "and", "or", "to", "of", "in", "is", "are", "was", "were", "it", "this", "that", "i", "you"
     )
 
-    fun splitSentences(text: String): List<String> =
+    fun splitSentences(text: String, minLength: Int = 12): List<String> =
         text.replace("\r", "\n")
             .split(Regex("(?<=[.!؟?])\\s+|\\n+"))
             .map { it.trim() }
-            .filter { it.length >= 12 }
+            .filter { it.length >= minLength }
 
-    /** Extractive summary: picks the most informative sentences by word frequency. */
-    fun summarize(text: String, maxPoints: Int = 4): String {
-        val clean = text.trim()
-        if (clean.length < 140) return "النص قصير أصلاً، ده هو زي ما هو:\n$clean"
-        val sentences = splitSentences(clean)
-        if (sentences.size <= 2) return "الملخص:\n• " + clean.take(500)
+    /** A sentence with its relevance score — internal to the ranking. */
+    private data class Scored(val index: Int, val text: String, val score: Double)
+
+    /** Ranks sentences by word frequency, with a boost for questions. */
+    private fun scoreSentences(sentences: List<String>, allText: String): List<Scored> {
         val freq = HashMap<String, Int>()
-        for (w in tokenize(clean)) if (w !in STOPWORDS) freq[w] = (freq[w] ?: 0) + 1
-        val scored = sentences.mapIndexed { idx, s ->
+        for (w in tokenize(allText)) if (w !in STOPWORDS) freq[w] = (freq[w] ?: 0) + 1
+        return sentences.mapIndexed { idx, s ->
             val words = tokenize(s)
             val score = if (words.isEmpty()) 0.0 else words.sumOf { (freq[it] ?: 0).toDouble() } / words.size
             // slight boost for questions (they usually need a reply) and early lines
@@ -44,12 +43,41 @@ object LocalAi {
                 idx == 0 -> 0.15
                 else -> 0.0
             }
-            Triple(idx, s, score + boost)
+            Scored(idx, s, score + boost)
         }
-        val top = scored.sortedByDescending { it.third }.take(maxPoints).sortedBy { it.first }
+    }
+
+    /**
+     * The most informative lines of a text, as plain bullet points —
+     * the same ranking [summarize] uses, but without the wrapper text.
+     *
+     * Used by the daily digest, which composes its own layout.
+     */
+    fun keyPoints(text: String, maxPoints: Int = 3, minLength: Int = 8): List<String> {
+        if (maxPoints <= 0) return emptyList()
+        val clean = text.trim()
+        if (clean.isEmpty()) return emptyList()
+        val sentences = splitSentences(clean, minLength)
+        if (sentences.isEmpty()) {
+            // No terminator and nothing long enough — one line is still a point.
+            return if (clean.length >= 3) listOf(clean.take(220)) else emptyList()
+        }
+        val scored = scoreSentences(sentences, clean)
+        return scored.sortedByDescending { it.score }.take(maxPoints).sortedBy { it.index }
+            .map { it.text.take(220) }
+    }
+
+    /** Extractive summary: picks the most informative sentences by word frequency. */
+    fun summarize(text: String, maxPoints: Int = 4): String {
+        val clean = text.trim()
+        if (clean.length < 140) return "النص قصير أصلاً، ده هو زي ما هو:\n$clean"
+        val sentences = splitSentences(clean)
+        if (sentences.size <= 2) return "الملخص:\n• " + clean.take(500)
+        val scored = scoreSentences(sentences, clean)
+        val top = scored.sortedByDescending { it.score }.take(maxPoints).sortedBy { it.index }
         val questions = sentences.filter { it.contains('؟') || it.contains('?') }
         val sb = StringBuilder("📝 ملخص سريع (وضع محلي):\n")
-        for ((_, s, _) in top) sb.append("• ").append(s.take(220)).append('\n')
+        for (s in top) sb.append("• ").append(s.text.take(220)).append('\n')
         if (questions.isNotEmpty()) {
             sb.append("\n❓ أسئلة محتاجة رد:\n")
             for (q in questions.take(3)) sb.append("• ").append(q.take(180)).append('\n')
@@ -62,9 +90,20 @@ object LocalAi {
 
     // ---------------- reply suggestions ----------------
 
-    fun suggestReplies(incoming: String): String {
-        val t = incoming.trim()
-        val replies = when {
+    /**
+     * Ready-to-send replies for the last message, as a plain list.
+     *
+     * This is the on-device path: the suggestions never leave the phone,
+     * they need no network, and they appear the moment the message
+     * arrives.
+     */
+    fun replySuggestions(incoming: String, limit: Int = 3): List<String> {
+        if (limit <= 0) return emptyList()
+        val replies = rawReplies(incoming.trim())
+        return replies.take(limit)
+    }
+
+    private fun rawReplies(t: String): List<String> = when {
             t.contains("شكرا") || t.contains("متشكر") || t.contains("تسلم") ->
                 listOf("العفو! أي خدمة 😊", "لا شكر على واجب ❤️", "تحت أمرك دايماً")
             t.contains("مبروك") ->
@@ -79,9 +118,12 @@ object LocalAi {
                 listOf("تمام كده 👍", "أيوه بالظبط", "حلو أوي، كمّل")
             else ->
                 listOf("تمام 👍", "أيوه، معاك حق", "حلو! وبعدين؟ 😊")
-        }
+    }
+
+    /** The same suggestions as text (used by the AI chat). */
+    fun suggestReplies(incoming: String): String {
         val sb = StringBuilder("💡 ردود مقترحة:\n")
-        replies.forEachIndexed { i, r -> sb.append("${i + 1}. ").append(r).append('\n') }
+        rawReplies(incoming.trim()).forEachIndexed { i, r -> sb.append("${i + 1}. ").append(r).append('\n') }
         return sb.toString().trim()
     }
 

@@ -54,7 +54,10 @@ class NotificationReplyReceiver : BroadcastReceiver() {
                     postResult(context, notifId, "تعذر تشفير الرد")
                     return@launch
                 }
-                when (val res = SupabaseApi.sendMessage(room.roomHash, deviceId, clientMsgId, "text", encrypted)) {
+                when (val res = SupabaseApi.sendMessage(
+                    room.roomHash, deviceId, clientMsgId, "text", encrypted,
+                    phoneHash = store.getMyPhoneHash(), authTokenHash = store.getAuthTokenHash()
+                )) {
                     is ApiResult.Success -> {
                         val saved = res.data
                         // keep the local chat cache + room preview in sync
@@ -68,7 +71,10 @@ class NotificationReplyReceiver : BroadcastReceiver() {
                         store.saveCachedMessages(room.roomHash, cached)
                         store.updateRoom(room.roomHash) { r ->
                             r.copy(
-                                lastPreview = msg.summaryPreview(),
+                                // A locked chat keeps its placeholder: the
+                                // content never lands in the recents.
+                                lastPreview = if (store.isChatLocked(room.roomHash))
+                                    store.lockedChatPreview() else msg.summaryPreview(),
                                 lastMessageAt = saved.createdAtMs,
                                 lastMessageId = maxOf(r.lastMessageId, saved.id),
                                 unreadCount = 0

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:app="http://schemas.android.com/apk/res-auto">
     <style name="Theme.Wesal" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/brand_primary</item>
         <item name="colorOnPrimary">@color/brand_on_primary</item>
@@ -45,6 +45,9 @@
         <item name="colorSecondary">#16A34A</item>
     </style>
 
+    <!-- The full-screen surfaces (the status viewer, the status editor):
+         the picture reaches the physical edges of the screen, so the
+         media is never framed by a black band. -->
     <style name="Theme.Wesal.Fullscreen" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">#000000</item>
         <item name="android:statusBarColor">#000000</item>
@@ -137,6 +140,8 @@
         <item name="android:textStyle">bold</item>
     </style>
 
+    <!-- The three places of the home screen: chats, statuses, groups. -->
+
     <style name="Widget.Wesal.BottomNavItem" parent="">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">match_parent</item>
@@ -145,12 +150,22 @@
         <item name="android:orientation">vertical</item>
     </style>
 
+    <!--
+        The bottom bar has five ordered sections, so on a narrow phone
+        the words have to give way: the label shrinks instead of being cut.
+    -->
     <style name="Widget.Wesal.BottomNavLabel" parent="">
-        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginTop">3dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">8sp</item>
+        <item name="android:autoSizeMaxTextSize">11sp</item>
         <item name="android:textColor">@color/text_secondary</item>
-        <item name="android:textSize">11sp</item>
+        <item name="android:textSize">10sp</item>
     </style>
 
     <style name="Widget.Wesal.SheetAction" parent="">
@@ -170,5 +185,53 @@
         <item name="boxCornerRadiusBottomEnd">16dp</item>
         <item name="boxStrokeColor">@color/brand_primary</item>
         <item name="hintTextColor">@color/text_secondary</item>
+    </style>
+
+    <!-- The settings sheet: one row = a switch and its explanation.
+         Every section of the sheet uses the same three styles, so the
+         sheet reads the same from the top to the bottom. -->
+    <style name="Widget.Wesal.SettingRow" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">12dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+    </style>
+
+    <style name="Widget.Wesal.SettingRowText" parent="">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
+    <style name="Widget.Wesal.SettingTitle" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">14.5sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Widget.Wesal.SettingHint" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textSize">11.5sp</item>
+    </style>
+
+    <!-- The tab strip of the settings sheet. -->
+    <style name="Widget.Wesal.SettingsTab" parent="Widget.Material3.Chip.Filter">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_marginEnd">8dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/settings_tab_text</item>
+        <item name="chipBackgroundColor">@color/settings_tab_background</item>
+        <item name="chipStrokeColor">@color/divider</item>
+        <item name="chipStrokeWidth">1dp</item>
+        <item name="checkedIconVisible">false</item>
     </style>
 </resources>

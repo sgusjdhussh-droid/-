@@ -31,6 +31,7 @@ data class SavedRoom(
     val disappearingHours: Int = 0,
     val pinnedMsgId: Long = 0L,
     val pinnedPreview: String = "",
+    val archived: Boolean = false,
     val partnerAvatarVer: Long = 0L,
     val createdAt: Long = System.currentTimeMillis()
 ) {
@@ -79,6 +80,7 @@ data class SavedRoom(
         put("lastMsgRead", lastMsgRead)
         put("disappearingHours", disappearingHours)
         put("pinnedMsgId", pinnedMsgId)
+        put("archived", archived)
         put("partnerAvatarVer", partnerAvatarVer)
         put("pinnedPreview", pinnedPreview)
         put("createdAt", createdAt)
@@ -113,6 +115,7 @@ data class SavedRoom(
             lastMsgRead = o.optBoolean("lastMsgRead", false),
             disappearingHours = o.optInt("disappearingHours", 0),
             pinnedMsgId = o.optLong("pinnedMsgId", 0L),
+            archived = o.optBoolean("archived", false),
             partnerAvatarVer = o.optLong("partnerAvatarVer", 0L),
             pinnedPreview = o.optString("pinnedPreview", ""),
             createdAt = o.optLong("createdAt", System.currentTimeMillis())
@@ -152,7 +155,7 @@ data class ChatMessage(
     val rev: Long,
     val clientMsgId: String,
     val senderDeviceId: String,
-    val msgType: String, // "text" | "image" | "voice" | "sticker" | "file"
+    val msgType: String, // "text" | "image" | "voice" | "file" | "music" | "location"
     val text: String = "",
     val mediaBase64: String = "",
     val mediaMime: String = "",
@@ -168,22 +171,49 @@ data class ChatMessage(
     val pollOptions: List<String> = emptyList(),
     val pollMulti: Boolean = false,
     val reply: ReplyRef? = null,
+    /** «الخيط»: clientMsgId of the thread root; blank = main timeline. */
+    val threadRootId: String = "",
+    /** Call signalling payload (JSON string of the "call" object); blank
+     *  for normal messages. Signals never render as chat messages. */
+    val callJson: String = "",
+    /** Music track JSON for msgType == "music". */
+    val musicJson: String = "",
     val reactions: Map<String, String> = emptyMap(),
     val isDeleted: Boolean = false,
     val forwarded: Boolean = false,
     val systemEvent: String = "",
+    // One-time location share (msgType == "location").
+    val locLat: Double = 0.0,
+    val locLng: Double = 0.0,
     val createdAtMs: Long = System.currentTimeMillis(),
     val sendState: SendState = SendState.SENT,
-    val decryptFailed: Boolean = false
+    val decryptFailed: Boolean = false,
+    /** Local only: how far the picture got on its way up (0..100). */
+    val sendProgress: Int = 0,
+    /**
+     * The name of the cached media file of this message (inside the
+     * folder of its room).
+     *
+     * The bytes of a picture are NOT kept in the cache JSON: a chat
+     * with a few dozen pictures produced a cache file of hundreds of
+     * megabytes, and reading that file in one piece could kill the
+     * app — the chat looked like it "reloads from scratch" (or worse)
+     * every time it was opened. The bytes live in their own file and
+     * are read only when the picture is really shown.
+     */
+    val mediaFile: String = ""
 ) {
     fun summaryPreview(): String = when {
+        callJson.isNotBlank() -> "📞 مكالمة صوتية"
+        msgType == "music" -> MusicTrack.parse(musicJson)?.let { "🎵 ${it.title} — ${it.artist}" } ?: "🎵 أغنية"
         systemEvent == "screenshot" -> "📸 تنبيه: لقطة شاشة من المحادثة"
         isDeleted -> "🚫 رسالة محذوفة"
         decryptFailed -> "🔒 رسالة مشفّرة"
-        msgType == "sticker" -> if (mediaBase64.isNotEmpty()) "✨ استيكر" else "✨ ${text.ifBlank { "استيكر" }}"
         msgType == "image" -> if (text.isNotBlank()) "📷 $text" else "📷 صورة"
+        MediaRules.isVideo(this) -> "🎬 فيديو"
         msgType == "voice" -> "🎤 رسالة صوتية (${TimeFormatter.formatDuration(durationSec)})"
         msgType == "file" -> "📎 ${fileName.ifBlank { "ملف" }}"
+        msgType == "location" -> "📍 موقع"
         else -> text
     }
 
@@ -201,6 +231,10 @@ data class ChatMessage(
         if (edited) put("e", 1)
         if (forwarded) put("fwd", 1)
         if (systemEvent.isNotEmpty()) put("sys", systemEvent)
+        if (msgType == "location") {
+            put("lat", locLat)
+            put("lng", locLng)
+        }
         if (pollQuestion.isNotBlank()) {
             put("poll", JSONObject().apply {
                 put("q", pollQuestion)
@@ -211,6 +245,16 @@ data class ChatMessage(
             })
         }
         if (reply != null) put("r", reply.toJson())
+        if (threadRootId.isNotBlank()) put("th", threadRootId)
+        if (musicJson.isNotBlank()) {
+            try { put("mu", JSONObject(musicJson)) } catch (_: Throwable) {}
+        }
+        if (callJson.isNotBlank()) {
+            try {
+                put("call", JSONObject(callJson))
+            } catch (_: Throwable) {
+            }
+        }
     }.toString()
 
     fun toCacheJson(): JSONObject = JSONObject().apply {
@@ -236,15 +280,20 @@ data class ChatMessage(
         put("pollOptions", pollArr)
         put("pollMulti", pollMulti)
         if (reply != null) put("reply", reply.toJson())
+        put("threadRootId", threadRootId)
+        put("musicJson", musicJson)
         val rxObj = JSONObject()
         reactions.forEach { (k, v) -> rxObj.put(k, v) }
         put("reactions", rxObj)
         put("isDeleted", isDeleted)
         put("forwarded", forwarded)
         put("systemEvent", systemEvent)
+        put("locLat", locLat)
+        put("locLng", locLng)
         put("createdAtMs", createdAtMs)
         put("sendState", sendState.name)
         put("decryptFailed", decryptFailed)
+        if (mediaFile.isNotBlank()) put("mediaFile", mediaFile)
     }
 
     companion object {
@@ -267,7 +316,9 @@ data class ChatMessage(
                 rev = o.optLong("rev", 0L),
                 clientMsgId = o.optString("clientMsgId", ""),
                 senderDeviceId = o.optString("senderDeviceId", ""),
-                msgType = o.optString("msgType", "text"),
+                msgType = o.optString("msgType", "text").let {
+                    if (it == "sticker") "image" else it
+                },
                 text = o.optString("text", ""),
                 mediaBase64 = o.optString("mediaBase64", ""),
                 mediaMime = o.optString("mediaMime", ""),
@@ -286,27 +337,22 @@ data class ChatMessage(
                     if (arr != null) for (i in 0 until arr.length()) add(arr.optString(i, ""))
                 },
                 reply = ReplyRef.fromJson(o.optJSONObject("reply")),
+                threadRootId = o.optString("threadRootId", ""),
+                musicJson = o.optString("musicJson", ""),
                 reactions = rxMap,
                 isDeleted = o.optBoolean("isDeleted", false),
                 forwarded = o.optBoolean("forwarded", false),
                 systemEvent = o.optString("systemEvent", ""),
+                locLat = o.optDouble("locLat", 0.0),
+                locLng = o.optDouble("locLng", 0.0),
                 createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
                 sendState = state,
-                decryptFailed = o.optBoolean("decryptFailed", false)
+                decryptFailed = o.optBoolean("decryptFailed", false),
+                mediaFile = o.optString("mediaFile", "")
             )
         }
     }
 }
-
-data class PartnerStatus(
-    val deviceId: String,
-    val displayNameEnc: String,
-    val lastSeenMs: Long,
-    val isOnline: Boolean,
-    val isTyping: Boolean,
-    val lastReadMsgId: Long,
-    val isRecording: Boolean = false
-)
 
 data class RemoteRawMessage(
     val id: Long,
@@ -402,7 +448,7 @@ data class DirectoryUser(
 }
 
 /** A public profile avatar fetched on demand (versioned, cached locally). */
-data class AvatarInfo(val phoneHash: String, val avatarVer: Long, val avatarB64: String)
+data class AvatarInfo(val phoneHash: String, val avatarVer: Long, val avatarB64: String, val avatarUrl: String = "")
 
 /** One incoming friend request. */
 data class FriendRequestUser(
@@ -418,6 +464,24 @@ data class FriendRequestUser(
     )
 }
 
+/**
+ * One ACCEPTED friend — the audience of a status.
+ *
+ * The list comes from the server, because only the server knows who
+ * really accepted the request; a DM or a contact on the phone is not
+ * a friendship.
+ */
+data class StatusFriend(
+    val phoneHash: String,
+    val displayName: String,
+    val phoneDisplay: String = "",
+    val about: String = "",
+    val identityPubSpki: String,
+    val isOnline: Boolean = false,
+    val lastSeenAtMs: Long = 0L,
+    val activeStatuses: Int = 0
+)
+
 /** View/like stats for one status (social layer, ids only — content stays E2EE). */
 data class StatusSocial(
     val statusId: Long,
@@ -431,6 +495,18 @@ data class StatusSocial(
 
 /** A group's public avatar fetched on demand (versioned, cached locally). */
 data class GroupAvatarInfo(val roomHash: String, val avatarVer: Long, val avatarB64: String)
+
+/**
+ * How many people opened a message, and which devices did it.
+ *
+ * The ids are device ids, never names: the server only knows the
+ * members of a room, and the app turns a device id into a name with
+ * the roster it already has.
+ */
+data class MessageViews(
+    val views: Int = 0,
+    val viewers: List<String> = emptyList()
+)
 
 data class StatusViewerInfo(
     val phoneHash: String,
@@ -526,6 +602,29 @@ data class ContactMatch(
     val localContactName: String
 )
 
+/**
+ * The rules of the media in a message — pure, so they can be checked
+ * without a phone.
+ */
+object MediaRules {
+    /**
+     * A video is a file whose first frame travels inside the message:
+     * the server only knows these message types, so the video goes up
+     * in the file chunks and the picture rides along.
+     */
+    fun isVideo(msg: ChatMessage): Boolean =
+        msg.msgType == "file" && msg.mediaMime.startsWith("video/", ignoreCase = true)
+
+    /**
+     * A message shows a picture when it has one — either in memory or
+     * in its cached media file (the cache keeps the bytes on disk, so
+     * a picture that is not on the screen right now costs nothing).
+     */
+    fun hasPicture(msg: ChatMessage): Boolean =
+        (msg.msgType == "image" || isVideo(msg)) &&
+            (msg.mediaBase64.isNotEmpty() || msg.mediaFile.isNotBlank())
+}
+
 sealed class ApiResult<out T> {
     data class Success<T>(val data: T) : ApiResult<T>()
     data class Error(val code: String, val message: String) : ApiResult<Nothing>()
@@ -546,33 +645,6 @@ data class StatusPost(
     val expiresAtMs: Long,
     val ownerAvatarVer: Long = 0L
 )
-
-/** Decrypted status content. kind: "text" | "photo" | "video" | "music". */
-data class StatusContent(
-    val kind: String,
-    val text: String = "",
-    val mediaBase64: String = "",
-    val mediaMime: String = "",
-    val musicUrl: String = ""
-) {
-    fun toJson(): String = JSONObject().apply {
-        put("kind", kind)
-        if (text.isNotEmpty()) put("t", text)
-        if (mediaBase64.isNotEmpty()) put("m", mediaBase64)
-        if (mediaMime.isNotEmpty()) put("mm", mediaMime)
-        if (musicUrl.isNotEmpty()) put("music", musicUrl)
-    }.toString()
-
-    companion object {
-        fun fromJson(o: JSONObject): StatusContent = StatusContent(
-            kind = o.optString("kind", "text"),
-            text = o.optString("t", ""),
-            mediaBase64 = o.optString("m", ""),
-            mediaMime = o.optString("mm", ""),
-            musicUrl = o.optString("music", "")
-        )
-    }
-}
 
 /** A decrypted status ready to display. */
 data class StatusBundle(val post: StatusPost, val content: StatusContent)

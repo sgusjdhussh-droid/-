@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  «عن وصال AI» — the transparency sheet.
+  It states, without guessing: which engine actually answered last time,
+  which model the user picked for their own key, what the assistant can and
+  cannot do, and how the fallback chain works.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/aiInfoRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/bg_surface"
+    android:paddingHorizontal="16dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="22dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <View
+            android:layout_width="42dp"
+            android:layout_height="4dp"
+            android:layout_gravity="center_horizontal"
+            android:background="@drawable/bg_reaction_pill" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="🤖 عن وصال AI"
+            android:textColor="@color/text_primary"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="3dp"
+            android:text="بنقول بالظبط مين جاوب آخر مرة — من غير ما نخمّن."
+            android:textColor="@color/text_secondary"
+            android:textSize="12.5sp" />
+
+        <!-- who answered last time -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="المصدر الحقيقي لآخر رد"
+                android:textColor="@color/brand_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvAiInfoLastSource"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:lineSpacingExtra="3dp"
+                android:text="لسه مفيش رد في المحادثة دي"
+                android:textColor="@color/text_primary"
+                android:textSize="13.5sp" />
+        </LinearLayout>
+
+        <!-- model picker (only meaningful with the user's own key) -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="النموذج اللي بيجاوب بمفتاحك"
+            android:textColor="@color/brand_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="3dp"
+            android:text="الأسماء دي هي نفس نماذج سيرفر وصال بالظبط — بتختار اللي يناسبك (الأقوى = أبطأ شوية)."
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/tvAiInfoModel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_code_box"
+            android:fontFamily="monospace"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="9dp"
+            android:text="—"
+            android:textColor="@color/text_primary"
+            android:textSize="12.5sp"
+            android:textDirection="ltr" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAiPickModel"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="10dp"
+            android:text="تغيير النموذج"
+            android:textColor="@color/brand_on_primary"
+            android:textStyle="bold"
+            app:backgroundTint="@color/brand_primary"
+            app:cornerRadius="13dp" />
+
+        <!-- live server model status -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="نماذج سيرفر وصال دلوقتي"
+            android:textColor="@color/brand_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvAiModelsStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="3dp"
+            android:text="بنتحقق…"
+            android:textColor="@color/text_secondary"
+            android:textSize="12.5sp" />
+
+        <LinearLayout
+            android:id="@+id/llAiModels"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAiRefreshModels"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
+            android:text="تحديث الحالة"
+            android:textColor="@color/brand_primary"
+            android:textStyle="bold"
+            app:cornerRadius="12dp"
+            app:strokeColor="@color/brand_primary" />
+
+        <!-- capabilities -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="بيقدر يعمل إيه"
+            android:textColor="@color/brand_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="4dp"
+            android:text="• يجاوب بالعربي (مصري أو فصحى) أو بالإنجليزي\n• يلخّص، يترجم، يعيد صياغة، ويقترح ردود\n• يكتب كود وشرح منظّم\n• يقرأ رابط بتاعه ويرد على محتواه\n• يرسم صور ويحفظ الردود كملفات\n• يسمع الردود بصوت (لو الصوت مفعّل)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12.5sp" />
+
+        <!-- limits -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="حدوده بصراحة"
+            android:textColor="@color/brand_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="4dp"
+            android:text="• ممكن يغلط — راجع أي معلومة مهمة\n• الخدمات المجانية ممكن تتأخر أو تقطع\n• لما النت يقطع بيرجع يجاوب «على جهازك» بقدرات محدودة\n• توليد الصور محتاج مفتاح خاص\n• مفيش اشتراكات ولا إعلانات ولا دفع"
+            android:textColor="@color/text_secondary"
+            android:textSize="12.5sp" />
+
+        <!-- chain -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="لو ما فيش مفتاح، بيجرّب بالترتيب"
+            android:textColor="@color/brand_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="4dp"
+            android:text="سيرفر وصال ← LLM7 مجاني ← Pollinations مجاني ← DuckDuckGo مجاني ← على جهازك"
+            android:textColor="@color/text_secondary"
+            android:textSize="12.5sp" />
+
+        <!-- privacy -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="خصوصيتك"
+            android:textColor="@color/brand_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="4dp"
+            android:text="AI ما بيقرأش محادثاتك من نفسه. بيشوف بس الكلام اللي انت بتبعتهولو — إلا لو فعّلت «الرفيق الدائم» في محادثة معيّنة، ساعتها بياخد آخر الرسائل عشان يرد كطرف ثالث، وبتطفيه في أي وقت."
+            android:textColor="@color/text_secondary"
+            android:textSize="12.5sp" />
+    </LinearLayout>
+</ScrollView>

@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.wesal.chat.databinding.ActivityAiChatBinding
 import com.wesal.chat.databinding.ItemAiAiBinding
@@ -28,6 +29,7 @@ import com.wesal.chat.databinding.ItemAiImageBinding
 import com.wesal.chat.databinding.ItemAiProgressBinding
 import com.wesal.chat.databinding.ItemAiTypingBinding
 import com.wesal.chat.databinding.ItemAiUserBinding
+import com.wesal.chat.databinding.SheetAiInfoBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,7 +44,8 @@ class AiChatActivity : AppCompatActivity() {
 
     private sealed interface AiRow {
         data class User(val text: String) : AiRow
-        data class Ai(val text: String) : AiRow
+        /** [source] = the engine that actually answered (blank = not a model answer). */
+        data class Ai(val text: String, val source: String = "") : AiRow
         data class AiImage(val fileName: String, val prompt: String) : AiRow
         data class Generating(val label: String, val pct: Int) : AiRow
         data object Typing : AiRow
@@ -138,7 +141,27 @@ class AiChatActivity : AppCompatActivity() {
                 is AiRow.Ai -> {
                     val vb = ItemAiAiBinding.bind(holder.itemView)
                     vb.tvAiAiText.text = row.text
+                    if (row.source.isBlank()) {
+                        vb.tvAiAiSource.visibility = View.GONE
+                    } else {
+                        vb.tvAiAiSource.visibility = View.VISIBLE
+                        vb.tvAiAiSource.text = "المصدر: ${row.source}"
+                        vb.tvAiAiSource.setOnClickListener { showAiInfoSheet() }
+                        Motion.pressable(vb.tvAiAiSource)
+                    }
+                    try {
+                        android.text.util.Linkify.addLinks(
+                            vb.tvAiAiText, android.text.util.Linkify.WEB_URLS
+                        )
+                        vb.tvAiAiText.movementMethod =
+                            android.text.method.LinkMovementMethod.getInstance()
+                    } catch (_: Throwable) {
+                    }
                     copyOnLongPress(vb.tvAiAiText, row.text)
+                    vb.btnAiSpeak.setOnClickListener { speakReply(row.text, force = true) }
+                    vb.btnAiFile.setOnClickListener { saveAiTextAsFile(row.text) }
+                    Motion.pressable(vb.btnAiSpeak)
+                    Motion.pressable(vb.btnAiFile)
                     if (animatedRows.add(position)) UiKit.animateEntrance(holder.itemView, fromEnd = true)
                 }
                 is AiRow.AiImage -> {
@@ -165,6 +188,7 @@ class AiChatActivity : AppCompatActivity() {
                         }
                     }
                     vb.tvAiImgCaption.text = "🎨 «${row.prompt}» — دوس على الصورة لتكبيرها"
+                    Motion.pressable(vb.imgAiGenerated)
                     vb.imgAiGenerated.setOnClickListener {
                         startActivity(
                             Intent(this@AiChatActivity, ImageViewerActivity::class.java)
@@ -208,7 +232,9 @@ class AiChatActivity : AppCompatActivity() {
         setTheme(WesalTheme.themeRes(this))
         b = ActivityAiChatBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
         store = LocalStore(this)
+        PaperInk.apply(this, store, b.root)
         WesalApp.guardWithLock(this)
 
         val lm = LinearLayoutManager(this)
@@ -230,8 +256,9 @@ class AiChatActivity : AppCompatActivity() {
             rows.add(
                 AiRow.Ai(
                     "أهلاً يا صاحبي! 👋 أنا ${store.getAiName()}.\n" +
-                        "📷 وابعتلي صورة من زرار الصورة وهفهمها وأوصفها لك، و🎨 من زرار الفرشة أو اكتب «ارسم...» وأنا أولّد لك صورة من وصفك، وابعت صورة واكتب «عدّلها...» وأنا أعدّلها لك. وتقدر تغيّر اسمي من ⚙️ فوق.\n" +
-                        "🎙️ وابعتلي ريكورد من زرار المايك وهسمعه وأرد عليك — ومن 📞 فوق اعمل معايا مكالمة صوتية كاملة بصوتي العربي!\n" +
+                        "📷 وابعتلي صورة من زرار الصورة وهفهمها وأوصفها لك، و🎨 من زرار الفرشة أو اكتب «ارسم...» وأنا أولّد لك صورة من وصفك، وابعت صورة واكتب «عدّلها...» وأنا أعدّلها لك. ولو قلت لي «افتكر إن...» هفتكرها عنك دايمًا 🧠. وتقدر تغيّر اسمي من ⚙️ فوق.\n" +
+                        "🌐 أنا على نت كاملة: ابعتلي أي رابط هفتحه واقراه، أو قولي «ابحث عن...» وأنا أدور لك في النت وأجيبلك الإجابة بالمصادر. وكل رد من ردودي تقدر تسمعه 🔊 أو تحفظه ملف 📄 من الزرار اللي تحته.\n" +
+                        "🎙️ وابعتلي ريكورد من زرار المايك وهسمعه وأرد عليك — ومن 📞 فوق اعمل معايا مكالمة صوتية كاملة بصوتي العربي، ومن ⚙️ ← المزيد تقدر تغيّر صوتي (طبيعي / بنت / راجل)!\n" +
                         "أقدر أترجم، ألخّص، أعيد صياغة كلامك، أقترح ردود، وأحسب — اكتب أو الصق أي نص تحت.\n" +
                         "✨ مجاني بالكامل ومن غير مفتاح، ولو النت قطع بكمل على جهازك من غير إنترنت.\n" +
                         "🔒 ملحوظة خصوصية: أنا مش بقرأ محادثاتك لوحدي أبداً؛ بشتغل بس على النص اللي تبعته هنا بنفسك."
@@ -275,6 +302,32 @@ class AiChatActivity : AppCompatActivity() {
                 .show()
         }
         b.btnAiImageRemove.setOnClickListener { clearPendingAiImage() }
+        b.btnAiEditImage.setOnClickListener {
+            val bmp = pendingAiImageBmp ?: return@setOnClickListener
+            // Cache file, not the picker URI (read grants get lost
+            // between activities and the editor then cannot open it).
+            lifecycleScope.launch {
+                val file = withContext(Dispatchers.IO) {
+                    try {
+                        val f = java.io.File(cacheDir, "wesal_ai_src_" + System.currentTimeMillis() + ".jpg")
+                        java.io.FileOutputStream(f).use {
+                            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it)
+                        }
+                        f
+                    } catch (_: Throwable) {
+                        null
+                    }
+                }
+                if (file == null) {
+                    Toast.makeText(this@AiChatActivity, "تعذر تجهيز الصورة للتعديل", Toast.LENGTH_SHORT).show()
+                } else {
+                    aiEditorLauncher.launch(
+                        android.content.Intent(this@AiChatActivity, PhotoEditorActivity::class.java)
+                            .putExtra(PhotoEditorActivity.EXTRA_URI, android.net.Uri.fromFile(file).toString())
+                    )
+                }
+            }
+        }
         b.btnAiMic.setOnClickListener { checkMicAndRecord() }
         b.btnAiRecDelete.setOnClickListener { cancelAiRecording() }
         b.btnAiRecSend.setOnClickListener { finishAiRecording() }
@@ -310,7 +363,7 @@ class AiChatActivity : AppCompatActivity() {
                 text = label
                 textSize = 13f
                 setTextColor(ContextCompat.getColor(this@AiChatActivity, R.color.brand_primary))
-                setBackgroundResource(R.drawable.bg_sticker_chip)
+                setBackgroundResource(R.drawable.bg_reaction_pill)
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -329,6 +382,27 @@ class AiChatActivity : AppCompatActivity() {
             b.aiChips.addView(chip)
         }
 
+        // Questions about the app itself: the assistant answers them
+        // from the app's own knowledge, instantly and briefly.
+        for (question in AppHelp.suggestions()) {
+            val chip = TextView(this).apply {
+                text = question
+                textSize = 13f
+                setTextColor(ContextCompat.getColor(this@AiChatActivity, R.color.text_secondary))
+                setBackgroundResource(R.drawable.bg_reaction_pill)
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    b.etAiInput.text?.clear()
+                    sendPrompt(question, displayText = question)
+                }
+            }
+            b.aiChips.addView(chip)
+        }
+
         // Linked to Google: if Gemini is selected but no key yet, ask for the free key once.
         if (store.getAiProvider() == AiHelper.PROVIDER_GEMINI && store.getAiApiKey().isBlank()) {
             b.root.post { promptGeminiKey() }
@@ -339,13 +413,29 @@ class AiChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * The header used to CLAIM one source ("شغال بسيرفر وصال") while a totally
+     * different engine might have answered. Now it shows the real source of
+     * the last answer, and tapping it opens the transparency sheet.
+     */
     private fun updateProviderLabel() {
-        b.tvAiProvider.text = when (store.getAiProvider()) {
-            AiHelper.PROVIDER_GEMINI -> "🌟 مربوط بجوجل Gemini"
-            AiHelper.PROVIDER_GROQ -> "Groq بمفتاحك الخاص 🔑"
-            else -> "⚡ شغال بسيرفر وصال — من غير مفاتيح"
+        val last = AiHelper.sourceLabel(AiHelper.lastSource, AiHelper.lastModel)
+        b.tvAiProvider.text = if (last.isNotBlank()) {
+            "المصدر: $last"
+        } else {
+            when (store.getAiProvider()) {
+                AiHelper.PROVIDER_GEMINI -> "🌟 مربوط بجوجل Gemini"
+                AiHelper.PROVIDER_GROQ -> "Groq بمفتاحك الخاص 🔑"
+                else -> "⚡ مجاني — أونلاين + على جهازك"
+            }
         }
+        b.tvAiProvider.setOnClickListener { showAiInfoSheet() }
     }
+
+    /** Label of the engine that produced the answer we just received. */
+    private fun currentSourceLabel(): String =
+        AiHelper.sourceLabel(AiHelper.lastSource, AiHelper.lastModel)
+            .ifBlank { AiHelper.sourceLabel(AiHelper.SRC_SERVER) }
 
     private fun addRow(row: AiRow) {
         rows.add(row)
@@ -400,7 +490,20 @@ class AiChatActivity : AppCompatActivity() {
         sendChat(input)
     }
 
+    private val fileHints = listOf(
+        "اعمل ملف", "اعملي ملف", "اعملّي ملف", "ابعت ملف", "ابعتلي ملف",
+        "نزل ملف", "نزّل ملف", "حولها لملف", "حوّلها لملف", "اعملها ملف",
+        "ملف txt", "save as file", "make a file", "send a file"
+    )
+
     private val scheduleHints = listOf("ابعت", "إبعت", "ابعتل", "فكرني", "ذكّرني", "ذكرني", "ابعتله", "ابعت لها")
+
+    private val webHints = listOf(
+        "ابحث", "دوّر على", "دور على", "سيرش", "search",
+        "أخبار", "اخبار", "النهاردة", "حصل ايه", "إيه حصل", "حصل إيه",
+        "سعر الذهب", "سعر الدولار", "أسعار", "اسعار", "الطقس",
+        "مين كسب", "نتيجة ماتش", "من النت", "على النت", "معلومات حديثة"
+    )
 
     private val drawHints = listOf("ارسم", "ارسمل", "ولد صورة", "ولّد صورة", "توليد صورة", "اعمل صورة", "اعملي صورة", "draw ")
 
@@ -408,8 +511,30 @@ class AiChatActivity : AppCompatActivity() {
     private fun sendChat(userText: String) {
         if (sending) return
         val trimmed = userText.trim()
+        if (trimmed.startsWith("افتكر") || trimmed.startsWith("تذكّر") || trimmed.startsWith("تذكر")) {
+            var fact = trimmed
+                .removePrefix("افتكر").removePrefix("تذكّر").removePrefix("تذكر")
+                .trim().trimStart(':', '،', ',').trim()
+            if (fact.startsWith("إن ") || fact.startsWith("ان ")) fact = fact.substring(3).trim()
+            if (fact.startsWith("إني ")) fact = fact.substring(4).trim()
+            if (fact.length >= 3) {
+                store.appendAiMemory(fact)
+                addRow(AiRow.User(userText))
+                history.add("user" to userText)
+                val reply = "حاضر يا صاحبي، هفتكر ده دايمًا 🧠: $fact"
+                addRow(AiRow.Ai(reply))
+                history.add("ai" to reply)
+                store.saveAiHistory(history)
+                speakReply(reply)
+                return
+            }
+        }
         if (drawHints.any { trimmed.startsWith(it) }) {
             generateImageFlow(trimmed)
+            return
+        }
+        if (fileHints.any { trimmed.contains(it) }) {
+            generateFileFlow(trimmed)
             return
         }
         if (scheduleHints.any { userText.contains(it) }) {
@@ -426,17 +551,99 @@ class AiChatActivity : AppCompatActivity() {
 
     private fun launchChatReply(userText: String, pastHistory: List<Pair<String, String>>) {
         lifecycleScope.launch {
-            val res = AiHelper.chat(store, pastHistory, userText)
+            var effectiveText = userText
+            val url = AiHelper.extractFirstUrl(userText)
+            if (url != null) {
+                setProgressRow("🌐 بيفتح الرابط وبيقرا محتواه…", 45)
+                val fetched = AiHelper.fetchUrlText(url)
+                removeProgressRow()
+                effectiveText = if (!fetched.isNullOrBlank()) {
+                    userText + "\n\n[محتوى الرابط اللي صاحبك بعته ($url) — اقراه كويس وجاوب على أساسه، ولو هتستشهد بحاجة وضح إنها من الرابط]\n" + fetched
+                } else {
+                    userText + "\n\n[ملحوظة من التطبيق: صاحبك بعت الرابط ده ($url) بس معرفناش نفتحه — اعتذرله بصراحة واطلب منه ينسخ المحتوى لو يقدر]"
+                }
+            }
+            if (url == null && webHints.any { userText.contains(it, ignoreCase = true) }) {
+                setProgressRow("🌐 بيدوّر في النت وبيجمع مصادر…", 45)
+                val hits = AiHelper.webSearch(userText)
+                if (hits.isNotEmpty()) {
+                    val firstPage = AiHelper.fetchUrlText(hits.first().url)?.take(3_500)
+                    val block = StringBuilder()
+                    block.append(userText)
+                    block.append("\n\n[نتائج بحث حديثة من الإنترنت — دي مصادرك الأساسية: جاوب بدقة منها، وحط روابط المصادر اللي استخدمتها في آخر ردك]\n")
+                    hits.forEachIndexed { i, h ->
+                        block.append("${i + 1}) ${h.title}\n${h.url}\n${h.snippet}\n")
+                    }
+                    if (!firstPage.isNullOrBlank()) {
+                        block.append("\n[نص أول مصدر بالتفصيل]\n").append(firstPage)
+                    }
+                    effectiveText = block.toString()
+                } else {
+                    effectiveText = userText +
+                        "\n\n[ملحوظة من التطبيق: حاولنا ندور في النت وملقيناش نتائج — جاوب من معرفتك ووضّح إنك مش متأكد من حداثة المعلومة]"
+                }
+                removeProgressRow()
+            }
+            val res = AiHelper.chat(store, pastHistory, effectiveText)
             removeTypingRow()
             sending = false
             when (res) {
                 is ApiResult.Success -> {
-                    addRow(AiRow.Ai(res.data))
+                    addRow(AiRow.Ai(res.data, currentSourceLabel()))
+                    updateProviderLabel()
                     history.add("ai" to res.data)
                     speakReply(res.data)
                 }
                 // AiHelper never errors by design (local fallback), but stay safe:
-                is ApiResult.Error -> addRow(AiRow.Ai(LocalAi.respond(userText)))
+                is ApiResult.Error -> addRow(
+                    AiRow.Ai(LocalAi.respond(userText), AiHelper.sourceLabel(AiHelper.SRC_LOCAL))
+                )
+            }
+            store.saveAiHistory(history)
+        }
+    }
+
+    /**
+     * "اعملّي ملف عن كذا" -> the AI writes the content and actually sends
+     * it as a downloadable .txt file (share sheet). With no topic, the
+     * last AI answer itself becomes the file.
+     */
+    private fun generateFileFlow(raw: String) {
+        var topic = raw
+        for (h in fileHints) topic = topic.replace(h, " ")
+        topic = topic.replace("عن", " ").replace(":", " ").replace(Regex("\\s+"), " ").trim()
+        addRow(AiRow.User(raw))
+        history.add("user" to raw)
+        if (topic.length < 8) {
+            val lastAi = history.lastOrNull { it.first == "ai" }?.second.orEmpty()
+            if (lastAi.length > 40) {
+                addRow(AiRow.Ai("📄 حوّلت آخر رد لملف — اختر تحفظه أو تبعته من القائمة."))
+                history.add("ai" to "حوّلت آخر رد لملف 📄")
+                store.saveAiHistory(history)
+                saveAiTextAsFile(lastAi)
+                return
+            }
+        }
+        sending = true
+        addRow(AiRow.Typing)
+        lifecycleScope.launch {
+            val prompt = if (topic.length >= 8) {
+                "اكتب محتوى ملف نصي كامل ومنظم وجاهز للحفظ عن: $topic. اكتب المحتوى نفسه بس (عناوين ونقاط لو ينفع) من غير أي كلام قبله أو بعده."
+            } else {
+                "اكتب ملفًا نصيًا مفيدًا ومنظمًا عن أهم نصايح تنظيم الوقت والإنتاجية. اكتب المحتوى نفسه بس من غير أي كلام قبله أو بعده."
+            }
+            val res = AiHelper.ask(store, prompt)
+            removeTypingRow()
+            sending = false
+            val content = (res as? ApiResult.Success)?.data.orEmpty()
+            if (content.length < 40) {
+                addRow(AiRow.Ai("معلش، مقدرتش أجهز محتوى الملف دلوقتي. جرّب تاني كمان شوية."))
+            } else {
+                val shown = "📄 جهزت لك الملف" + (if (topic.length >= 8) " عن «$topic»" else "") +
+                    " — اختر من القائمة اللي فتحت تحفظه فين أو تبعته لمين."
+                addRow(AiRow.Ai(shown))
+                history.add("ai" to shown)
+                saveAiTextAsFile(content)
             }
             store.saveAiHistory(history)
         }
@@ -542,14 +749,124 @@ class AiChatActivity : AppCompatActivity() {
             sending = false
             when (res) {
                 is ApiResult.Success -> {
-                    addRow(AiRow.Ai(res.data))
+                    addRow(AiRow.Ai(res.data, currentSourceLabel()))
+                    updateProviderLabel()
                     history.add("ai" to res.data)
                     speakReply(res.data)
                 }
-                is ApiResult.Error -> addRow(AiRow.Ai(LocalAi.respond(displayText)))
+                is ApiResult.Error -> addRow(
+                    AiRow.Ai(LocalAi.respond(displayText), AiHelper.sourceLabel(AiHelper.SRC_LOCAL))
+                )
             }
             store.saveAiHistory(history)
         }
+    }
+
+    /**
+     * «عن وصال AI»: what answered last time, which model the user's own key
+     * uses, what the assistant can and cannot do, and the fallback order.
+     */
+    private fun showAiInfoSheet() {
+        val dialog = BottomSheetDialog(this)
+        val sb = SheetAiInfoBinding.inflate(layoutInflater)
+        dialog.setContentView(sb.root)
+        Motion.pressAll(sb.root)
+
+        val last = AiHelper.sourceLabel(AiHelper.lastSource, AiHelper.lastModel)
+        sb.tvAiInfoLastSource.text = if (last.isNotBlank()) {
+            "آخر رد جا من: $last"
+        } else {
+            "لسه مفيش رد في المحادثة دي — اسأل حاجة عشان نشوف المصدر الحقيقي."
+        }
+
+        val provider = store.getAiProvider()
+        val usingKey = provider == AiHelper.PROVIDER_GEMINI || provider == AiHelper.PROVIDER_GROQ
+        val hasKey = store.getAiApiKey().isNotBlank()
+        if (usingKey && hasKey) {
+            val current = store.getAiModel(
+                provider,
+                if (provider == AiHelper.PROVIDER_GEMINI) AiHelper.DEFAULT_GEMINI_MODEL
+                else AiHelper.DEFAULT_GROQ_MODEL
+            )
+            sb.tvAiInfoModel.text = current
+            sb.btnAiPickModel.visibility = View.VISIBLE
+            sb.btnAiPickModel.setOnClickListener {
+                showAiModelPicker()
+                dialog.dismiss()
+            }
+        } else {
+            sb.tvAiInfoModel.text = "لسه مفيش مفتاح خاص — لسه بنستخدم المصادر المجانية"
+            sb.btnAiPickModel.visibility = View.GONE
+        }
+
+        sb.btnAiRefreshModels.setOnClickListener {
+            loadServerModels(sb, force = true)
+        }
+        loadServerModels(sb, force = false)
+
+        dialog.show()
+    }
+
+    /**
+     * Shows the server's REAL model status (probed live by the ai-models
+     * edge function): which model would serve the next answer, and which
+     * models are reachable right now.
+     */
+    private fun loadServerModels(sb: SheetAiInfoBinding, force: Boolean) {
+        sb.tvAiModelsStatus.text = "بنتحقق من السيرفر…"
+        sb.llAiModels.removeAllViews()
+        lifecycleScope.launch {
+            val info = AiHelper.fetchServerModels(force)
+            if (!::b.isInitialized) return@launch
+            sb.llAiModels.removeAllViews()
+            if (info == null) {
+                sb.tvAiModelsStatus.text =
+                    "مقدرناش نتحقق من السيرفر دلوقتي (نت ضعيف أو الخدمة واقفة) — المصدر الحقيقي للرد بتفضل معروض فوق."
+                return@launch
+            }
+            sb.tvAiModelsStatus.text = "اللي هيجاوبك دلوقتي: ${info.servingModel} (${providerLabel(info.servingProvider)})"
+            for (m in info.models) {
+                val line = layoutInflater.inflate(R.layout.item_ai_model_status, sb.llAiModels, false)
+                line.findViewById<android.widget.TextView>(R.id.tvModelName).text = m.model
+                line.findViewById<android.widget.TextView>(R.id.tvModelState).text = when {
+                    m.ok -> "✅ شغال • ${m.ms} مللي ثانية"
+                    m.note.isNotBlank() -> "✖️ مش شغال (${m.note})"
+                    else -> "✖️ مش شغال"
+                }
+                sb.llAiModels.addView(line)
+            }
+        }
+    }
+
+    private fun providerLabel(provider: String): String = when (provider) {
+        "gemini" -> "Gemini"
+        "groq" -> "Groq"
+        else -> provider
+    }
+
+    /** Lets the user pick the exact model for their own key (real ids only). */
+    private fun showAiModelPicker() {
+        val provider = store.getAiProvider()
+        val models = when (provider) {
+            AiHelper.PROVIDER_GEMINI -> AiHelper.GEMINI_MODELS
+            AiHelper.PROVIDER_GROQ -> AiHelper.GROQ_MODELS
+            else -> return
+        }
+        val current = store.getAiModel(
+            provider,
+            if (provider == AiHelper.PROVIDER_GEMINI) AiHelper.DEFAULT_GEMINI_MODEL
+            else AiHelper.DEFAULT_GROQ_MODEL
+        )
+        val checked = models.indexOf(current)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("اختار النموذج")
+            .setSingleChoiceItems(models.toTypedArray(), checked) { dlg, which ->
+                store.setAiModel(provider, models[which])
+                dlg.dismiss()
+                Toast.makeText(this, "النموذج: ${models[which]}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
     }
 
     private fun showAiSettings() {
@@ -572,13 +889,139 @@ class AiChatActivity : AppCompatActivity() {
                 if (values[which] != AiHelper.PROVIDER_POLLINATIONS) promptApiKey()
             }
             .setPositiveButton("مفتاح API") { _, _ -> promptApiKey() }
-            .setNeutralButton("🗑️ مسح المحادثة") { _, _ ->
-                history.clear()
-                store.saveAiHistory(history)
-                rows.clear()
-                animatedRows.clear()
-                adapter.notifyDataSetChanged()
-                addRow(AiRow.Ai("بدأنا من جديد ✨ اسأل صاحبك أي حاجة."))
+            .setNeutralButton("المزيد") { _, _ -> showAiMoreOptions() }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun showAiMoreOptions() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("إعدادات صاحبك الذكي")
+            .setItems(arrayOf("ℹ️ عن وصال AI (المصدر والنماذج والقدرات)", "🧠 اللي فاكره عني", "🔊 صوت الردود والمكالمة", "✏️ اسم صاحبك الذكي", "🎨 مفتاح توليد الصور (أولوية وسرعة)", "🗑️ مسح المحادثة")) { _, which ->
+                when (which) {
+                    0 -> showAiInfoSheet()
+                    1 -> promptAiMemory()
+                    2 -> promptAiVoiceStyle()
+                    3 -> promptAiName()
+                    4 -> promptHordeKey()
+                    5 -> {
+                        history.clear()
+                        store.saveAiHistory(history)
+                        rows.clear()
+                        animatedRows.clear()
+                        aiBitmapCache.clear()
+                        adapter.notifyDataSetChanged()
+                        addRow(AiRow.Ai("بدأنا من جديد ✨ اسأل صاحبك أي حاجة."))
+                    }
+                }
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    /** Voice style for spoken replies and the voice call (pitch-shaped model voice). */
+    private fun promptAiVoiceStyle() {
+        val labels = arrayOf(
+            "🎙️ مصري طبيعي — صوت راجل (شاكر)",
+            "👩 مصري — صوت بنت (سلمى)",
+            "👨 مصري أعمق — راجل هادي (شاكر)"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🔊 صوت الردود والمكالمة")
+            .setSingleChoiceItems(labels, store.getAiVoiceStyle()) { dlg, which ->
+                store.setAiVoiceStyle(which)
+                dlg.dismiss()
+                previewVoiceStyle(labels[which])
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    /** Speaks a sample with the chosen style and reports the real engine used. */
+    private fun previewVoiceStyle(label: String) {
+        val sample = "تمام يا صاحبي، أنا صاحبك الذكي في وصال. ده صوتي الجديد، عجبك كده؟"
+        Toast.makeText(this, "بيجهّز معاينة: $label", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val bytes = AiHelper.synthesizeSpeech(sample, store.getAiVoiceStyle())
+            if (bytes != null) {
+                playWavThen(bytes) {}
+                val engine = when (AiHelper.lastTtsSource) {
+                    "edge" -> "الصوت المصري العصبي (من جهازك) ✅"
+                    "wesal-voice" -> "صوت نموذج Gemini من السيرفر ✅"
+                    "ai-chat" -> "صوت السيرفر الاحتياطي ✅"
+                    else -> "محرك صوت ✅"
+                }
+                Toast.makeText(this@AiChatActivity, "المحرك اللي اتكلم: $engine", Toast.LENGTH_LONG).show()
+            } else {
+                val why = EdgeTts.lastFailure?.take(60)
+                Toast.makeText(
+                    this@AiChatActivity,
+                    "الصوت العصبي مش متاح دلوقتي واشتغل صوت الجهاز" + (why?.let { " ($it)" } ?: ""),
+                    Toast.LENGTH_LONG
+                ).show()
+                speakReply(sample, force = true)
+            }
+        }
+    }
+
+    /** Saves an AI answer as a .txt file and opens the share sheet for it. */
+    private fun saveAiTextAsFile(text: String) {
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                try {
+                    val dir = java.io.File(cacheDir, "ai_files").apply { mkdirs() }
+                    val out = java.io.File(dir, "wesal-ai-${System.currentTimeMillis()}.txt")
+                    out.writeText(text, Charsets.UTF_8)
+                    out
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (file == null) {
+                Toast.makeText(this@AiChatActivity, "تعذر حفظ الملف", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            try {
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    this@AiChatActivity, packageName + ".fileprovider", file
+                )
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_TEXT, text.take(2_000))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(intent, "حفظ رد الذكاء كملف عبر…"))
+            } catch (_: Throwable) {
+                Toast.makeText(this@AiChatActivity, "تعذرت مشاركة الملف", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** View/edit the facts the buddy remembers; also teach it by typing "افتكر إن…". */
+    private fun promptAiMemory() {
+        val input = EditText(this).apply {
+            hint = "مثال: اسمي أحمد، بشتغل مهندس، بحب الشاي بالنعناع"
+            setText(store.getAiMemory())
+            setSingleLine(false)
+            maxLines = 6
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🧠 اللي فاكره عنك")
+            .setMessage("دي حقائق هيستخدمها في كلامه معاك. تقدر تعدّلها هنا، أو قوله في المحادثة «افتكر إن...» وهو يحفظها.")
+            .setView(container)
+            .setPositiveButton("حفظ") { _, _ ->
+                store.setAiMemory(input.text?.toString()?.trim().orEmpty())
+                Toast.makeText(this, "اتحفظ 🧠", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("نسيان الكل") { _, _ ->
+                store.setAiMemory("")
+                Toast.makeText(this, "نسيت كل حاجة 🧠🗑️", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("إغلاق", null)
             .show()
@@ -622,6 +1065,7 @@ class AiChatActivity : AppCompatActivity() {
                 if (prepared != null) {
                     pendingAiImageB64 = prepared.second
                     pendingAiImageBmp = prepared.first
+                    pendingAiImageUri = uri
                     b.imgAiPending.setImageBitmap(prepared.first)
                     b.aiImagePreview.visibility = View.VISIBLE
                 } else {
@@ -633,6 +1077,28 @@ class AiChatActivity : AppCompatActivity() {
 
     private var pendingAiImageB64: String? = null
     private var pendingAiImageBmp: android.graphics.Bitmap? = null
+    private var pendingAiImageUri: android.net.Uri? = null
+
+    /** Full photo editor for the pending AI image; the edited file
+     *  becomes the image that will be sent. */
+    private val aiEditorLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val path = res.data?.getStringExtra(PhotoEditorActivity.EXTRA_RESULT_PATH)
+        if (res.resultCode == RESULT_OK && !path.isNullOrBlank()) {
+            val uri = android.net.Uri.fromFile(java.io.File(path))
+            pendingAiImageUri = uri
+            lifecycleScope.launch {
+                val prepared = withContext(Dispatchers.IO) { prepareAiImage(uri) }
+                if (prepared != null) {
+                    pendingAiImageB64 = prepared.second
+                    pendingAiImageBmp = prepared.first
+                    b.imgAiPending.setImageBitmap(prepared.first)
+                    b.aiImagePreview.visibility = View.VISIBLE
+                }
+            }
+        }
+    }
 
     private val aiImagePicker = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
@@ -669,6 +1135,7 @@ class AiChatActivity : AppCompatActivity() {
     private fun clearPendingAiImage() {
         pendingAiImageB64 = null
         pendingAiImageBmp = null
+        pendingAiImageUri = null
         b.aiImagePreview.visibility = View.GONE
     }
 
@@ -684,6 +1151,14 @@ class AiChatActivity : AppCompatActivity() {
         return fileName to rest.substringAfter("]]", "")
     }
 
+    private val drawStyles = listOf(
+        "بدون ستايل" to "",
+        "📷 واقعي" to ", photorealistic, ultra detailed, natural lighting",
+        "🎨 كرتون" to ", cute cartoon illustration style, vibrant colors",
+        "⛩️ أنمي" to ", anime style, studio quality, detailed"
+    )
+    private var drawStyleIdx = 0
+
     private fun onDrawButton() {
         val typed = b.etAiInput.text?.toString()?.trim().orEmpty()
         if (typed.isNotBlank()) {
@@ -696,19 +1171,44 @@ class AiChatActivity : AppCompatActivity() {
             setSingleLine(false)
             maxLines = 3
         }
+        val styleGroup = android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.HORIZONTAL
+            drawStyles.forEachIndexed { idx, (label, _) ->
+                addView(android.widget.RadioButton(this@AiChatActivity).apply {
+                    text = label
+                    id = idx
+                    textSize = 13f
+                })
+            }
+            check(drawStyleIdx)
+        }
+        val twoCopies = android.widget.CheckBox(this).apply {
+            text = "نسختين — أختار منهم الأجمل (بياخد وقت أطول)"
+            textSize = 13.5f
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+            addView(styleGroup)
+            addView(twoCopies)
+        }
         MaterialAlertDialogBuilder(this)
             .setTitle("🎨 أولّد لك صورة")
-            .setView(input)
+            .setView(container)
             .setPositiveButton("ولّد 🎨") { _, _ ->
                 val desc = input.text?.toString()?.trim().orEmpty()
-                if (desc.isNotBlank()) generateImageFlow(desc)
+                if (desc.isNotBlank()) {
+                    drawStyleIdx = styleGroup.checkedRadioButtonId.coerceAtLeast(0)
+                    generateImageFlow(desc, drawStyles[drawStyleIdx].second, if (twoCopies.isChecked) 2 else 1)
+                }
             }
             .setNegativeButton("إلغاء", null)
             .show()
     }
 
     /** Text-to-image: user describes it, the AI paints and shows it inline. */
-    private fun generateImageFlow(rawPrompt: String) {
+    private fun generateImageFlow(rawPrompt: String, styleSuffix: String = "", copies: Int = 1) {
         if (sending) return
         var prompt = rawPrompt.trim()
         for (hint in drawHints) {
@@ -727,13 +1227,14 @@ class AiChatActivity : AppCompatActivity() {
         setProgressRow("🎨 بيجهّز صورتك… 0%", 0)
         Toast.makeText(this, "🎨 جاري توليد الصورة… ممكن تاخد دقيقة", Toast.LENGTH_LONG).show()
         lifecycleScope.launch {
-            val bytes = AiHelper.generateImage(store, prompt) { pct ->
-                runOnUiThread { setProgressRow("🎨 بيرسم صورتك… $pct%", pct) }
-            }
-            removeProgressRow()
-            sending = false
-            if (bytes != null) {
-                val fileName = "ai_${System.currentTimeMillis()}.jpg"
+            var made = 0
+            for (copy in 1..copies.coerceIn(1, 2)) {
+                val tag = if (copies > 1) " (نسخة $copy من $copies)" else ""
+                val bytes = AiHelper.generateImage(store, prompt, styleSuffix) { pct ->
+                    runOnUiThread { setProgressRow("🎨 بيرسم صورتك$tag… $pct%", pct) }
+                }
+                if (bytes == null) break
+                val fileName = "ai_${System.currentTimeMillis()}_$copy.jpg"
                 val saved = withContext(Dispatchers.IO) {
                     try {
                         aiImageFile(fileName).writeBytes(bytes)
@@ -743,12 +1244,14 @@ class AiChatActivity : AppCompatActivity() {
                     }
                 }
                 if (saved) {
+                    made++
                     addRow(AiRow.AiImage(fileName, prompt))
                     history.add("ai" to "[[AIIMG:$fileName]]$prompt")
-                } else {
-                    addRow(AiRow.Ai("🎨 الصورة اتولدت بس مقدرتش أحفظها على الجهاز. جرّب تاني."))
                 }
-            } else {
+            }
+            removeProgressRow()
+            sending = false
+            if (made == 0) {
                 addRow(AiRow.Ai("🎨 خدمة توليد الصور مشغولة اللحظة دي. جرّب تاني كمان شوية، أو غيّر الوصف شوية."))
             }
             store.saveAiHistory(history)
@@ -945,32 +1448,99 @@ class AiChatActivity : AppCompatActivity() {
         }
     }
 
-    /** Speaks the reply: server Gemini voice first, the device voice as fallback. */
-    private fun speakReply(text: String, onDone: (() -> Unit)? = null) {
-        if (!callActive && !store.isAiVoiceReplies()) {
+    private fun voicePitch(): Float = when (store.getAiVoiceStyle()) {
+        1 -> 1.30f
+        2 -> 0.75f
+        else -> 1.0f
+    }
+
+    /** Speaks the reply: server model voice first, the device voice as fallback. */
+    // v1.69: incrementing this abandons any in-flight chunked narration.
+    private var speakGeneration = 0
+
+    private fun speakReply(text: String, force: Boolean = false, onDone: (() -> Unit)? = null) {
+        if (!force && !callActive && !store.isAiVoiceReplies()) {
             onDone?.invoke()
             return
         }
-        val clean = AiHelper.cleanForSpeech(text).take(420)
+        val clean = AiHelper.cleanForSpeech(text)
         if (clean.isBlank()) {
             onDone?.invoke()
             return
         }
+        // v1.69: speak the WHOLE reply — previously everything past ~420
+        // chars was silently cut mid-sentence. Split at sentence/clause
+        // boundaries into <=380-char chunks and play them back-to-back.
+        val chunks = chunkForSpeech(clean, 380)
+        if (chunks.isEmpty()) {
+            onDone?.invoke()
+            return
+        }
         if (callActive) b.tvCallStatus.text = "🔊 بيرد عليك بصوته..."
+        val gen = ++speakGeneration
+        speakChunks(chunks, 0, gen, onDone)
+    }
+
+    private fun speakChunks(chunks: List<String>, index: Int, gen: Int, onDone: (() -> Unit)?) {
+        if (gen != speakGeneration) return
+        if (index >= chunks.size) {
+            onDone?.invoke()
+            return
+        }
+        val chunk = chunks[index]
         lifecycleScope.launch {
-            val wav = AiHelper.synthesizeSpeech(clean)
+            if (gen != speakGeneration) return@launch
+            val wav = AiHelper.synthesizeSpeech(chunk, store.getAiVoiceStyle())
+            if (gen != speakGeneration) return@launch
             if (wav != null) {
-                playWavThen(wav) { onDone?.invoke() }
+                playWavThen(wav) {
+                    if (gen == speakGeneration) speakChunks(chunks, index + 1, gen, onDone)
+                }
             } else {
-                speakWithDeviceTts(clean) { onDone?.invoke() }
+                if (callActive && index == 0) {
+                    b.tvCallStatus.text = "⚠️ الصوت العصبي مش متاح اللحظة دي — بيرد بصوت الجهاز مؤقتًا"
+                }
+                speakWithDeviceTts(chunk) {
+                    if (gen == speakGeneration) speakChunks(chunks, index + 1, gen, onDone)
+                }
             }
         }
     }
 
+    /** Splits long text at sentence/clause boundaries into speakable chunks. */
+    private fun chunkForSpeech(text: String, maxLen: Int): List<String> {
+        if (text.length <= maxLen) return listOf(text)
+        val out = ArrayList<String>()
+        var rest = text.trim()
+        while (rest.length > maxLen) {
+            val window = rest.substring(0, maxLen)
+            val sentenceCut = maxOf(
+                window.lastIndexOf(". "), window.lastIndexOf("؟ "),
+                window.lastIndexOf("! "), window.lastIndexOf("، ")
+            )
+            val cut = when {
+                sentenceCut > maxLen / 3 -> sentenceCut + 1
+                window.lastIndexOf(' ') > maxLen / 3 -> window.lastIndexOf(' ')
+                else -> maxLen
+            }
+            out.add(rest.substring(0, cut).trim())
+            rest = rest.substring(cut).trim()
+        }
+        if (rest.isNotBlank()) out.add(rest)
+        return out
+    }
+
     private fun playWavThen(bytes: ByteArray, onDone: () -> Unit) {
         try {
-            stopSpeaking()
-            val file = java.io.File(cacheDir, "ai_tts_${System.currentTimeMillis()}.wav")
+            // Stop any previous player WITHOUT abandoning the chunk chain
+            // (stopSpeaking() would bump speakGeneration and kill it).
+            stopPlayersOnly()
+            // Server may return WAV (Gemini) or MP3 (Edge neural voices):
+            // name the temp file by its real format so playback never trips.
+            val isMp3 = bytes.size > 3 &&
+                ((bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) ||
+                    (bytes[0] == 0xFF.toByte() && (bytes[1].toInt() and 0xE0) == 0xE0))
+            val file = java.io.File(cacheDir, "ai_tts_${System.currentTimeMillis()}." + if (isMp3) "mp3" else "wav")
             file.writeBytes(bytes)
             val mp = MediaPlayer()
             mediaPlayer = mp
@@ -1004,6 +1574,10 @@ class AiChatActivity : AppCompatActivity() {
             return
         }
         pendingSpeakDone = onDone
+        try {
+            tts.setPitch(voicePitch())
+        } catch (_: Throwable) {
+        }
         val out = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "wesal_ai_utterance")
         if (out == TextToSpeech.ERROR) {
             pendingSpeakDone = null
@@ -1041,6 +1615,11 @@ class AiChatActivity : AppCompatActivity() {
     }
 
     private fun stopSpeaking() {
+        speakGeneration++
+        stopPlayersOnly()
+    }
+
+    private fun stopPlayersOnly() {
         pendingSpeakDone = null
         try { mediaPlayer?.stop() } catch (_: Throwable) {}
         try { mediaPlayer?.release() } catch (_: Throwable) {}
@@ -1128,6 +1707,36 @@ class AiChatActivity : AppCompatActivity() {
             .setMessage("وصال مربوط بجوجل Gemini. هات مفتاح مجاني في ثواني من:\naistudio.google.com/apikey\n\nانسخه والصقه هنا مرة واحدة بس — هيتحفظ على جهازك. من غير مفتاح الذكاء هيشتغل برضه بالوضع المجاني الاحتياطي.")
             .setPositiveButton("لصق المفتاح 🔑") { _, _ -> promptApiKey() }
             .setNegativeButton("بعدين", null)
+            .show()
+    }
+
+    /** Free AI Horde key = priority in the image-generation queue. */
+    private fun promptHordeKey() {
+        val input = EditText(this).apply {
+            hint = "الصق مفتاح AI Horde هنا"
+            setText(store.getAiHordeKey())
+            setSingleLine(true)
+            textDirection = View.TEXT_DIRECTION_LTR
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(input)
+            addView(TextView(this@AiChatActivity).apply {
+                text = "هات مفتاح مجاني من stablehorde.net (تسجيل برقمك أو إيميلك، من غير فلوس) والصقه هنا مرة واحدة. من غير مفتاح الصور بتتولد برضه بس في الطابور العام (حوالي دقيقة). المفتاح بيتحفظ على جهازك بس."
+                textSize = 11.5f
+                setTextColor(ContextCompat.getColor(this@AiChatActivity, R.color.text_secondary))
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🎨 مفتاح توليد الصور")
+            .setView(container)
+            .setPositiveButton("حفظ") { _, _ ->
+                store.setAiHordeKey(input.text?.toString()?.trim().orEmpty())
+                Toast.makeText(this, "تم الحفظ ✓ الصور الجاية أسرع", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إلغاء", null)
             .show()
     }
 

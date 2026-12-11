@@ -7,6 +7,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
@@ -25,11 +26,29 @@ class NotificationsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The night mode comes from Settings and must be applied before
+        // the views inflate.
+        delegate.localNightMode =
+            if (LocalStore(this).isDarkMode()) AppCompatDelegate.MODE_NIGHT_YES
+            else AppCompatDelegate.MODE_NIGHT_NO
         setTheme(WesalTheme.themeRes(this))
         b = ActivityNotificationsBinding.inflate(layoutInflater)
         setContentView(b.root)
+        // Android 15 draws edge to edge: keep the content clear of the
+        // status bar and the gesture bar.
+        SafeInsets.apply(b.root)
+        Motion.pressAll(b.root)
         store = LocalStore(this)
         b.btnNotifBack.setOnClickListener { finish() }
+        UiKit.bindEmptyState(
+            b.emptyNotif,
+            R.drawable.ic_bell,
+            "لسه مفيش إشعارات",
+            "لما حد يطلب صداقة أو يبعتلك دعوة، هتشوفها هنا على طول.",
+            "افتح الأصدقاء"
+        ) {
+            startActivity(Intent(this, PeopleActivity::class.java))
+        }
         loadAll()
     }
 
@@ -85,10 +104,44 @@ class NotificationsActivity : AppCompatActivity() {
             // 0) latest app update lives in the bell too
             renderUpdateSection()
             if (myHash.isBlank() || auth.isBlank()) {
-                b.tvNotifEmpty.visibility = if (anyContent) View.GONE else View.VISIBLE
+                b.emptyNotif.root.visibility = if (anyContent) View.GONE else View.VISIBLE
                 return@launch
             }
-            // 1) incoming friend requests
+            // 1) the conversations nobody read yet — the same number
+            //    the red badge on the bell shows, so the badge is never
+            //    a mystery: whatever it counts is listed right here.
+            val unreadRooms = store.getRooms()
+                .filter { !it.archived && it.unreadCount > 0 }
+                .sortedByDescending { it.lastMessageAt }
+            if (unreadRooms.isNotEmpty()) {
+                sectionTitle("💬 رسائل غير مقروءة (${unreadRooms.size})")
+                for (room in unreadRooms) {
+                    rowCard {
+                        addView(line(room.effectiveTitle(), bold = true))
+                        val preview = if (store.isChatLocked(room.roomHash)) {
+                            store.lockedChatPreview()
+                        } else room.lastPreview.ifBlank { "محادثة جديدة" }
+                        addView(subLine("$preview • ${room.unreadCount} رسالة"))
+                        val btn = MaterialButton(this@NotificationsActivity).apply {
+                            text = "فتح المحادثة"
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = dp(8) }
+                            Motion.pressable(this)
+                            setOnClickListener {
+                                startActivity(
+                                    Intent(this@NotificationsActivity, ChatActivity::class.java)
+                                        .putExtra(ChatActivity.EXTRA_ROOM_HASH, room.roomHash)
+                                )
+                            }
+                        }
+                        addView(btn)
+                    }
+                }
+            }
+
+            // 2) incoming friend requests
             val requests = when (val r = SupabaseApi.listFriendRequests(myHash, auth)) {
                 is ApiResult.Success -> r.data
                 is ApiResult.Error -> emptyList()
@@ -109,11 +162,13 @@ class NotificationsActivity : AppCompatActivity() {
                             text = "قبول ✓"
                             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                                 .apply { marginEnd = dp(6) }
+                            Motion.pressable(this)
                             setOnClickListener { respond(req.phoneHash, true) }
                         }
                         val reject = MaterialButton(this@NotificationsActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                             text = "رفض"
                             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                            Motion.pressable(this)
                             setOnClickListener { respond(req.phoneHash, false) }
                         }
                         btnRow.addView(accept)
@@ -123,7 +178,7 @@ class NotificationsActivity : AppCompatActivity() {
                 }
             }
 
-            // 2) my status interactions (views & likes)
+            // 3) my status interactions (views & likes)
             val myItems = StatusRepository.owners.firstOrNull { it.mine }?.items.orEmpty()
             if (myItems.isNotEmpty()) {
                 val socials = when (val s = SupabaseApi.statusSocial(myHash, auth, myItems.map { it.post.id }.filter { it > 0L })) {
@@ -143,11 +198,17 @@ class NotificationsActivity : AppCompatActivity() {
                 }
             }
 
-            b.tvNotifEmpty.visibility = if (anyContent) View.GONE else View.VISIBLE
+            b.emptyNotif.root.visibility = if (anyContent) View.GONE else View.VISIBLE
         }
     }
 
-    /** Bell entry for the newest Wesal release: one tap starts the background update. */
+    /**
+     * Bell entry for the newest Wesal release.
+     *
+     * There is no download button here — the app does not download
+     * updates any more. It says a new version exists and opens the
+     * release page, where the user decides what to do.
+     */
     private suspend fun renderUpdateSection() {
         val current = try {
             packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
@@ -155,45 +216,29 @@ class NotificationsActivity : AppCompatActivity() {
             ""
         }
         if (current.isBlank()) return
-        val ready = store.getUpdateReadyVersion()
         val info = UpdateChecker.check(current)
-        sectionTitle("⬇️ تحديثات وصال")
-        when {
-            ready.isNotBlank() && ready != current -> rowCard {
-                addView(line("✅ تحديث وصال v$ready جاهز للتثبيت", bold = true))
-                addView(subLine("التحميل خلص وتم التحقق منه — هتلاقي زرار «تثبيت» في إشعارات النظام"))
-            }
-            info != null -> rowCard {
+        sectionTitle("🆕 تحديثات وصال")
+        if (info != null) {
+            rowCard {
                 addView(line("🎉 تحديث وصال v${info.version} متاح", bold = true))
-                addView(subLine("دوس «حدّث دلوقتي» وهينزّل في الخلفية — كمّل استخدامك عادي واما يجهز دوس «تثبيت»"))
+                addView(subLine("وصال مش بينزّل أي ملف لوحده — دوس «فتح صفحة الإصدارات» وهتلاقي النسخة هناك"))
                 val btn = MaterialButton(this@NotificationsActivity).apply {
-                    text = "⬇️ حدّث دلوقتي"
+                    text = "🔗 فتح صفحة الإصدارات"
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = dp(8) }
                     setOnClickListener {
-                        if (AppUpdater.canInstall(this@NotificationsActivity)) {
-                            UpdateDownloadService.start(this@NotificationsActivity, info)
-                            Toast.makeText(
-                                this@NotificationsActivity,
-                                "بدأ تحميل التحديث في الخلفية ⬇️ شوف الإشعارات",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        } else {
-                            startActivity(
-                                Intent(this@NotificationsActivity, MainActivity::class.java).apply {
-                                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                    putExtra("wesal_open_update", true)
-                                    putExtra("wesal_update_url", info.downloadUrl)
-                                    putExtra("wesal_update_ver", info.version)
-                                }
-                            )
+                        val url = info.downloadUrl.ifBlank { AppConfig.APK_DOWNLOAD_URL }
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                        } catch (_: Throwable) {
                         }
                     }
                 }
                 addView(btn)
             }
-            else -> rowCard {
+        } else {
+            rowCard {
                 addView(line("✅ تطبيقك محدّث (v$current)", bold = true))
                 addView(subLine("ده أحدث إصدار متاح دلوقتي"))
             }

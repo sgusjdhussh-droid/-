@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.wesal.chat.databinding.ActivityGroupsBinding
 
@@ -22,15 +23,32 @@ class GroupsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The night mode comes from Settings and must be applied before
+        // the views inflate.
+        delegate.localNightMode =
+            if (LocalStore(this).isDarkMode()) AppCompatDelegate.MODE_NIGHT_YES
+            else AppCompatDelegate.MODE_NIGHT_NO
         setTheme(WesalTheme.themeRes(this))
         b = ActivityGroupsBinding.inflate(layoutInflater)
         setContentView(b.root)
+        // Android 15 draws edge to edge: keep the content clear of the
+        // status bar and the gesture bar.
+        SafeInsets.apply(b.root)
+        Motion.pressAll(b.root)
         store = LocalStore(this)
         WesalApp.guardWithLock(this)
 
         b.btnGroupsBack.setOnClickListener { finish() }
         b.rvGroups.layoutManager = LinearLayoutManager(this)
         b.rvGroups.adapter = adapter
+
+        // The bottom bar of the home screen is here from the first
+        // moment: nothing is buried any more.
+        BottomNav.wire(
+            activity = this,
+            nav = b.bottomNav,
+            current = "groups"
+        )
         b.btnCreateGroupTop.backgroundTintList = null
         b.btnCreateGroupTop.setBackgroundResource(R.drawable.bg_btn_3d)
         b.btnCreateGroupTop.setTextColor(android.graphics.Color.WHITE)
@@ -42,6 +60,16 @@ class GroupsActivity : AppCompatActivity() {
             )
         }
         renderGroups()
+    }
+
+    /** The new-chat sheet belongs to the home screen. */
+    private fun openNewChat() {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN_NEW_CHAT, true)
+        )
+        overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
     }
 
     override fun onResume() {
@@ -64,7 +92,13 @@ class GroupsActivity : AppCompatActivity() {
                 subtitle = buildString {
                     if (isAdmin) append("⭐ أنت المشرف • ")
                     append(room.groupMemberCount.coerceAtLeast(2)).append(" أعضاء")
-                    if (room.lastPreview.isNotBlank()) append(" • ").append(room.lastPreview)
+                    // A locked chat shows its lock, never its content:
+                    // the groups list is outside the chat.
+                    if (store.isChatLocked(room.roomHash)) {
+                        append(" • ").append(store.lockedChatPreview())
+                    } else if (room.lastPreview.isNotBlank()) {
+                        append(" • ").append(room.lastPreview)
+                    }
                 },
                 seed = room.roomHash,
                 avatarLetter = "👥",
@@ -73,7 +107,14 @@ class GroupsActivity : AppCompatActivity() {
                 chatLabel = "💬 فتح"
             )
         }
-        b.tvGroupsEmpty.visibility = if (groups.isEmpty()) View.VISIBLE else View.GONE
+        UiKit.bindEmptyState(
+            b.emptyGroups,
+            R.drawable.ic_group,
+            "لسه مفيش مجموعات",
+            "اعمل أول مجموعة وادعي أصحابك — الكلام كله في مكان واحد ومحدش بيشوف غيركم.",
+            "إنشاء مجموعة"
+        ) { b.btnCreateGroupTop.performClick() }
+        b.emptyGroups.root.visibility = if (groups.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun openGroup(roomHash: String) {

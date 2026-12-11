@@ -1,7 +1,6 @@
 package com.wesal.chat
 
 import android.Manifest
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -23,7 +22,37 @@ object NotificationHelper {
     const val CHANNEL_MESSAGES = "wesal_messages_v1"
     const val CHANNEL_BG_SERVICE = "wesal_live_service_v1"
     const val CHANNEL_UPDATES = "wesal_updates_v1"
-    const val SERVICE_NOTIF_ID = 9001
+    const val CHANNEL_DIGEST = "wesal_daily_digest_v1"
+
+    /**
+     * True when a decrypted payload is a call signal. Signals must never
+     * surface as raw JSON in room previews or fire message alerts.
+     */
+    fun isCallSignalPayload(plain: String): Boolean = try {
+        JSONObject(plain).has("call")
+    } catch (_: Throwable) {
+        false
+    }
+
+    /** Room-list preview for a decrypted payload (call-aware). */
+    fun payloadPreview(plain: String): String = try {
+        val o = JSONObject(plain)
+        val call = o.optJSONObject("call")
+        when {
+            call != null -> when (call.optString("type")) {
+                "end" -> {
+                    val d = call.optLong("duration", 0L)
+                    if (d > 0) "📞 مكالمة صوتية • " + CallManager.durationText(d) else "📞 مكالمة"
+                }
+                "decline", "busy" -> "📞 مكالمة لم تكتمل"
+                else -> "📞 مكالمة صوتية"
+            }
+            o.optString("sys") == "screenshot" -> "📸 تنبيه: حد أخذ لقطة شاشة من المحادثة"
+            else -> o.optString("t", plain).ifBlank { "رسالة جديدة" }
+        }
+    } catch (_: Throwable) {
+        plain
+    }
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -48,12 +77,14 @@ object NotificationHelper {
         }
         nm.createNotificationChannel(msgChannel)
 
+        // The voice note that keeps playing in the background. It used to
+        // share the channel of the (now gone) permanent delivery service.
         val bgChannel = NotificationChannel(
             CHANNEL_BG_SERVICE,
-            "الاستقبال الفوري في الخلفية",
+            "تشغيل الصوت في الخلفية",
             NotificationManager.IMPORTANCE_MIN
         ).apply {
-            description = "يحافظ على استقبال الرسائل فوراً عندما يكون التطبيق مغلقاً"
+            description = "يظهر أثناء تشغيل رسالة صوتية في الخلفية"
             setShowBadge(false)
             enableLights(false)
             enableVibration(false)
@@ -66,44 +97,23 @@ object NotificationHelper {
             "تحديثات وصال",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "تنزيل وتثبيت تحديثات التطبيق"
+            description = "إشعار يخبرك إن فيه إصدار جديد من وصال"
         }
         nm.createNotificationChannel(updChannel)
-    }
 
-    fun buildForegroundNotification(context: Context): Notification {
-        ensureChannels(context)
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        // The daily summary gets its own channel so the user can silence
+        // it without losing the message alerts — and so a summary never
+        // rings like a new message.
+        val digestChannel = NotificationChannel(
+            CHANNEL_DIGEST,
+            "ملخص اليوم",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "ملخص محلي للمحادثات التي فاتتك بالأمس"
+            enableVibration(true)
+            setSound(null, null)
         }
-        val openPi = PendingIntent.getActivity(
-            context,
-            100,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val stopIntent = Intent(context, LiveSyncService::class.java).apply {
-            action = LiveSyncService.ACTION_STOP
-        }
-        val stopPi = PendingIntent.getService(
-            context,
-            101,
-            stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        return NotificationCompat.Builder(context, CHANNEL_BG_SERVICE)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("وصال جاهز لاستقبال الرسائل 🔒")
-            .setContentText("اضغط لفتح المحادثات")
-            .setOngoing(true)
-            .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(openPi)
-            .addAction(0, "إيقاف", stopPi)
-            .build()
+        nm.createNotificationChannel(digestChannel)
     }
 
     fun notifyNewMessage(
@@ -114,6 +124,9 @@ object NotificationHelper {
         unreadCount: Int
     ) {
         if (WesalApp.activeRoomHash == room.roomHash) return
+        // The user turned the background notifications off: the app still
+        // counts what is waiting, it just stays quiet.
+        if (!LocalStore(context).isLiveBgEnabled()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -181,40 +194,156 @@ object NotificationHelper {
         NotificationManagerCompat.from(context).cancel(notifId)
     }
 
-    /** Shared DM discovery + unread poll + notification dispatcher used by Home, LiveSyncService, and SyncWorker. */
-    private val pollGate = java.util.concurrent.atomic.AtomicLong(0L)
-    private val pollInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    suspend fun pollUnreadAndNotify(context: Context, store: LocalStore) = withContext(Dispatchers.IO) {
-        // Global throttle: home screen, foreground service and WorkManager can
-        // all ask at once — only one real poll per 6s, no duplicate traffic.
-        val nowMs = System.currentTimeMillis()
-        if (nowMs - pollGate.get() < 6_000L || !pollInFlight.compareAndSet(false, true)) {
-            return@withContext
+    /**
+     * The daily summary notification («ملخص اللي فاتك امبارح»).
+     *
+     * The body is the summary itself, so the user can read what they
+     * missed without opening the app — and it says out loud that the
+     * summary was made on their own phone.
+     */
+    fun notifyDailyDigest(context: Context, digest: DailyDigest) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
         }
-        pollGate.set(nowMs)
+        ensureChannels(context)
+
+        val intent = Intent(context, DigestActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            // Tapping the notification opens the very period it talks about.
+            putExtra(DigestActivity.EXTRA_PERIOD, digest.period.id)
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            digest.period.notificationId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val body = digest.fullText()
+        val notif = NotificationCompat.Builder(context, CHANNEL_DIGEST)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(context, R.color.brand_primary))
+            .setContentTitle(digest.period.notificationTitle)
+            .setContentText(digest.notificationText())
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+
         try {
-            pollUnreadInternal(context, store)
-            // Also surface app updates in notifications (throttled inside),
-            // so a new Wesal version reaches the user even before they open it.
-            runCatching { UpdateNotifier.checkAndNotify(context) }
-        } finally {
-            pollInFlight.set(false)
+            NotificationManagerCompat.from(context).notify(digest.period.notificationId, notif)
+        } catch (_: SecurityException) {
         }
     }
 
-    private suspend fun pollUnreadInternal(context: Context, store: LocalStore) = withContext(Dispatchers.IO) {
+    /** Removes every summary notification (after the user reads them). */
+    fun cancelDigest(context: Context) {
+        for (period in DigestPeriod.entries) {
+            NotificationManagerCompat.from(context).cancel(period.notificationId)
+        }
+    }
+
+    /**
+     * The one and only delivery pass.
+     *
+     * It answers a single question: "what moved since I last looked?"
+     * The answer comes from the server in two parts — the conversations
+     * that changed (the incremental listing) and the rooms that are not
+     * phone conversations (the unread check) — and it ends with the
+     * notification for anything that is waiting.
+     *
+     * There is no timer around it any more. It runs when something
+     * happened (the signal, the push, the screen opened) and it stops.
+     */
+    suspend fun pollUnreadAndNotify(
+        context: Context,
+        store: LocalStore,
+        /** The room that moved, when the caller knows it. */
+        roomHash: String? = null,
+        /** Ask the server for the whole list instead of only what changed. */
+        forceFull: Boolean = false
+    ) = withContext(Dispatchers.IO) {
+        try {
+            pollUnreadInternal(context, store, roomHash, forceFull)
+            // Also surface app updates in notifications (throttled inside),
+            // so a new Wesal version reaches the user even before they open it.
+            runCatching { UpdateNotifier.checkAndNotify(context) }
+            // new arrivals should show on the home-screen widget too
+            runCatching { WesalWidgetProvider.refresh(context) }
+            // ... and on the launcher icon — but only while the app is
+            // closed, otherwise the number shows on the icon of an app
+            // the user is looking at.
+            runCatching {
+                if (!WesalApp.isForeground) {
+                    val unread = HomeRooms.unreadBadgeCount(store.getRooms())
+                    LauncherBadge.apply(context, unread)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private var lastFullRefreshAtMs = 0L
+
+    /**
+     * What this phone already knows: { room_hash: last_message_id }.
+     *
+     * The server uses it to answer with only what moved, which is the
+     * difference between a few hundred bytes and the whole conversation
+     * list on every single event.
+     */
+    private fun knownMessageIds(store: LocalStore): JSONObject {
+        val out = JSONObject()
+        try {
+            for (room in store.getRooms()) {
+                if (room.roomHash.isBlank()) continue
+                out.put(room.roomHash, room.lastMessageId)
+            }
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
+    private suspend fun pollUnreadInternal(
+        context: Context,
+        store: LocalStore,
+        roomHash: String?,
+        forceFull: Boolean
+    ) = withContext(Dispatchers.IO) {
         val deviceId = store.getOrCreateDeviceId()
+        val now = System.currentTimeMillis()
+        // A full pass now and then keeps the "last seen" of a silent
+        // conversation honest; every other pass asks only for the change.
+        val full = forceFull || DeliveryPolicy.needsFullRefresh(lastFullRefreshAtMs, now)
+        if (full) lastFullRefreshAtMs = now
 
         // 1. Discover & sync all phone-number DMs (including brand-new incoming friends!)
         if (store.isPhoneRegistered()) {
             val myHash = store.getMyPhoneHash()
             val authHash = store.getAuthTokenHash()
-            val dmRes = SupabaseApi.listMyDms(myHash, authHash)
+            val dmRes = SupabaseApi.listMyDmsLight(
+                myPhoneHash = myHash,
+                authTokenHash = authHash,
+                known = knownMessageIds(store),
+                full = full
+            )
             if (dmRes is ApiResult.Success) {
                 val myIdentity = store.getOrCreateIdentityEcdhPair()
                 val contactNames = store.getContactNamesMap()
-                for (dm in dmRes.data) {
+                // The room that just moved goes first: its notification is
+                // the one the user is waiting for.
+                val changed = if (roomHash.isNullOrBlank()) {
+                    dmRes.data
+                } else {
+                    dmRes.data.sortedByDescending { it.roomHash == roomHash }
+                }
+                for (dm in changed) {
                     val existing = store.getRoom(dm.roomHash)
                     val secret = existing?.normalizedSecret
                         ?.takeIf { it.startsWith(CryptoManager.ECDH_PREFIX) }
@@ -231,27 +360,17 @@ object NotificationHelper {
 
                     val key = CryptoManager.deriveAesKey(secret, dm.roomHash)
                     val preview = when {
-                        store.isChatLocked(dm.roomHash) -> "🔒 رسالة جديدة في محادثة مقفلة"
+                        store.isChatLocked(dm.roomHash) -> store.lockedChatPreview()
                         dm.iBlocked -> "🚫 قمت بحظر هذا الرقم"
                         dm.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
                         dm.latestDeleted -> "🚫 رسالة محذوفة"
-                        dm.latestMsgType == "sticker" -> "✨ استيكر"
                         dm.latestMsgType == "image" -> "📷 صورة"
                         dm.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                         dm.latestMsgType == "file" -> "📎 ملف"
+                        dm.latestMsgType == "location" -> "📍 موقع"
                         dm.latestPayloadEnc.isNotEmpty() -> {
                             val plain = CryptoManager.decryptString(dm.latestPayloadEnc, key)
-                            if (plain != null) {
-                                try {
-                                    val pObj = JSONObject(plain)
-                                    if (pObj.optString("sys") == "screenshot") "📸 تنبيه: حد أخذ لقطة شاشة من المحادثة"
-                                    else pObj.optString("t", plain).ifBlank { "رسالة جديدة" }
-                                } catch (_: Throwable) {
-                                    plain
-                                }
-                            } else {
-                                "رسالة مشفّرة جديدة"
-                            }
+                            if (plain != null) payloadPreview(plain) else "رسالة مشفّرة جديدة"
                         }
                         else -> existing?.lastPreview.orEmpty()
                     }
@@ -259,13 +378,51 @@ object NotificationHelper {
                     val prevNotified = existing?.lastNotifiedId ?: 0L
                     val prevRead = maxOf(existing?.lastReadId ?: 0L, dm.myLastReadId)
                     val isFromPartner = dm.latestSenderId.isNotEmpty() && dm.latestSenderId != deviceId
-                    val shouldAlert = !dm.iBlocked &&
+                    val latestIsCall = dm.latestPayloadEnc.isNotEmpty() &&
+                        !store.isChatLocked(dm.roomHash) &&
+                        (CryptoManager.decryptString(dm.latestPayloadEnc, key)
+                            ?.let { isCallSignalPayload(it) } == true)
+
+                    // A CALL IS NOT A MESSAGE: it must ring the phone, even
+                    // when the app is in the background and no chat screen
+                    // is open. Before, the offer was quietly dropped here
+                    // and the caller rang an empty room.
+                    if (latestIsCall && isFromPartner && !dm.iBlocked && !dm.latestDeleted &&
+                        // An open chat handles the call by itself: two
+                        // paths ringing the same call is one too many.
+                        WesalApp.activeRoomHash != dm.roomHash
+                    ) {
+                        val plain = CryptoManager.decryptString(dm.latestPayloadEnc, key)
+                        val callJson = try {
+                            JSONObject(plain ?: "{}").optJSONObject("call")?.toString()
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        if (!callJson.isNullOrBlank()) {
+                            val peerName = dm.partnerName.ifBlank {
+                                contactNames[dm.partnerPhoneHash].orEmpty()
+                            }
+                            runCatching {
+                                CallSignalRouter.route(
+                                    context = context,
+                                    store = store,
+                                    roomHash = dm.roomHash,
+                                    peerName = peerName,
+                                    callJson = callJson,
+                                    roomSecret = secret
+                                )
+                            }
+                        }
+                    }
+                    val shouldAlert = !latestIsCall && !dm.iBlocked &&
                         isFromPartner &&
                         dm.unreadCount > 0 &&
                         !dm.latestDeleted &&
                         dm.latestMsgId > prevNotified &&
                         dm.latestMsgId > prevRead &&
-                        WesalApp.activeRoomHash != dm.roomHash
+                        WesalApp.activeRoomHash != dm.roomHash &&
+                        // v1.68: archived rooms must never ring.
+                        existing?.archived != true
 
                     val label = existing?.customLabel?.ifBlank { null }
                         ?: contactNames[dm.partnerPhoneHash].orEmpty()
@@ -287,6 +444,7 @@ object NotificationHelper {
                         lastMessageAt = maxOf(existing?.lastMessageAt ?: 0L, dm.latestCreatedAtMs),
                         lastMessageId = maxOf(existing?.lastMessageId ?: 0L, dm.latestMsgId),
                         lastReadId = prevRead,
+                        lastMsgMine = dm.latestSenderId.isNotEmpty() && dm.latestSenderId == deviceId,
                         lastNotifiedId = if (shouldAlert) maxOf(prevNotified, dm.latestMsgId) else prevNotified,
                         unreadCount = if (WesalApp.activeRoomHash == dm.roomHash) 0 else dm.unreadCount,
                         partnerOnline = dm.partnerOnline,
@@ -345,18 +503,16 @@ object NotificationHelper {
                     val groupName = CryptoManager.decryptString(g.groupNameEnc, groupKey)
                         ?.ifBlank { null } ?: existing?.groupName?.ifBlank { null } ?: "مجموعة وصال 👥"
                     val preview = when {
+                        store.isChatLocked(g.roomHash) -> store.lockedChatPreview()
                         g.latestMsgId <= 0L -> existing?.lastPreview.orEmpty()
                         g.latestDeleted -> "🚫 رسالة محذوفة"
-                        g.latestMsgType == "sticker" -> "✨ استيكر"
                         g.latestMsgType == "image" -> "📷 صورة"
                         g.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                         g.latestMsgType == "file" -> "📎 ملف"
+                        g.latestMsgType == "location" -> "📍 موقع"
                         g.latestPayloadEnc.isNotEmpty() -> {
                             val plain = CryptoManager.decryptString(g.latestPayloadEnc, groupKey)
-                            if (plain != null) {
-                                try { JSONObject(plain).optString("t", plain).ifBlank { "رسالة جديدة" } }
-                                catch (_: Throwable) { plain }
-                            } else "رسالة مشفّرة جديدة"
+                            if (plain != null) payloadPreview(plain) else "رسالة مشفّرة جديدة"
                         }
                         else -> existing?.lastPreview.orEmpty()
                     }
@@ -380,6 +536,7 @@ object NotificationHelper {
                         lastMessageAt = maxOf(existing?.lastMessageAt ?: 0L, g.latestCreatedAtMs),
                         lastMessageId = maxOf(existing?.lastMessageId ?: 0L, g.latestMsgId),
                         lastReadId = prevRead,
+                        lastMsgMine = g.latestSenderId.isNotEmpty() && g.latestSenderId == deviceId,
                         lastNotifiedId = if (shouldAlert) maxOf(prevNotified, g.latestMsgId) else prevNotified,
                         unreadCount = if (WesalApp.activeRoomHash == g.roomHash) 0 else g.unreadCount,
                         createdAt = existing?.createdAt ?: System.currentTimeMillis()
@@ -416,27 +573,22 @@ object NotificationHelper {
             val preview = when {
                 info.latestMsgId <= 0L -> saved.lastPreview
                 info.latestDeleted -> "🚫 رسالة محذوفة"
-                info.latestMsgType == "sticker" -> "✨ استيكر"
                 info.latestMsgType == "image" -> "📷 صورة جديدة"
                 info.latestMsgType == "voice" -> "🎤 رسالة صوتية"
                 info.latestMsgType == "file" -> "📎 ملف"
+                info.latestMsgType == "location" -> "📍 موقع"
                 info.latestPayloadEnc.isNotEmpty() -> {
                     val plain = CryptoManager.decryptString(info.latestPayloadEnc, key)
-                    if (plain != null) {
-                        try {
-                            JSONObject(plain).optString("t", plain).ifBlank { "رسالة جديدة" }
-                        } catch (_: Throwable) {
-                            plain
-                        }
-                    } else {
-                        "رسالة مشفّرة جديدة"
-                    }
+                    if (plain != null) payloadPreview(plain) else "رسالة مشفّرة جديدة"
                 }
                 else -> saved.lastPreview
             }
 
             val isFromPartner = info.latestSenderId.isNotEmpty() && info.latestSenderId != deviceId
-            val shouldAlert = isFromPartner &&
+            val latestIsCall = info.latestPayloadEnc.isNotEmpty() &&
+                (CryptoManager.decryptString(info.latestPayloadEnc, key)
+                    ?.let { isCallSignalPayload(it) } == true)
+            val shouldAlert = !latestIsCall && isFromPartner &&
                 info.unreadCount > 0 &&
                 !info.latestDeleted &&
                 info.latestMsgId > saved.lastNotifiedId &&

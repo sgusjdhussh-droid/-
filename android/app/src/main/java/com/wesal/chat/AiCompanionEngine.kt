@@ -29,10 +29,46 @@ object AiCompanionEngine {
         // Every real human message can wake the companion. Pure media is
         // labelled by type in the transcript; the prompt forbids pretending
         // to have heard/viewed content that was not supplied as text.
-        return message.msgType in setOf("text", "image", "voice", "sticker", "file") ||
+        return message.msgType in setOf("text", "image", "voice", "file") ||
             message.text.isNotBlank() ||
             message.pollQuestion.isNotBlank()
     }
+
+    /**
+     * The reply as an ORDINARY chat message.
+     *
+     * It is not a local note and not a system bubble: it travels the
+     * normal encrypted path, everybody in the conversation sees it, and
+     * it is marked as the third party so nobody mistakes it for a
+     * human. The foreground and the background build it with the same
+     * function, so both behave the same.
+     */
+    fun buildReplyMessage(
+        text: String,
+        myDeviceId: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): ChatMessage = ChatMessage(
+        id = 0L,
+        rev = 0L,
+        clientMsgId = UUID.randomUUID().toString(),
+        senderDeviceId = myDeviceId,
+        msgType = "text",
+        text = text,
+        isAi = true,
+        createdAtMs = nowMs,
+        sendState = SendState.SENDING
+    )
+
+    /**
+     * Does this message mean "the human is here"?
+     *
+     * Everything a person writes does. The reply of the companion does
+     * NOT: it is written by an automation in a conversation the human
+     * may not even be looking at, so it must not move the human's
+     * "last seen" and must not mark the chat as read — otherwise the
+     * partner would believe the human is sitting right there.
+     */
+    fun carriesHumanPresence(message: ChatMessage): Boolean = !message.isAi
 
     suspend fun buildReply(
         store: LocalStore,
@@ -57,7 +93,6 @@ object AiCompanionEngine {
                 message.text.isNotBlank() -> "${nameForSender(message)}: ${message.text.take(600)}"
                 message.msgType == "voice" -> "${nameForSender(message)}: 🎤 رسالة صوتية"
                 message.msgType == "image" -> "${nameForSender(message)}: 📷 صورة"
-                message.msgType == "sticker" -> "${nameForSender(message)}: ✨ استيكر"
                 else -> "${nameForSender(message)}: ${message.summaryPreview().take(300)}"
             }
             body
@@ -75,7 +110,7 @@ object AiCompanionEngine {
         return answer.take(1800).ifBlank { null }
     }
 
-    /** Background pass used by LiveSyncService/NotificationHelper polling. */
+    /** Background pass used by the delivery layer (the signal, not a poll). */
     suspend fun processEnabledRooms(context: Context, store: LocalStore) {
         val roomHashes = store.getAiCompanionRoomHashes()
         if (roomHashes.isEmpty()) return
@@ -161,17 +196,7 @@ object AiCompanionEngine {
             return
         }
 
-        val aiMessage = ChatMessage(
-            id = 0L,
-            rev = 0L,
-            clientMsgId = UUID.randomUUID().toString(),
-            senderDeviceId = deviceId,
-            msgType = "text",
-            text = answer,
-            isAi = true,
-            createdAtMs = System.currentTimeMillis(),
-            sendState = SendState.SENDING
-        )
+        val aiMessage = buildReplyMessage(answer, deviceId)
         val key = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
         val encrypted = withContext(Dispatchers.Default) {
             CryptoManager.encryptString(aiMessage.toPayloadJson(), key)
@@ -181,7 +206,16 @@ object AiCompanionEngine {
             deviceId = deviceId,
             clientMsgId = aiMessage.clientMsgId,
             msgType = aiMessage.msgType,
-            payloadEnc = encrypted
+            payloadEnc = encrypted,
+            // The reply is a normal chat message — everybody sees it and
+            // it travels the normal encrypted path. But it is written by
+            // the companion, not by the human, so it must not move the
+            // human's "last seen" and must not mark the chat as read:
+            // otherwise the partner would think the operator is sitting
+            // in that conversation right now.
+            presence = carriesHumanPresence(aiMessage),
+            phoneHash = store.getMyPhoneHash(),
+            authTokenHash = store.getAuthTokenHash()
         )
         if (sent is ApiResult.Success) {
             val saved = aiMessage.copy(
@@ -195,7 +229,10 @@ object AiCompanionEngine {
             store.setAiCompanionLastHandledId(room.roomHash, candidates.maxOf { it.id })
             store.updateRoom(room.roomHash) { current ->
                 current.copy(
-                    lastPreview = "🤖 ${answer.take(110)}",
+                    // A locked chat shows nothing of its content.
+                    lastPreview = if (store.isChatLocked(room.roomHash)) {
+                        store.lockedChatPreview()
+                    } else "🤖 ${answer.take(110)}",
                     lastMessageAt = maxOf(current.lastMessageAt, saved.createdAtMs),
                     lastMessageId = maxOf(current.lastMessageId, saved.id),
                     lastMsgMine = true,

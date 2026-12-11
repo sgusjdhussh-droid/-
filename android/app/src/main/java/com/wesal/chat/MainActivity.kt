@@ -29,6 +29,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -62,108 +63,116 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: RoomsAdapter
     private var allRooms: List<SavedRoom> = emptyList()
     private var roomQuery: String = ""
+
+    /**
+     * The home screen has three separate places: private chats, the
+     * statuses and the groups. Each one is its own tab — nothing is
+     * stacked on top of anything else.
+     */
+    private var filteredRoomsCount: Int = 0
     private var statusOwners: List<OwnerStatuses> = emptyList()
 
-    private val statusCameraLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val path = result.data?.getStringExtra(CameraActivity.EXTRA_PHOTO_PATH)
-        if (result.resultCode == RESULT_OK && !path.isNullOrBlank()) {
-            val uri = android.net.Uri.fromFile(java.io.File(path))
-            lifecycleScope.launch {
-                val img = withContext(Dispatchers.IO) { MediaHelper.compressImageUri(this@MainActivity, uri) }
-                if (img == null) {
-                    Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show()
-                } else {
-                    askStatusCaption(StatusContent(kind = "photo", mediaBase64 = img.base64, mediaMime = img.mime))
-                }
-            }
+    /**
+     * The truth about the network on the home screen: the chats stay on
+     * the screen, but the user has to know that nothing new is coming
+     * in until the network comes back.
+     */
+    private fun updateOfflineBar() {
+        val online = try {
+            val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+                as android.net.ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Throwable) {
+            true
         }
+        b.tvOfflineBar.visibility = if (online) View.GONE else View.VISIBLE
     }
 
-    private val statusPhotoPicker = registerForActivityResult(
+    /** Standalone photo editor: pick an image -> draw/text -> gallery. */
+    private val photoEditorPickLauncher = registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            lifecycleScope.launch {
-                val img = withContext(Dispatchers.IO) { MediaHelper.compressImageUri(this@MainActivity, uri) }
-                if (img == null) {
-                    Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة", Toast.LENGTH_SHORT).show()
-                } else {
-                    askStatusCaption(StatusContent(kind = "photo", mediaBase64 = img.base64, mediaMime = img.mime))
-                }
-            }
+            startActivity(
+                Intent(this, PhotoEditorActivity::class.java)
+                    .putExtra(PhotoEditorActivity.EXTRA_URI, uri.toString())
+                    .putExtra(PhotoEditorActivity.EXTRA_STANDALONE, true)
+            )
         }
     }
 
     private var settingsAvatarViews: Pair<android.widget.ImageView, android.widget.TextView>? = null
+    private var requestedOwnAvatarHash: String? = null
 
-    private val profilePhotoPicker = registerForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            lifecycleScope.launch {
-                val saved = withContext(Dispatchers.IO) { saveProfilePhotoFromUri(uri) }
-                if (saved) {
-                    store.bumpProfilePhotoVersion()
-                    welcomeAvatarImg?.let { img ->
-                        runCatching {
-                            img.setImageBitmap(android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath))
-                            img.visibility = View.VISIBLE
-                        }
+    private val avatarMakerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val path = result.data?.getStringExtra(AvatarMakerActivity.EXTRA_RESULT_PATH)
+        val sourceUrl = result.data?.getStringExtra(AvatarMakerActivity.EXTRA_RESULT_URL).orEmpty()
+        if (result.resultCode != RESULT_OK || path.isNullOrBlank()) return@registerForActivityResult
+        lifecycleScope.launch {
+            val source = java.io.File(path)
+            val saved = withContext(Dispatchers.IO) {
+                try { saveProfilePhotoFromUri(android.net.Uri.fromFile(source)) } finally { source.delete() }
+            }
+            if (saved) {
+                store.setProfilePhotoOwner(store.getMyPhoneHash())
+                store.bumpProfilePhotoVersion()
+                welcomeAvatarImg?.let { img ->
+                    runCatching {
+                        img.setImageBitmap(android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath))
+                        img.visibility = View.VISIBLE
                     }
-                    refreshSettingsAvatar()
-                    renderStatusRow()
-                    uploadPublicAvatar()
-                    Toast.makeText(this@MainActivity, "تم تعيين صورتك الشخصية ✓", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(this@MainActivity, "تعذر حفظ الصورة — جرّب صورة تانية", Toast.LENGTH_SHORT).show()
                 }
+                refreshSettingsAvatar()
+                uploadPublicAvatar(sourceUrl) { synced ->
+                    val message = if (synced) "تم حفظ أيقونتك الشخصية في حسابك ✓"
+                    else "الأيقونة محفوظة على الجهاز، لكن تعذر مزامنتها مع الحساب. افحص الاتصال وحاول تغييرها مرة أخرى."
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                }
+            } else {
+                Toast.makeText(this@MainActivity, "تعذر حفظ الأيقونة — حاول مرة أخرى", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
+    private fun openAvatarMaker() {
+        avatarMakerLauncher.launch(Intent(this, AvatarMakerActivity::class.java))
+    }
+
     /** Pushes the (already downscaled) profile photo to the server so everyone can see it. */
-    private fun uploadPublicAvatar() {
+    private fun uploadPublicAvatar(sourceUrl: String, onComplete: (Boolean) -> Unit) {
         val myHash = store.getMyPhoneHash()
         val authHash = store.getAuthTokenHash()
-        if (myHash.isBlank() || authHash.isBlank()) return
+        if (myHash.isBlank() || authHash.isBlank()) {
+            onComplete(false)
+            return
+        }
         lifecycleScope.launch {
             val b64 = withContext(Dispatchers.IO) {
                 runCatching {
                     android.util.Base64.encodeToString(store.profilePhotoFile().readBytes(), android.util.Base64.NO_WRAP)
                 }.getOrNull().orEmpty()
             }
-            if (b64.isBlank() || b64.length > 130_000) return@launch
-            when (val res = SupabaseApi.setAvatar(myHash, authHash, b64)) {
-                is ApiResult.Success -> store.putAvatarEntry(myHash, res.data, b64)
-                is ApiResult.Error -> Unit // keep local photo; next change retries
+            if (b64.isBlank() || b64.length > 130_000) {
+                onComplete(false)
+                return@launch
+            }
+            when (val res = SupabaseApi.setAvatar(myHash, authHash, b64, sourceUrl)) {
+                is ApiResult.Success -> {
+                    store.putAvatarEntry(myHash, res.data, b64)
+                    onComplete(true)
+                }
+                is ApiResult.Error -> onComplete(false)
             }
         }
     }
 
-    /** Downscales the picked image to a 512px JPEG in filesDir (also the public avatar payload). */
+    /** Samples large gallery images before decoding and stores a compact square JPEG avatar. */
     private fun saveProfilePhotoFromUri(uri: android.net.Uri): Boolean = try {
-        val original = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
-            ?: return false
-        val maxSide = 512
-        val scale = minOf(1f, maxSide.toFloat() / maxOf(original.width, original.height).coerceAtLeast(1))
-        val bmp = if (scale < 1f) {
-            android.graphics.Bitmap.createScaledBitmap(
-                original,
-                (original.width * scale).toInt().coerceAtLeast(1),
-                (original.height * scale).toInt().coerceAtLeast(1),
-                true
-            )
-        } else original
-        // center-crop to square for a clean circle
-        val side = minOf(bmp.width, bmp.height)
-        val square = android.graphics.Bitmap.createBitmap(
-            bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side
-        )
-        store.profilePhotoFile().outputStream().use { out ->
-            square.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
-        }
+        val jpeg = AvatarImageEncoder.encode(contentResolver, uri) ?: return false
+        store.profilePhotoFile().outputStream().use { it.write(jpeg) }
         store.profilePhotoFile().length() > 0
     } catch (_: Throwable) {
         false
@@ -172,52 +181,36 @@ class MainActivity : AppCompatActivity() {
     private fun refreshSettingsAvatar() {
         val views = settingsAvatarViews ?: return
         val (img, letter) = views
-        if (store.hasProfilePhoto()) {
-            val bmp = runCatching { android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath) }.getOrNull()
-            if (bmp != null) {
-                img.setImageBitmap(bmp)
-                img.visibility = View.VISIBLE
-                letter.visibility = View.GONE
-                return
-            }
+        val bmp = if (store.hasProfilePhoto()) {
+            runCatching { android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath) }.getOrNull()
+        } else {
+            store.avatarBitmap(store.getMyPhoneHash())
+        }
+        if (bmp != null) {
+            img.setImageBitmap(bmp)
+            img.visibility = View.VISIBLE
+            letter.visibility = View.GONE
+            return
         }
         img.visibility = View.GONE
         letter.visibility = View.VISIBLE
+        requestOwnAvatarIfNeeded()
     }
 
-    private fun launchProfilePhotoPicker() {
-        runCatching {
-            profilePhotoPicker.launch(
-                androidx.activity.result.PickVisualMediaRequest(
-                    ActivityResultContracts.PickVisualMedia.ImageOnly
-                )
-            )
-        }.onFailure {
-            Toast.makeText(this, "تعذر فتح منتقي الصور", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private val statusVideoPicker = registerForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            Toast.makeText(this, "جاري تجهيز الفيديو... 🎬", Toast.LENGTH_SHORT).show()
-            lifecycleScope.launch {
-                val picked = withContext(Dispatchers.IO) {
-                    MediaHelper.readUriBytes(this@MainActivity, uri, MediaHelper.MAX_STATUS_VIDEO_BYTES)
+    private fun requestOwnAvatarIfNeeded() {
+        val phoneHash = store.getMyPhoneHash()
+        val token = store.getAuthTokenHash()
+        if (phoneHash.isBlank() || token.isBlank() || requestedOwnAvatarHash == phoneHash) return
+        requestedOwnAvatarHash = phoneHash
+        lifecycleScope.launch {
+            when (val result = SupabaseApi.getAvatars(phoneHash, token, listOf(phoneHash))) {
+                is ApiResult.Success -> {
+                    result.data.firstOrNull { it.phoneHash == phoneHash }?.let {
+                        store.putAvatarEntry(it.phoneHash, it.avatarVer, it.avatarB64)
+                        refreshSettingsAvatar()
+                    }
                 }
-                val mime = picked?.second.orEmpty()
-                if (picked == null || !mime.startsWith("video/")) {
-                    Toast.makeText(this@MainActivity, "اختار فيديو قصير وخفيف (لحد ~2.5MB)", Toast.LENGTH_LONG).show()
-                } else {
-                    askStatusCaption(
-                        StatusContent(
-                            kind = "video",
-                            mediaBase64 = android.util.Base64.encodeToString(picked.first, android.util.Base64.NO_WRAP),
-                            mediaMime = mime
-                        )
-                    )
-                }
+                is ApiResult.Error -> requestedOwnAvatarHash = null
             }
         }
     }
@@ -234,11 +227,160 @@ class MainActivity : AppCompatActivity() {
     private var isApproving: Boolean = false
     private var didAutoOpenChat: Boolean = false
 
+    // Encrypted backup (v1.61): export writes via the system file picker,
+    // import reads the picked file back. Bytes wait in memory between the
+    // password dialog and the picker result.
+    private var pendingBackupBytes: ByteArray? = null
+    private val backupExportLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val bytes = pendingBackupBytes
+        pendingBackupBytes = null
+        if (uri == null || bytes == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+            Toast.makeText(
+                this@MainActivity,
+                if (ok) "اتحفظت النسخة المشفرة 💾🔒 احتفظ بيها وبكلمة السر في مكان آمن"
+                else "تعذر حفظ ملف النسخة الاحتياطية",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+    private val backupImportLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (bytes == null) {
+                Toast.makeText(this@MainActivity, "تعذرت قراءة ملف النسخة", Toast.LENGTH_LONG).show()
+            } else {
+                promptBackupPasswordImport(bytes)
+            }
+        }
+    }
+
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ ->
-        WesalApp.syncBackgroundServiceState(this)
+        WesalApp.refreshDelivery(this)
         updateHeaderMeta()
+    }
+
+    // ---------------- 🔐 Grant-all permissions hub ----------------
+
+    /** Runtime permissions Wesal actually needs, with why each is needed. */
+    private data class PermSpec(val permission: String, val label: String, val minSdk: Int = 1)
+
+    private val requiredPermissions = listOf(
+        PermSpec(Manifest.permission.POST_NOTIFICATIONS, "🔔 الإشعارات — تنبيهات الرسائل والمكالمات", 33),
+        PermSpec(Manifest.permission.READ_CONTACTS, "📇 جهات الاتصال — نلاقي صحابك اللي على وصال", 23),
+        PermSpec(Manifest.permission.RECORD_AUDIO, "🎤 الميكروفون — الريفويس نوتس والمكالمات الصوتية", 23),
+        PermSpec(Manifest.permission.CAMERA, "📷 الكاميرا — تصوير الصور داخل وصال", 23),
+        PermSpec(Manifest.permission.ACCESS_FINE_LOCATION, "📍 الموقع — مشاركة موقعك في المحادثات", 23)
+    )
+
+    private fun permGranted(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private val allPermsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        for ((perm, _) in results) store.markPermissionAsked(perm)
+        val grantedCount = results.values.count { it }
+        Toast.makeText(
+            this,
+            if (grantedCount == results.size) "تمام — كل الأذونات اتمنحت ✅"
+            else "اتمنح $grantedCount من ${results.size} — الباقي ممكن تفعّله من إعدادات التطبيق",
+            Toast.LENGTH_LONG
+        ).show()
+        WesalApp.refreshDelivery(this)
+    }
+
+    /** One place to see and grant every permission Wesal needs. */
+    private fun showPermissionsDialog() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(6), dp(20), dp(4))
+        }
+        root.addView(TextView(this).apply {
+            text = "كل إذن وليه محتاجينه — دوس على أي سطر لمنحه لوحده، أو امنح الكل من الزرار اللي تحت."
+            textSize = 12.5f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+        })
+        val missing = mutableListOf<String>()
+        for (spec in requiredPermissions) {
+            if (Build.VERSION.SDK_INT < spec.minSdk) continue
+            val granted = permGranted(spec.permission)
+            if (!granted) missing.add(spec.permission)
+            val needsSettings = !granted && store.wasPermissionAsked(spec.permission) &&
+                !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(this, spec.permission)
+            root.addView(TextView(this).apply {
+                text = (if (granted) "✅ " else "⬜ ") + spec.label +
+                    if (needsSettings) " — من إعدادات التطبيق" else ""
+                textSize = 13.5f
+                setPadding(dp(4), dp(10), dp(4), dp(10))
+                setTextColor(
+                    ContextCompat.getColor(
+                        this@MainActivity,
+                        if (granted) R.color.text_secondary else R.color.text_primary
+                    )
+                )
+                if (!granted) {
+                    setOnClickListener {
+                        if (needsSettings) openAppSettings()
+                        else allPermsLauncher.launch(arrayOf(spec.permission))
+                    }
+                }
+            })
+        }
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle("🔐 أذونات التطبيق")
+            .setView(root)
+            .setNegativeButton("إغلاق", null)
+        if (missing.isEmpty()) {
+            root.addView(TextView(this).apply {
+                text = "كل الأذونات المطلوبة ممنوحة 🎉"
+                textSize = 13.5f
+                setPadding(dp(4), dp(10), dp(4), dp(6))
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.brand_primary))
+            })
+        } else {
+            builder.setPositiveButton("🛡️ منح جميع الأذونات (${missing.size})") { _, _ ->
+                allPermsLauncher.launch(missing.toTypedArray())
+            }
+            builder.setNeutralButton("إعدادات التطبيق") { _, _ -> openAppSettings() }
+        }
+        val dlg = builder.show()
+        dlg.window?.decorView?.let { Motion.pressAll(it) }
+    }
+
+    private fun openAppSettings() {
+        try {
+            startActivity(
+                Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: Throwable) {
+        }
     }
 
     private var contactsSyncInProgress: Boolean = false
@@ -254,10 +396,25 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setTheme(WesalTheme.themeRes(this))
         store = LocalStore(this)
+        store.bindLegacyProfilePhotoToCurrentAccount()
+        // The night mode of the app is the one from Settings — applied
+        // BEFORE the views inflate, otherwise the light colours never
+        // show up and the switch looks broken.
+        delegate.localNightMode =
+            if (store.isDarkMode()) AppCompatDelegate.MODE_NIGHT_YES
+            else AppCompatDelegate.MODE_NIGHT_NO
+        setTheme(WesalTheme.themeRes(this))
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
+        applyWideScreenLayout()
+        measureColdStart()
+
+        // The preferences of the account follow the account: a change
+        // here is saved in the account, and the account's preferences
+        // are pulled in when the app opens.
+        LocalStore.onAccountSettingChanged = { pushAccountSettings() }
 
         didAutoOpenChat = savedInstanceState?.getBoolean(STATE_DID_AUTO_OPEN, false) ?: false
         isInPairMode = savedInstanceState?.getBoolean(STATE_IN_PAIR_MODE, false) ?: false
@@ -275,7 +432,19 @@ class MainActivity : AppCompatActivity() {
             val bottom = maxOf(sys.bottom, ime.bottom)
             b.onboardingView.setPadding(0, 0, 0, bottom)
             b.autoPairView.setPadding(0, 0, 0, bottom)
-            b.rvRooms.setPadding(dp(12), dp(6), dp(12), sys.bottom + dp(24))
+            b.rvRooms.setPadding(dp(12), dp(6), dp(12), dp(24))
+            // The bottom navigation sits ON TOP of the system bar on
+            // Android 15 — it moves up with the real inset, so nothing
+            // is ever hidden behind the gesture bar.
+            val navView = b.bottomNav.root
+            val navLp = navView.layoutParams as? android.widget.LinearLayout.LayoutParams
+            if (navLp != null) {
+                val wanted = sys.bottom + dp(8)
+                if (navLp.bottomMargin != wanted) {
+                    navLp.bottomMargin = wanted
+                    navView.layoutParams = navLp
+                }
+            }
             insets
         }
 
@@ -300,12 +469,64 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Real cold-start number: from the process starting to the first frame
+     * being drawn, measured on this device only. Shown in the settings sheet
+     * so the user can see (and verify) the real number — no invented claims.
+     */
+    /**
+     * On a big screen (a tablet) the app must not stretch from edge to
+     * edge: a conversation list that is 1000dp wide is unreadable.
+     *
+     * The content keeps a sane width and sits in the middle of the
+     * screen. On a phone nothing changes.
+     */
+    private fun applyWideScreenLayout() {
+        val widthDp = resources.configuration.screenWidthDp
+        if (widthDp < 600) return
+        val density = resources.displayMetrics.density
+        val maxWidth = (560 * density).toInt()
+        val params = b.rootLayout.layoutParams
+        if (params is android.widget.FrameLayout.LayoutParams) {
+            params.width = maxWidth
+            params.gravity = android.view.Gravity.CENTER
+            b.rootLayout.layoutParams = params
+        }
+    }
+
+    private fun measureColdStart() {
+        try {
+            val vto = b.root.viewTreeObserver
+            vto.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    try {
+                        b.root.viewTreeObserver.removeOnPreDrawListener(this)
+                    } catch (_: Throwable) {
+                    }
+                    val elapsed = android.os.SystemClock.elapsedRealtime() -
+                        android.os.Process.getStartElapsedRealtime()
+                    // Only a genuine cold start (not a warm resume of an old
+                    // process) is worth recording.
+                    if (elapsed in 1..8_000L) store.setLastStartMs(elapsed)
+                    return true
+                }
+            })
+        } catch (_: Throwable) {
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra(EXTRA_OPEN_CREATE_GROUP, false)) {
             intent.removeExtra(EXTRA_OPEN_CREATE_GROUP)
             if (::b.isInitialized && store.isPhoneRegistered()) showCreateGroupSheet()
+        }
+        // The bottom bar of the other screens asks for a new chat from
+        // here: the sheet belongs to this screen.
+        if (intent.getBooleanExtra(EXTRA_OPEN_NEW_CHAT, false)) {
+            intent.removeExtra(EXTRA_OPEN_NEW_CHAT)
+            if (::b.isInitialized && store.isPhoneRegistered()) showAddFriendSheet()
         }
     }
 
@@ -316,28 +537,64 @@ class MainActivity : AppCompatActivity() {
         outState.putString(STATE_HOST_PIN, activeHostPin)
     }
 
+    /**
+     * Instant delivery: a ping for any room means the home list may be
+     * out of date, so it is refreshed right away instead of waiting for
+     * the safety net.
+     *
+     * The delivery itself is shared with the rest of the app: many
+     * events in a row become one delivery, not one delivery each.
+     */
+    private val instantPingListener: (String) -> Unit = { roomHash ->
+        lifecycleScope.launch {
+            try {
+                DeliveryCoordinator.deliverNow(this@MainActivity, store, roomHash)
+                refreshRoomsUi()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        RealtimeSignal.addListener(instantPingListener)
+        InstantDelivery.refresh(this)
         WesalApp.guardWithLock(this)
         lifecycleScope.launch { SupabaseApi.awayBackServer(store.getOrCreateDeviceId()) }
         handleUpdateIntent()
-        val pu = pendingUpdate
-        if (pu != null && AppUpdater.canInstall(this)) {
-            pendingUpdate = null
-            beginUpdate(pu)
-        }
         checkForAppUpdate()
+        applyGhostModeIfNeeded()
         flushDueScheduledGlobal()
         refreshStatuses()
+        // The badge on the «الحالة» tab is drawn from what we already
+        // know — it must not wait for the network.
+        updateStatusBadge()
         updateBellBadge()
+        updateOfflineBar()
+        // The app is open: the launcher badge goes away.
+        LauncherBadge.apply(this, 0)
         WesalApp.activeRoomHash = null
         updateActiveView()
-        WesalApp.syncBackgroundServiceState(this)
+        WesalApp.refreshDelivery(this)
+        PaperInk.apply(this, store, b.root)
     }
 
     override fun onPause() {
+        RealtimeSignal.removeListener(instantPingListener)
         stopAllLoops()
+        // The app is going into the background: the launcher badge shows
+        // how many messages are waiting.
+        updateLauncherBadge()
         super.onPause()
+    }
+
+    /** The red badge on the launcher icon: the unread message count. */
+    private fun updateLauncherBadge() {
+        try {
+            val unread = HomeRooms.unreadBadgeCount(store.getRooms())
+            LauncherBadge.apply(this, unread)
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onDestroy() {
@@ -352,6 +609,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupToolbar() {
+        fun bindThemeToggle() {
+            val dark = store.isDarkMode()
+            b.btnTheme.setImageResource(if (dark) R.drawable.ic_sun_theme else R.drawable.ic_moon_theme)
+            b.btnTheme.contentDescription = if (dark) "التبديل إلى وضع النهار" else "التبديل إلى الوضع الليلي"
+        }
+        bindThemeToggle()
         b.btnTheme.setOnClickListener {
             val next = !store.isDarkMode()
             store.setDarkMode(next)
@@ -365,9 +628,22 @@ class MainActivity : AppCompatActivity() {
         Motion.pressable(b.btnBell)
         Motion.pressable(b.btnSettings)
         Motion.pressable(b.btnTheme)
-        Motion.pressable(b.btnAi)
+        Motion.pressable(b.btnAiCompanion)
+        b.btnAiCompanion.setOnClickListener {
+            startActivity(Intent(this, AiChatActivity::class.java))
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
+        // Subtle scale feedback on the home actions + bottom nav
+        // (pressable never consumes the click).
+        Motion.pressable(b.bottomNav.navFriends)
+        Motion.pressable(b.bottomNav.navGroups)
+        Motion.pressable(b.bottomNav.navDiscover)
+        Motion.pressable(b.bottomNav.navStatus)
+        Motion.pressable(b.bottomNav.navChats)
         b.btnAddFriend.setOnClickListener { showAddFriendSheet() }
-        b.btnContacts.setOnClickListener { showContactsSheet() }
+        b.btnContacts.setOnClickListener {
+            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_CONTACTS))
+        }
     }
 
     private fun setupOnboarding() {
@@ -450,12 +726,15 @@ class MainActivity : AppCompatActivity() {
                     b.tvPhonePreview.setTextColor(ContextCompat.getColor(this, R.color.status_warn))
                     b.btnOnboardStart.isEnabled = false
                 } else {
-                    b.tvPhonePreview.text = "✓ تمام! هيتسجل برقم: ${CryptoManager.formatPhonePretty(e164)}"
-                    b.tvPhonePreview.setTextColor(ContextCompat.getColor(this, R.color.status_online))
-                    b.btnOnboardStart.isEnabled = name.length >= 2
-                    if (name.length < 2) {
-                        b.tvPhonePreview.text = "✓ الرقم جاهز: ${CryptoManager.formatPhonePretty(e164)} — اكتب اسمك فوق 👇"
+                    // The name is a NICE-TO-HAVE, never a condition: the
+                    // account opens with the number alone.
+                    b.tvPhonePreview.text = if (name.length >= 2) {
+                        "✓ تمام! هيتسجل برقم: ${CryptoManager.formatPhonePretty(e164)}"
+                    } else {
+                        "✓ الرقم جاهز: ${CryptoManager.formatPhonePretty(e164)} — الاسم اختياري"
                     }
+                    b.tvPhonePreview.setTextColor(ContextCompat.getColor(this, R.color.status_online))
+                    b.btnOnboardStart.isEnabled = true
                 }
             }
         }
@@ -490,13 +769,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (name.length < 2) {
-            b.etOnboardName.error = "اكتب اسم من حرفين على الأقل"
-            return
-        }
-
-        if (pinRaw.isNotBlank() && (pinRaw.length != 4 || !pinRaw.all { it.isDigit() })) {
-            b.etOnboardPin.error = "يجب أن يكون 4 أرقام"
+        // The account password is the user's own: four characters or
+        // more, and they may be letters, digits, symbols or Arabic —
+        // the server only ever sees the hash of it.
+        if (pinRaw.isNotBlank() && pinRaw.trim().length < 4) {
+            b.etOnboardPin.error = "كلمة السر لازم تكون 4 حروف أو أكتر"
             return
         }
 
@@ -523,7 +800,9 @@ class MainActivity : AppCompatActivity() {
             val res = SupabaseApi.registerPhoneRaw(
                 phoneHash = phoneHash,
                 phoneDisplay = e164,
-                displayName = name,
+                // No name is fine: the account shows the number, and the
+                // user can add a name later from the settings.
+                displayName = name.ifBlank { "مستخدم" },
                 accountId = accountId,
                 authTokenHash = authTokenHash,
                 identityPubSpki = ecdhPair.publicSpkiB64,
@@ -559,6 +838,7 @@ class MainActivity : AppCompatActivity() {
                         hasPin = result.hasPin,
                         countryDial = countryDial
                     )
+                    store.bindLegacyProfilePhotoToCurrentAccount()
                     store.setIdentityEcdhPair(restoredPair ?: ecdhPair)
 
                     withContext(Dispatchers.Main) {
@@ -569,11 +849,28 @@ class MainActivity : AppCompatActivity() {
                         requestNotifPermissionIfNeeded()
                         isInPairMode = false
                         updateActiveView()
+                        // The account now exists on the server, so the
+                        // signal token can be registered: from this moment
+                        // the phone hears about every conversation of the
+                        // account — even one it has not opened yet.
+                        WesalApp.refreshDelivery(this@MainActivity)
                         lifecycleScope.launch {
                             pollPhoneDmsOnce()
                         }
-                        offerContactsDiscovery()
-                        showWelcomeSetup()
+                        // An account that already existed is not a new
+                        // account: everything about it is already saved
+                        // (the name, the picture, the friends). Asking
+                        // again would be noise — the user made it clear.
+                        if (result.mode == "registered") {
+                            offerContactsDiscovery()
+                            showWelcomeSetup()
+                        } else {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "حسابك رجع زي ما هو — كل حاجة محفوظة فيه ✓",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 }
                 res.second != null -> {
@@ -599,6 +896,7 @@ class MainActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val wb = com.wesal.chat.databinding.SheetWelcomeSetupBinding.inflate(layoutInflater)
         dialog.setContentView(wb.root)
+        Motion.pressAll(wb.root)
         welcomeAvatarImg = wb.imgWelcomeAvatar
         // gentle pulsing ring around the circular photo (respects reduced motion)
         if (UiKit.animationsEnabled(this)) {
@@ -616,15 +914,14 @@ class MainActivity : AppCompatActivity() {
             welcomeRingAnimator = pulse
             pulse.start()
         }
-        val pickPhoto = View.OnClickListener {
-            profilePhotoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }
-        wb.btnWelcomePhoto.setOnClickListener(pickPhoto)
-        wb.imgWelcomeAvatar.setOnClickListener(pickPhoto)
-        wb.tvWelcomeAvatarLetter.setOnClickListener(pickPhoto)
+        val chooseAvatar = View.OnClickListener { openAvatarMaker() }
+        wb.btnWelcomePhoto.setText("🎨 اختار أيقونتك")
+        wb.btnWelcomePhoto.setOnClickListener(chooseAvatar)
+        wb.imgWelcomeAvatar.setOnClickListener(chooseAvatar)
+        wb.tvWelcomeAvatarLetter.setOnClickListener(chooseAvatar)
         wb.btnWelcomePeople.setOnClickListener {
             dialog.dismiss()
-            startActivity(Intent(this, DiscoverActivity::class.java))
+            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_DISCOVER))
         }
         wb.btnWelcomeSkip.setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener {
@@ -747,34 +1044,22 @@ class MainActivity : AppCompatActivity() {
                 else -> null
             }
         }
+        adapter.storeProvider = { store }
         b.rvRooms.layoutManager = LinearLayoutManager(this)
         b.rvRooms.adapter = adapter
 
-        b.btnPeopleHome.setOnClickListener {
-            startActivity(Intent(this, DiscoverActivity::class.java))
-        }
-        b.btnAi.setOnClickListener {
-            startActivity(Intent(this, AiChatActivity::class.java))
-            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
-        // Bottom navigation order: chats (current) | friends | new chat | groups | discover.
-        b.navChats.setOnClickListener {
+        showChatsHome()
+        // The bottom bar: one in the middle (the chats, the one that is
+        // highlighted), three on the right and three on the left. The
+        // same bar is on every other screen.
+        BottomNav.wire(
+            activity = this,
+            nav = b.bottomNav,
+            current = "chats"
+        )
+        b.bottomNav.navChats.setOnClickListener {
             b.rvRooms.scrollToPosition(0)
         }
-        b.navFriends.setOnClickListener {
-            startActivity(Intent(this, FriendsActivity::class.java))
-            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
-        b.navGroups.setOnClickListener {
-            startActivity(Intent(this, GroupsActivity::class.java))
-            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
-        b.navDiscover.setOnClickListener {
-            startActivity(Intent(this, DiscoverActivity::class.java))
-            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
-        b.navNewChat.setOnClickListener { showAddFriendSheet() }
-        b.btnNavNewChat.setOnClickListener { showAddFriendSheet() }
         b.etRoomSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
@@ -783,7 +1068,23 @@ class MainActivity : AppCompatActivity() {
                 applyRoomFilter()
             }
         })
-        b.btnOpenContacts.setOnClickListener { showContactsSheet() }
+        b.btnArchivedEntry.setOnClickListener {
+            showingArchivedRooms = !showingArchivedRooms
+            lastRoomsUiSnapshot = null
+            refreshRoomsUi()
+        }
+        // «ملخص اللي فاتك امبارح» — the local daily summary.
+        b.btnDigestEntry.setOnClickListener {
+            startActivity(Intent(this, DigestActivity::class.java))
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
+        // Home search opens the global (rooms + messages) search screen.
+        b.etRoomSearch.keyListener = null
+        b.etRoomSearch.isCursorVisible = false
+        b.etRoomSearch.setOnClickListener {
+            startActivity(Intent(this, GlobalSearchActivity::class.java))
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
         b.btnEmptyInvite.setOnClickListener {
             val invite = CryptoManager.buildAppInviteMessage(store.getDisplayName(), store.getMyPhoneE164())
             startActivity(
@@ -797,12 +1098,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         b.btnEmptyContacts.setOnClickListener {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
-                maybeAutoSyncContacts(force = true, showToast = true)
-            } else {
-                pendingContactsAction = "discover"
-                requestContactsPermission.launch(Manifest.permission.READ_CONTACTS)
-            }
+            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_CONTACTS))
         }
         b.tvMyPhoneCard.setOnClickListener {
             val phone = store.getMyPhoneE164()
@@ -841,7 +1137,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (!isPhoneRegistered) {
+            val onboardingEntering = b.onboardingView.visibility != View.VISIBLE
             b.onboardingView.visibility = View.VISIBLE
+            if (onboardingEntering) Motion.enterScreen(b.onboardingView)
             b.autoPairView.visibility = View.GONE
             b.roomsView.visibility = View.GONE
             if (name.isNotBlank()) {
@@ -865,20 +1163,47 @@ class MainActivity : AppCompatActivity() {
         updateToolbarButtons()
         startHomePolling()
         maybeAutoSyncContacts()
+        // The preferences of the account come with the account.
+        pullAccountSettings()
     }
 
     private var lastRoomsUiSnapshot: List<SavedRoom>? = null
+    private var showingArchivedRooms = false
 
     private fun refreshRoomsUi() {
+        // The network can come and go while the app is open: the strip
+        // follows it on every poll.
+        updateOfflineBar()
         val rooms = store.getRooms()
+        // The red badge counts what is waiting — so it follows the list.
+        refreshBellBadgeLocal()
+        val archivedCount = rooms.count { it.archived }
+        if (archivedCount > 0 || showingArchivedRooms) {
+            b.btnArchivedEntry.visibility = View.VISIBLE
+            b.btnArchivedEntry.text = if (showingArchivedRooms) {
+                "← الرجوع إلى كل المحادثات"
+            } else {
+                "📥 المحادثات المؤرشفة ($archivedCount)"
+            }
+        } else {
+            b.btnArchivedEntry.visibility = View.GONE
+        }
+        // The daily summary appears once it is switched on (or once a
+        // summary was already produced) — never as empty noise.
+        val digestReady = store.isDailyDigestEnabled() || store.getLastDigestDayKey().isNotBlank()
+        b.btnDigestEntry.visibility = if (digestReady) View.VISIBLE else View.GONE
         // The 8s home poll re-parsed and re-diffed the whole rooms list
         // even when nothing had changed — skip the UI work entirely then.
         if (rooms == lastRoomsUiSnapshot && ::adapter.isInitialized) {
-            b.emptyChatsBox.visibility = if (rooms.isEmpty()) View.VISIBLE else View.GONE
-            b.rvRooms.visibility = if (rooms.isEmpty()) View.GONE else View.VISIBLE
+            updateRoomsVisibility()
             return
         }
         lastRoomsUiSnapshot = rooms
+        // keep the home-screen widget in sync with what the user sees here
+        // (off the main thread: the widget binder call is not free)
+        lifecycleScope.launch(Dispatchers.IO) {
+            WesalWidgetProvider.refresh(this@MainActivity)
+        }
         // pull any group photos I don't have yet (tiny, cached by room)
         val groupHashes = rooms.filter { it.isGroup }.map { it.roomHash }
             .filter { store.getAvatarEntry("g:" + it) == null }
@@ -898,8 +1223,7 @@ class MainActivity : AppCompatActivity() {
             allRooms = rooms
             applyRoomFilter()
         }
-        b.emptyChatsBox.visibility = if (rooms.isEmpty()) View.VISIBLE else View.GONE
-        b.rvRooms.visibility = if (rooms.isEmpty()) View.GONE else View.VISIBLE
+        updateRoomsVisibility()
         if (store.isPhoneRegistered()) {
             b.tvMyPhoneCard.text = CryptoManager.formatPhonePretty(store.getMyPhoneE164())
         }
@@ -1062,7 +1386,7 @@ class MainActivity : AppCompatActivity() {
                 currentIncomingPair = null
                 didAutoOpenChat = true
                 vibrateGentle()
-                WesalApp.syncBackgroundServiceState(this)
+                WesalApp.refreshDelivery(this)
                 Toast.makeText(this, "تم الاتصال بـ ${hb.hostName} بنجاح 🔒", Toast.LENGTH_SHORT).show()
                 openChat(saved.roomHash)
             }
@@ -1148,6 +1472,7 @@ class MainActivity : AppCompatActivity() {
                 minWidth = 0
                 minimumWidth = 0
                 setPadding(dp(14), dp(4), dp(14), dp(4))
+                Motion.pressable(this)
                 setOnClickListener {
                     isEnabled = false
                     lifecycleScope.launch {
@@ -1221,7 +1546,7 @@ class MainActivity : AppCompatActivity() {
                     currentIncomingPair = null
                     didAutoOpenChat = true
                     pairPollJob?.cancel()
-                    WesalApp.syncBackgroundServiceState(this@MainActivity)
+                    WesalApp.refreshDelivery(this@MainActivity)
                     Toast.makeText(this@MainActivity, "تم الربط مع ${knock.guestName} بنجاح 🔒", Toast.LENGTH_SHORT).show()
                     openChat(saved.roomHash)
                 }
@@ -1253,6 +1578,7 @@ class MainActivity : AppCompatActivity() {
         val dlg = BottomSheetDialog(this)
         val sb = SheetShortPinBinding.inflate(layoutInflater)
         dlg.setContentView(sb.root)
+        Motion.pressAll(sb.root)
 
         val generatedPin = CryptoManager.generateShortPin()
         sb.tvNewPin.text = generatedPin
@@ -1320,6 +1646,7 @@ class MainActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetJoinRoomBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
+        Motion.pressAll(sb.root)
 
         sb.btnPaste.setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -1365,7 +1692,7 @@ class MainActivity : AppCompatActivity() {
                         )
                         isInPairMode = false
                         dialog.dismiss()
-                        WesalApp.syncBackgroundServiceState(this@MainActivity)
+                        WesalApp.refreshDelivery(this@MainActivity)
                         openChat(roomHash)
                     }
                     is ApiResult.Error -> {
@@ -1382,6 +1709,15 @@ class MainActivity : AppCompatActivity() {
 
     // --- Saved Rooms Polling & Options ---
 
+    /**
+     * The safety net of the home screen.
+     *
+     * The list is normally refreshed the moment something moves (the
+     * signal), so this loop only has to catch what the signal missed.
+     * It is only a safety net for missed events: the normal fast-mode
+     * interval is 12 seconds, while balanced and saver modes wait longer.
+     * Data-saver settings extend those intervals further.
+     */
     private fun startHomePolling() {
         homePollJob?.cancel()
         homePollJob = lifecycleScope.launch {
@@ -1389,62 +1725,321 @@ class MainActivity : AppCompatActivity() {
                 try {
                     // Discovers brand-new phone DMs/friends even when the list
                     // is still empty, and refreshes previews/unread counts.
-                    NotificationHelper.pollUnreadAndNotify(this@MainActivity, store)
+                    DeliveryCoordinator.deliverNow(this@MainActivity, store)
+                    syncRemovedFriends()
                     refreshRoomsUi()
                     refreshStatuses()
                     // Away replies are inserted by the server itself now.
                 } catch (_: Throwable) {
                 }
                 // Data saver also slows the home poll down.
-                delay(if (store.isDataSaver()) 20_000L else AppConfig.HOME_SYNC_MS)
+                delay(DeliveryPolicy.homeIntervalMs(store.isDataSaver(), store.getSyncSpeed()))
             }
         }
     }
 
+    // --- The preferences of the account ---
+    private var pushingAccountSettings = false
+
+    /** Saves the preferences of this phone in the account. */
+    private fun pushAccountSettings() {
+        if (pushingAccountSettings) return
+        if (!store.isPhoneRegistered()) return
+        pushingAccountSettings = true
+        lifecycleScope.launch {
+            try {
+                SupabaseApi.setAccountSettings(
+                    store.getMyPhoneHash(),
+                    store.getAuthTokenHash(),
+                    AccountSettings.collect(store)
+                )
+            } catch (_: Throwable) {
+                // Offline: the next change (or the next start) tries
+                // again.
+            } finally {
+                pushingAccountSettings = false
+            }
+        }
+    }
+
+    /** Takes the preferences of the account and applies them here. */
+    private fun pullAccountSettings() {
+        if (!store.isPhoneRegistered()) return
+        lifecycleScope.launch {
+            when (val res = SupabaseApi.getAccountSettings(store.getMyPhoneHash(), store.getAuthTokenHash())) {
+                is ApiResult.Success -> {
+                    val changed = AccountSettings.apply(store, res.data)
+                    // The look of the app may have changed (the dark
+                    // mode), so the screen is rebuilt — but only for
+                    // that, so the app never restarts itself in a loop.
+                    if (changed.contains(AccountSettings.KEY_DARK_MODE)) {
+                        recreate()
+                    }
+                }
+                is ApiResult.Error -> Unit
+            }
+        }
+    }
+
+    /**
+     * The friends that were removed on another device of mine: they
+     * stay out of every list here as well.
+     */
+    private var lastRemovedSyncAtMs = 0L
+
+    private fun syncRemovedFriends() {
+        if (!store.isPhoneRegistered()) return
+        val now = System.currentTimeMillis()
+        // Once every two minutes is enough: the removal is rare, and
+        // the list of the friends is not on the hot path.
+        if (now - lastRemovedSyncAtMs < 120_000L) return
+        lastRemovedSyncAtMs = now
+        lifecycleScope.launch {
+            when (val res = SupabaseApi.listRemovedFriends(store.getMyPhoneHash(), store.getAuthTokenHash())) {
+                is ApiResult.Success -> {
+                    var changed = false
+                    for (hash in res.data) {
+                        if (!store.isRemovedFriend(hash)) {
+                            store.addRemovedFriend(hash)
+                            changed = true
+                        }
+                    }
+                    if (changed) refreshRoomsUi()
+                }
+                is ApiResult.Error -> Unit
+            }
+        }
+    }
+
+    /** Last fold-out time: rapid successive archives skip the animation. */
+    private var lastFoldMs: Long = 0L
+
+    /** Only one archive Snackbar at a time — a new one replaces the old. */
+    private var archiveSnackbar: com.google.android.material.snackbar.Snackbar? = null
+
+    private fun toggleArchiveRoom(room: SavedRoom) {
+        val nowArchived = !room.archived
+        val applyChange = {
+            store.updateRoom(room.roomHash) { it.copy(archived = nowArchived) }
+            lastRoomsUiSnapshot = null
+            refreshRoomsUi()
+            if (nowArchived) {
+                // Archiving always offers an immediate way back; a new
+                // archive Snackbar dismisses the previous one (no pile-up).
+                archiveSnackbar?.dismiss()
+                archiveSnackbar = com.google.android.material.snackbar.Snackbar.make(
+                    b.rvRooms,
+                    "اتأرشفت «${room.effectiveTitle()}» 📥",
+                    com.google.android.material.snackbar.Snackbar.LENGTH_LONG
+                ).setAction("تراجع") {
+                    store.updateRoom(room.roomHash) { it.copy(archived = false) }
+                    lastRoomsUiSnapshot = null
+                    refreshRoomsUi()
+                }
+                archiveSnackbar?.show()
+            } else {
+                Toast.makeText(this, "رجعت لقائمة المحادثات 📤", Toast.LENGTH_SHORT).show()
+            }
+        }
+        // Archiving folds the paper away first («الطي» fold-lite);
+        // unarchiving stays instant. Bursts (<500 ms apart) skip the
+        // fold so successive archives don't shake the list.
+        if (nowArchived && ::adapter.isInitialized) {
+            val nowMs = System.currentTimeMillis()
+            val pos = adapter.currentList.indexOfFirst { it.roomHash == room.roomHash }
+            val rowView = if (pos >= 0) {
+                b.rvRooms.findViewHolderForAdapterPosition(pos)?.itemView
+            } else {
+                null
+            }
+            if (rowView != null && nowMs - lastFoldMs >= 500L) {
+                lastFoldMs = nowMs
+                adapter.playFoldOut(rowView) { applyChange() }
+                return
+            }
+        }
+        applyChange()
+    }
+
+    /**
+     * 📥 Arches EVERY conversation at once.
+     *
+     * Nothing is deleted: the conversations move to the archived list,
+     * and the screen goes back to the normal (not archived) list so the
+     * user is not left staring at an empty screen wondering what
+     * happened.
+     */
+    private fun archiveAllChats(count: Int) {
+        val rooms = store.getRooms().filter { !it.archived }
+        if (rooms.isEmpty()) {
+            Toast.makeText(this, "كل المحادثات مؤرشفة بالفعل 📥", Toast.LENGTH_SHORT).show()
+            return
+        }
+        for (r in rooms) {
+            store.updateRoom(r.roomHash) { it.copy(archived = true) }
+        }
+        // The list mode goes back to the normal conversations: after a
+        // bulk archive the archived view would be the only thing on
+        // screen, and that is not what "archive" meant.
+        showingArchivedRooms = false
+        lastRoomsUiSnapshot = null
+        refreshRoomsUi()
+        archiveSnackbar?.dismiss()
+        archiveSnackbar = com.google.android.material.snackbar.Snackbar.make(
+            b.rvRooms,
+            "اتأرشفت $count محادثة 📥",
+            com.google.android.material.snackbar.Snackbar.LENGTH_LONG
+        ).setAction("تراجع") {
+            for (r in rooms) {
+                store.updateRoom(r.roomHash) { it.copy(archived = false) }
+            }
+            lastRoomsUiSnapshot = null
+            refreshRoomsUi()
+        }
+        archiveSnackbar?.show()
+    }
+
     private fun showRoomOptionsDialog(room: SavedRoom) {
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
         if (!room.isGroup && room.partnerPhoneHash.isNotBlank()) {
             val custom = store.getCustomName(room.partnerPhoneHash)
-            MaterialAlertDialogBuilder(this)
-                .setTitle(room.effectiveTitle())
-                .setItems(arrayOf("✏️ تسمية الصديق باسم من عندي", "🙈 إخفاء المحادثة والصديق", if (store.isChatLocked(room.roomHash)) "🔓 فك قفل المحادثة" else "🔒 قفل المحادثة برمز سري", "🔐 معلومات التشفير", "🚪 مغادرة وحذف المحادثة")) { _, which ->
-                    when (which) {
-                        0 -> promptRenameFriend(room, custom)
-                        1 -> {
-                            store.setHiddenContact(room.partnerPhoneHash, true)
-                            applyRoomFilter()
-                            Toast.makeText(this, "اتخفت 🙈 — هتلاقيها في الأصدقاء ← المخفيين (برمزك السري)", Toast.LENGTH_LONG).show()
-                        }
-                        2 -> {
-                            val nowLocked = !store.isChatLocked(room.roomHash)
-                            store.setChatLocked(room.roomHash, nowLocked)
-                            if (nowLocked) store.unlockedSessionChats.remove(room.roomHash)
-                            Toast.makeText(this, if (nowLocked) "المحادثة بقت مقفلة 🔒" else "اتفتح القفل 🔓", Toast.LENGTH_SHORT).show()
-                        }
-                        3 -> showAutoPairedInfoDialog(room)
-                        4 -> confirmLeaveRoom(room)
-                    }
-                }
-                .show()
+            actions += "✏️  تسمية الصديق باسم من عندي" to { promptRenameFriend(room, custom) }
+            actions += "🙈  إخفاء المحادثة والصديق" to {
+                store.setHiddenContact(room.partnerPhoneHash, true)
+                applyRoomFilter()
+                Toast.makeText(this, "اتخفت 🙈 — هتلاقيها في الأصدقاء ← المخفيين (برمزك السري)", Toast.LENGTH_LONG).show()
+            }
+            appendLockAndPinActions(room, actions)
+            actions += "🔐  معلومات التشفير" to { showAutoPairedInfoDialog(room) }
+            actions += (if (room.archived) "📤  إلغاء أرشفة المحادثة" else "📥  أرشفة المحادثة") to { toggleArchiveRoom(room) }
+            actions += "🚪  مغادرة وحذف المحادثة" to { confirmLeaveRoom(room) }
         } else if (room.isAutoPaired()) {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(room.effectiveTitle())
-                .setItems(arrayOf("🔒 معلومات التشفير", "🚪 مغادرة وحذف المحادثة")) { _, which ->
-                    if (which == 0) showAutoPairedInfoDialog(room)
-                    else confirmLeaveRoom(room)
-                }
-                .show()
+            appendLockAndPinActions(room, actions)
+            actions += "🔐  معلومات التشفير" to { showAutoPairedInfoDialog(room) }
+            actions += (if (room.archived) "📤  إلغاء أرشفة المحادثة" else "📥  أرشفة المحادثة") to { toggleArchiveRoom(room) }
+            actions += "🚪  مغادرة وحذف المحادثة" to { confirmLeaveRoom(room) }
         } else {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(room.effectiveTitle())
-                .setItems(arrayOf("عرض / نسخ كود المحادثة", "مشاركة الدعوة", "مغادرة وحذف المحادثة")) { _, which ->
-                    when (which) {
-                        0 -> showLegacyShareDialog(room)
-                        1 -> shareInvite(room)
-                        2 -> confirmLeaveRoom(room)
-                    }
-                }
-                .show()
+            appendLockAndPinActions(room, actions)
+            actions += "🔑  عرض / نسخ كود المحادثة" to { showLegacyShareDialog(room) }
+            actions += "📨  مشاركة الدعوة" to { shareInvite(room) }
+            actions += (if (room.archived) "📤  إلغاء أرشفة المحادثة" else "📥  أرشفة المحادثة") to { toggleArchiveRoom(room) }
+            actions += "🚪  مغادرة وحذف المحادثة" to { confirmLeaveRoom(room) }
         }
+        showRoomActionSheet(room.effectiveTitle(), actions)
+    }
+
+    private fun appendLockAndPinActions(room: SavedRoom, actions: MutableList<Pair<String, () -> Unit>>) {
+        actions += (if (store.isChatLocked(room.roomHash)) "🔓  فك قفل المحادثة" else "🔒  قفل المحادثة برمز سري") to {
+            if (store.isChatLocked(room.roomHash)) {
+                ChatLockManager.unlockChat(this, store, room.roomHash) {
+                    store.setChatLocked(room.roomHash, false)
+                    applyRoomFilter()
+                    Toast.makeText(this, "اتفتح القفل 🔓", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                ChatLockManager.lockChat(this, store, room.roomHash) {
+                    applyRoomFilter()
+                    Toast.makeText(this, "المحادثة بقت مقفلة 🔒", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        actions += (if (store.isChatPinned(room.roomHash)) "📌  إلغاء تثبيت المحادثة" else "📌  تثبيت المحادثة") to {
+            val pinned = !store.isChatPinned(room.roomHash)
+            store.setChatPinned(room.roomHash, pinned)
+            applyRoomFilter()
+            Toast.makeText(this, if (pinned) "اتثبتت فوق 📌" else "اتشالت التثبيت", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Colored, separated action cards keep a long-press menu legible on every theme. */
+    private fun showRoomActionSheet(title: String, actions: List<Pair<String, () -> Unit>>) {
+        val dialog = BottomSheetDialog(this)
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(24))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF15111F.toInt())
+                cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f)
+                setStroke(dp(1), 0xFF423454.toInt())
+            }
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(2), dp(4), dp(12))
+        }
+        header.addView(TextView(this).apply {
+            text = title
+            textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        header.addView(TextView(this).apply {
+            text = "اختار الإجراء المناسب للمحادثة"
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+            setPadding(0, dp(3), 0, 0)
+        })
+        panel.addView(header)
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        actions.forEachIndexed { index, (label, action) ->
+            if (index > 0) {
+                list.addView(View(this).apply {
+                    setBackgroundColor(0xFF31263E.toInt())
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                        setMargins(dp(12), dp(1), dp(12), dp(7))
+                    }
+                })
+            }
+            val danger = label.startsWith("🚪")
+            val card = com.google.android.material.card.MaterialCardView(this).apply {
+                radius = dp(15).toFloat()
+                cardElevation = dp(2).toFloat()
+                strokeWidth = dp(1)
+                strokeColor = if (danger) 0xFF9F425E.toInt() else 0xFF55416F.toInt()
+                setCardBackgroundColor(if (danger) 0xFF2D1724.toInt() else 0xFF211A2D.toInt())
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply {
+                    setMargins(0, 0, 0, dp(5))
+                }
+            }
+            val text = TextView(this).apply {
+                this.text = label
+                gravity = Gravity.CENTER_VERTICAL
+                textSize = 14.5f
+                setTextColor(if (danger) 0xFFFF9AAE.toInt() else ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                setPadding(dp(16), 0, dp(16), 0)
+                layoutParams = android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+            card.addView(text)
+            Motion.pressable(card)
+            card.setOnClickListener {
+                dialog.dismiss()
+                action()
+            }
+            list.addView(card)
+        }
+        scroll.addView(list)
+        panel.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(440)))
+        dialog.setContentView(panel)
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialog.behavior.skipCollapsed = true
+            dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+            Motion.enterScreen(panel)
+        }
+        dialog.show()
     }
 
     private fun promptRenameFriend(room: SavedRoom, current: String) {
@@ -1509,6 +2104,7 @@ class MainActivity : AppCompatActivity() {
         }
         db.btnShareInvite.setOnClickListener { shareInvite(room) }
         dlg.show()
+        Motion.adorn(dlg)
     }
 
     private fun shareInvite(room: SavedRoom) {
@@ -1533,7 +2129,7 @@ class MainActivity : AppCompatActivity() {
                     SupabaseApi.leaveRoom(room.roomHash, store.getOrCreateDeviceId())
                     store.deleteRoom(room.roomHash)
                     NotificationHelper.cancelRoomNotification(this@MainActivity, room.roomHash)
-                    WesalApp.syncBackgroundServiceState(this@MainActivity)
+                    WesalApp.refreshDelivery(this@MainActivity)
                     updateActiveView()
                     Toast.makeText(this@MainActivity, "تمت المغادرة بنجاح", Toast.LENGTH_SHORT).show()
                 }
@@ -1548,6 +2144,9 @@ class MainActivity : AppCompatActivity() {
             maybeAutoSyncContacts(force = true, showToast = true)
             return
         }
+        // The phonebook was already matched before (the user did this
+        // already): asking again is the noise the user complained about.
+        if (store.getLastContactsSyncMs() > 0L) return
         MaterialAlertDialogBuilder(this)
             .setTitle("لاقي أصدقاءك فوراً ✨")
             .setMessage("هنطابق أرقام جهات اتصالك (بعد تشفيرها SHA-256 على جهازك) ونظهرلك مين من صحابك على وصال — من غير ما تبحث عن حد يدوياً.")
@@ -1606,17 +2205,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var lastSuggestionsSnapshot: List<ContactMatch>? = null
+
     private fun renderFriendSuggestions(matches: List<ContactMatch>) {
         if (!::b.isInitialized) return
         val existing = store.getRooms().map { it.partnerPhoneHash }.toSet()
         val fresh = matches.filter {
-            it.user.phoneHash !in existing && !it.user.blockedMe && it.user.identityPubSpki.isNotBlank()
+            it.user.phoneHash !in existing && !it.user.blockedMe && it.user.identityPubSpki.isNotBlank() &&
+                // A friend that was removed for good is not suggested
+                // any more.
+                !store.isRemovedFriend(it.user.phoneHash)
         }
         if (fresh.isEmpty()) {
             b.friendsSuggestionsBox.visibility = View.GONE
+            lastSuggestionsSnapshot = emptyList()
             return
         }
         b.friendsSuggestionsBox.visibility = View.VISIBLE
+        // The home poll runs every 8s — re-inflating the same rows each time
+        // is wasted work on the main thread.
+        if (fresh == lastSuggestionsSnapshot) return
+        lastSuggestionsSnapshot = fresh
         b.suggestionsList.removeAllViews()
         for (match in fresh) {
             val view = layoutInflater.inflate(R.layout.item_contact_match, b.suggestionsList, false)
@@ -1673,540 +2282,48 @@ class MainActivity : AppCompatActivity() {
         if (!force && nowMs - lastStatusRefreshMs < if (store.isDataSaver()) 300_000L else 30_000L) return
         lastStatusRefreshMs = nowMs
         if (!store.isPhoneRegistered()) {
-            renderStatusRow()
+            updateStatusBadge()
             return
         }
         lifecycleScope.launch {
-            val res = SupabaseApi.listStatuses(store.getMyPhoneHash(), store.getAuthTokenHash())
-            if (res is ApiResult.Success) {
-                // Cache any changed status-owner avatars (versioned, tiny)
-                val staleOwners = res.data.filter { post ->
-                    post.ownerAvatarVer > 0L &&
-                        post.ownerAvatarVer > (store.getAvatarEntry(post.ownerHash)?.first ?: 0L)
-                }.map { it.ownerHash }.distinct()
-                if (staleOwners.isNotEmpty()) {
-                    val av = SupabaseApi.getAvatars(store.getMyPhoneHash(), store.getAuthTokenHash(), staleOwners)
-                    if (av is ApiResult.Success) {
-                        for (info in av.data) store.putAvatarEntry(info.phoneHash, info.avatarVer, info.avatarB64)
-                    }
+            val refreshed = StatusRepository.refresh(store)
+            // Cache any changed status-owner avatars (versioned, tiny)
+            val staleOwners = refreshed.posts.filter { post ->
+                post.ownerAvatarVer > 0L &&
+                    post.ownerAvatarVer > (store.getAvatarEntry(post.ownerHash)?.first ?: 0L)
+            }.map { it.ownerHash }.distinct()
+            if (staleOwners.isNotEmpty()) {
+                val av = SupabaseApi.getAvatars(store.getMyPhoneHash(), store.getAuthTokenHash(), staleOwners)
+                if (av is ApiResult.Success) {
+                    for (info in av.data) store.putAvatarEntry(info.phoneHash, info.avatarVer, info.avatarB64)
                 }
-                val grouped = LinkedHashMap<String, MutableList<StatusBundle>>()
-                val names = HashMap<String, String>()
-                val nowMs = System.currentTimeMillis()
-                for (post in res.data) {
-                    if (post.expiresAtMs in 1..nowMs) continue
-                    val content = decryptStatus(post) ?: continue
-                    grouped.getOrPut(post.ownerHash) { ArrayList() }.add(StatusBundle(post, content))
-                    names[post.ownerHash] = post.ownerName
-                }
-                val myHash = store.getMyPhoneHash()
-                val owners = grouped.entries.map { (hash, items) ->
-                    OwnerStatuses(
-                        ownerHash = hash,
-                        ownerName = names[hash].orEmpty().ifBlank { "صديق" },
-                        mine = hash == myHash,
-                        items = items.sortedBy { it.post.createdAtMs }
-                    )
-                }.sortedWith(compareByDescending<OwnerStatuses> { it.mine }.thenByDescending { it.items.maxOfOrNull { b -> b.post.createdAtMs } ?: 0L })
-                statusOwners = owners
-                StatusRepository.owners = owners
             }
-            renderStatusRow()
+            statusOwners = refreshed.owners
+            StatusRepository.owners = refreshed.owners
+            updateStatusBadge()
         }
     }
 
-    private fun decryptStatus(post: StatusPost): StatusContent? = try {
-        val identity = store.getOrCreateIdentityEcdhPair()
-        val myHash = store.getMyPhoneHash()
-        val dmRoom = CryptoManager.deriveDmRoomHash(myHash, post.ownerHash)
-        val ownerPub = post.ownerPubSpki.ifBlank { identity.publicSpkiB64 }
-        val pairSecret = CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, ownerPub, dmRoom)
-        val secret = CryptoManager.decryptString(post.wrappedKeyEnc, CryptoManager.deriveAesKey(pairSecret, dmRoom))
-        if (secret == null) {
-            null
-        } else {
-            val plain = CryptoManager.decryptString(post.payloadEnc, CryptoManager.deriveAesKey(secret, post.keySalt))
-            if (plain == null) null else StatusContent.fromJson(org.json.JSONObject(plain))
-        }
-    } catch (_: Throwable) {
-        null
-    }
-
-    private fun renderStatusRow() {
+    /**
+     * The little red number on the «الحالة» tab: how many friends have
+     * a status you have not watched yet.
+     */
+    private fun updateStatusBadge() {
         if (!::b.isInitialized) return
-        b.statusList.removeAllViews()
-        val density = resources.displayMetrics.density
-        fun dp(v: Int) = (v * density).toInt()
-
-        // My status circle (always first)
-        val myItems = statusOwners.firstOrNull { it.mine }
-        val myCircle = buildStatusCircle(
-            label = "حالتك",
-            seed = store.getMyPhoneHash().ifBlank { "me" },
-            letter = store.getDisplayName().trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و",
-            hasStatus = myItems != null,
-            isMine = true
-        ) {
-            if (myItems != null) openStatusViewer(myItems.ownerHash) else showPostStatusSheet()
-        }
-        myCircle.setOnLongClickListener {
-            showStatusArchive()
-            true
-        }
-        b.statusList.addView(myCircle)
-
-        // Unseen stories first (bright ring), watched ones after (grey ring)
-        val others = statusOwners.filter { !it.mine }
-            .sortedBy { if (store.isStatusOwnerSeen(it.ownerHash)) 1 else 0 }
-        for (owner in others) {
-            val circle = buildStatusCircle(
-                label = owner.ownerName,
-                seed = owner.ownerHash,
-                letter = owner.ownerName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و",
-                hasStatus = true,
-                isMine = false,
-                seen = store.isStatusOwnerSeen(owner.ownerHash)
-            ) { openStatusViewer(owner.ownerHash) }
-            b.statusList.addView(circle)
-        }
-    }
-
-    private fun buildStatusCircle(
-        label: String,
-        seed: String,
-        letter: String,
-        hasStatus: Boolean,
-        isMine: Boolean,
-        seen: Boolean = false,
-        onClick: () -> Unit
-    ): View {
-        val density = resources.displayMetrics.density
-        fun dp(v: Int) = (v * density).toInt()
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = android.view.Gravity.CENTER_HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(dp(72), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = dp(10)
-            }
-            setOnClickListener { onClick() }
-        }
-        val frame = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(62), dp(62))
-        }
-        if (hasStatus) {
-            frame.addView(View(this).apply {
-                layoutParams = FrameLayout.LayoutParams(dp(62), dp(62))
-                // WhatsApp-style: bright ring = unseen, grey ring = already watched
-                setBackgroundResource(if (seen) R.drawable.bg_status_ring_seen else R.drawable.bg_status_ring)
-            })
-        }
-        val avatar = TextView(this).apply {
-            text = letter
-            textSize = 22f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            gravity = android.view.Gravity.CENTER
-            setTextColor(android.graphics.Color.WHITE)
-            setBackgroundResource(R.drawable.bg_avatar_circle)
-            layoutParams = FrameLayout.LayoutParams(dp(54), dp(54), android.view.Gravity.CENTER)
-        }
-        UiKit.avatarGradient(avatar, seed)
-        frame.addView(avatar)
-        val circlePhoto = when {
-            isMine && store.hasProfilePhoto() ->
-                runCatching { android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath) }.getOrNull()
-            else -> store.avatarBitmap(seed)
-        }
-        if (circlePhoto != null) {
-            val bmp = circlePhoto
-            run {
-                val photo = com.google.android.material.imageview.ShapeableImageView(this).apply {
-                    setImageBitmap(bmp)
-                    scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-                    shapeAppearanceModel = shapeAppearanceModel.toBuilder()
-                        .setAllCorners(
-                            com.google.android.material.shape.CornerFamily.ROUNDED,
-                            dp(27).toFloat()
-                        )
-                        .build()
-                    layoutParams = FrameLayout.LayoutParams(dp(54), dp(54), android.view.Gravity.CENTER)
-                }
-                frame.addView(photo)
-            }
-        }
-        if (isMine) {
-            frame.addView(TextView(this).apply {
-                text = "+"
-                textSize = 14f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                gravity = android.view.Gravity.CENTER
-                setTextColor(android.graphics.Color.WHITE)
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(ContextCompat.getColor(this@MainActivity, R.color.accent_pink))
-                    setStroke(dp(2), android.graphics.Color.WHITE)
-                }
-                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), android.view.Gravity.BOTTOM or android.view.Gravity.END)
-                setOnClickListener { showPostStatusSheet() }
-            })
-        }
-        container.addView(frame)
-        container.addView(TextView(this).apply {
-            text = label
-            textSize = 11f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            gravity = android.view.Gravity.CENTER
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
-            layoutParams = LinearLayout.LayoutParams(dp(68), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(4)
-            }
-        })
-        return container
-    }
-
-    private fun openStatusViewer(ownerHash: String) {
-        startActivity(
-            Intent(this, StatusViewerActivity::class.java)
-                .putExtra(StatusViewerActivity.EXTRA_OWNER_HASH, ownerHash)
+        val unseen = StatusFeed.unseenCount(
+            myHash = store.getMyPhoneHash(),
+            owners = statusOwners,
+            isSeen = { store.isStatusOwnerSeen(it) }
         )
-        overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-    }
-
-    private fun showPostStatusSheet() {
-        if (!store.isPhoneRegistered()) {
-            Toast.makeText(this, "سجّل برقم الهاتف أولاً", Toast.LENGTH_SHORT).show()
-            return
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("إضافة حالة ✨")
-            .setItems(arrayOf("✍️ حالة نصية", "🖼️ صورة من المعرض", "📸 صورة بالكاميرا", "🎬 فيديو قصير", "🎵 أغنية برابط", "🎞️ GIF مضحك")) { _, which ->
-                when (which) {
-                    0 -> showTextStatusDialog()
-                    5 -> GifPicker.show(this) { bytes ->
-                        askStatusCaption(
-                            StatusContent(
-                                kind = "photo",
-                                mediaBase64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),
-                                mediaMime = "image/gif"
-                            )
-                        )
-                    }
-                    2 -> statusCameraLauncher.launch(Intent(this, CameraActivity::class.java))
-                    1 -> try {
-                        statusPhotoPicker.launch(
-                            androidx.activity.result.PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.ImageOnly
-                            )
-                        )
-                    } catch (_: Throwable) {
-                        Toast.makeText(this, "تعذر فتح المعرض", Toast.LENGTH_SHORT).show()
-                    }
-                    3 -> try {
-                        statusVideoPicker.launch(
-                            androidx.activity.result.PickVisualMediaRequest(
-                                ActivityResultContracts.PickVisualMedia.VideoOnly
-                            )
-                        )
-                    } catch (_: Throwable) {
-                        Toast.makeText(this, "تعذر فتح المعرض", Toast.LENGTH_SHORT).show()
-                    }
-                    else -> showMusicStatusDialog()
-                }
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    private fun showTextStatusDialog() {
-        val input = EditText(this).apply {
-            hint = "اكتب حالتك... ✍️"
-            minLines = 2
-            maxLines = 5
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
-            addView(input)
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("حالة نصية ✍️")
-            .setView(container)
-            .setPositiveButton("التالي") { _, _ ->
-                val text = input.text?.toString()?.trim().orEmpty()
-                if (text.isBlank()) {
-                    Toast.makeText(this, "اكتب حاجة الأول", Toast.LENGTH_SHORT).show()
-                } else {
-                    askStatusAudience(StatusContent(kind = "text", text = text))
-                }
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    private fun showMusicStatusDialog() {
-        val linkInput = EditText(this).apply {
-            hint = "رابط الأغنية (يوتيوب/ساوند كلاود/mp3)"
-            setSingleLine(true)
-            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
-            textDirection = View.TEXT_DIRECTION_LTR
-        }
-        val captionInput = EditText(this).apply {
-            hint = "اكتب حاجة مع الأغنية (اختياري) 🎧"
-            setSingleLine(false)
-            maxLines = 2
-        }
-        val appSearchBtn = com.google.android.material.button.MaterialButton(this).apply {
-            text = "🎧 بحث أغاني داخل التطبيق"
-            setOnClickListener {
-                MusicPicker.show(this@MainActivity) { track ->
-                    linkInput.setText(track.previewUrl)
-                    captionInput.setText("🎵 ${track.name} — ${track.artist}")
-                }
-            }
-        }
-        val searchBtn = com.google.android.material.button.MaterialButton(this).apply {
-            text = "🔍 ابحث عن أغنية على يوتيوب"
-            setOnClickListener {
-                val q = captionInput.text?.toString()?.trim().orEmpty()
-                try {
-                    startActivity(
-                        Intent(
-                            Intent.ACTION_VIEW,
-                            android.net.Uri.parse(
-                                "https://www.youtube.com/results?search_query=" +
-                                    android.net.Uri.encode(q.ifBlank { "أغاني" })
-                            )
-                        )
-                    )
-                } catch (_: Throwable) {
-                }
-            }
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
-            addView(linkInput)
-            addView(captionInput)
-            addView(appSearchBtn)
-            addView(searchBtn)
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("حالة موسيقية 🎵")
-            .setView(container)
-            .setPositiveButton("التالي") { _, _ ->
-                val url = linkInput.text?.toString()?.trim().orEmpty()
-                if (url.isBlank() || !url.startsWith("http")) {
-                    Toast.makeText(this, "حط رابط أغنية صحيح", Toast.LENGTH_SHORT).show()
-                } else {
-                    askStatusAudience(
-                        StatusContent(
-                            kind = "music",
-                            text = captionInput.text?.toString()?.trim().orEmpty(),
-                            musicUrl = url
-                        )
-                    )
-                }
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    /** Optional caption written on top of a photo/video status. */
-    private fun askStatusCaption(content: StatusContent) {
-        val input = EditText(this).apply {
-            hint = "اكتب كلام على الحالة (اختياري) ✍️"
-            setSingleLine(false)
-            maxLines = 3
-        }
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
-            addView(input)
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("✍️ كلام على الحالة؟")
-            .setView(container)
-            .setPositiveButton("متابعة") { _, _ ->
-                val caption = input.text?.toString()?.trim().orEmpty()
-                askStatusAudience(if (caption.isBlank()) content else content.copy(text = caption))
-            }
-            .setNegativeButton("من غير كلام") { _, _ -> askStatusAudience(content) }
-            .show()
-    }
-
-    /** Who can see this status? Keys are only wrapped for the chosen audience. */
-    private fun askStatusAudience(content: StatusContent) {
-        val (mode, _) = store.getStatusAudience()
-        val items = arrayOf(
-            "🌍 كل أصدقائي" + if (mode == "all") " ✓" else "",
-            "👥 ناس معينة بس..." + if (mode == "only") " ✓" else "",
-            "🚫 الكل إلا ناس معينة..." + if (mode == "except") " ✓" else ""
-        )
-        MaterialAlertDialogBuilder(this)
-            .setTitle("👁 مين يشوف الحالة؟")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> {
-                        store.setStatusAudience("all", emptySet())
-                        askStatusDuration(content)
-                    }
-                    1 -> pickStatusAudiencePeople(content, "only")
-                    2 -> pickStatusAudiencePeople(content, "except")
-                }
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    private fun pickStatusAudiencePeople(content: StatusContent, mode: String) {
-        // candidate friends: my DM partners (hash -> display name)
-        val people = LinkedHashMap<String, String>()
-        for (room in store.getRooms()) {
-            if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && !room.blockedMe) {
-                people[room.partnerPhoneHash] = store.getCustomName(room.partnerPhoneHash).ifBlank { room.effectiveTitle() }
-            }
-        }
-        if (people.isEmpty()) {
-            Toast.makeText(this, "مفيش أصدقاء لسه تختار منهم", Toast.LENGTH_SHORT).show()
-            store.setStatusAudience("all", emptySet())
-            askStatusDuration(content)
-            return
-        }
-        val hashes = people.keys.toList()
-        val names = people.values.toTypedArray()
-        val (_, current) = store.getStatusAudience()
-        val checked = BooleanArray(hashes.size) { current.contains(hashes[it]) }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(if (mode == "only") "👥 مين يشوف؟" else "🚫 مين مييشوفش؟")
-            .setMultiChoiceItems(names, checked) { _, which, isChecked -> checked[which] = isChecked }
-            .setPositiveButton("تمام") { _, _ ->
-                val selected = hashes.filterIndexed { i, _ -> checked[i] }.toSet()
-                store.setStatusAudience(mode, selected)
-                askStatusDuration(content)
-            }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    private fun askStatusDuration(content: StatusContent) {
-        val labels = arrayOf("12 ساعة ⏳", "24 ساعة ⏳", "48 ساعة ⏳")
-        val hours = intArrayOf(12, 24, 48)
-        MaterialAlertDialogBuilder(this)
-            .setTitle("الحالة هتفضل قد إيه؟")
-            .setItems(labels) { _, which -> uploadStatus(content, hours[which]) }
-            .setNegativeButton("إلغاء", null)
-            .show()
-    }
-
-    private fun uploadStatus(content: StatusContent, hours: Int) {
-        val myHash = store.getMyPhoneHash()
-        Toast.makeText(this, "جاري نشر الحالة... ✨", Toast.LENGTH_SHORT).show()
-        lifecycleScope.launch {
-            try {
-                val identity = store.getOrCreateIdentityEcdhPair()
-                val secret = CryptoManager.generateGroupSecret()
-                val keySalt = "wesal:status:" + UUID.randomUUID().toString()
-                val payloadEnc = withContext(Dispatchers.Default) {
-                    CryptoManager.encryptString(content.toJson(), CryptoManager.deriveAesKey(secret, keySalt))
-                }
-
-                val friends = LinkedHashMap<String, String>()
-                for (room in store.getRooms()) {
-                    if (room.isPhoneDm() && room.partnerPubSpki.isNotBlank() && !room.blockedMe) {
-                        friends[room.partnerPhoneHash] = room.partnerPubSpki
-                    }
-                }
-                for (m in store.getFriendSuggestions()) {
-                    if (m.user.identityPubSpki.isNotBlank()) {
-                        friends[m.user.phoneHash] = m.user.identityPubSpki
-                    }
-                }
-                // status privacy: keys are wrapped ONLY for the chosen audience
-                val (audMode, audSet) = store.getStatusAudience()
-                if (audMode == "only") {
-                    friends.keys.retainAll(audSet)
-                } else if (audMode == "except") {
-                    friends.keys.removeAll(audSet)
-                }
-
-                val keys = ArrayList<StatusKeyInput>()
-                suspend fun wrapFor(viewerHash: String, pubSpki: String): StatusKeyInput? =
-                    withContext(Dispatchers.Default) {
-                        try {
-                            val dmRoom = CryptoManager.deriveDmRoomHash(myHash, viewerHash)
-                            val pairSecret = CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, pubSpki, dmRoom)
-                            StatusKeyInput(viewerHash, CryptoManager.encryptString(secret, CryptoManager.deriveAesKey(pairSecret, dmRoom)))
-                        } catch (_: Throwable) {
-                            null
-                        }
-                    }
-                wrapFor(myHash, identity.publicSpkiB64)?.let { keys.add(it) }
-                for ((hash, pub) in friends) {
-                    if (hash == myHash) continue
-                    wrapFor(hash, pub)?.let { keys.add(it) }
-                }
-
-                val res = SupabaseApi.postStatus(myHash, store.getAuthTokenHash(), payloadEnc, keySalt, hours, keys)
-                withContext(Dispatchers.Main) {
-                    if (res is ApiResult.Success) {
-                        store.addStatusArchive(content.kind, content.text, System.currentTimeMillis())
-                        Toast.makeText(this@MainActivity, "تم نشر حالتك ✓ هتختفي بعد $hours ساعة", Toast.LENGTH_SHORT).show()
-                        refreshStatuses(force = true)
-                    } else {
-                        Toast.makeText(this@MainActivity, "تعذر نشر الحالة", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (e: Throwable) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, "تعذر نشر الحالة: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
-            }
+        if (unseen > 0) {
+            b.bottomNav.tvStatusBadge.text = if (unseen > 99) "99+" else unseen.toString()
+            b.bottomNav.tvStatusBadge.visibility = View.VISIBLE
+        } else {
+            b.bottomNav.tvStatusBadge.visibility = View.GONE
         }
     }
 
     /** My past statuses (kept locally after they expire from the server). */
-    private fun showStatusArchive() {
-        val entries = store.getStatusArchive()
-        if (entries.isEmpty()) {
-            Toast.makeText(this, "أرشيف حالاتك فاضي — أي حالة تنشرها هتتحفظ هنا بعد ما تخلص 🗂", Toast.LENGTH_LONG).show()
-            return
-        }
-        val labels = entries.map { (kind, text, at) ->
-            val icon = when (kind) {
-                "photo" -> "📷"
-                "video" -> "🎬"
-                "music" -> "🎵"
-                else -> "✍️"
-            }
-            val body = text.replace("\n", " ").take(50).ifBlank { "حالة" }
-            val whenText = if (at > 0) TimeFormatter.formatRoomListTime(at) else ""
-            "$icon $body  ·  $whenText"
-        }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle("🗂 أرشيف حالاتي (${entries.size})")
-            .setItems(labels) { _, which ->
-                val (kind, text, _) = entries[which]
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("حالة سابقة")
-                    .setMessage(
-                        when (kind) {
-                            "photo" -> "📷 صورة" + if (text.isNotBlank()) "\n\n$text" else ""
-                            "video" -> "🎬 فيديو" + if (text.isNotBlank()) "\n\n$text" else ""
-                            "music" -> "🎵 أغنية\n$text"
-                            else -> text.ifBlank { "✍️ حالة نصية" }
-                        }
-                    )
-                    .setPositiveButton("تمام", null)
-                    .show()
-            }
-            .setNeutralButton("🗑 مسح الأرشيف") { _, _ ->
-                store.clearStatusArchive()
-                Toast.makeText(this, "اتمسح الأرشيف", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("إغلاق", null)
-            .show()
-    }
-
     private fun showCreateGroupSheet() {
         if (!store.isPhoneRegistered()) {
             Toast.makeText(this, "سجّل برقم الهاتف أولاً", Toast.LENGTH_SHORT).show()
@@ -2217,7 +2334,7 @@ class MainActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this)
                 .setTitle("محتاج أصدقاء الأول 👥")
                 .setMessage("لازم يكون عندك صديقين على الأقل على وصال (من جهات الاتصال أو محادثاتك) عشان تعمل مجموعة. افتح جهات الاتصال وحدّث القائمة الأول.")
-                .setPositiveButton("فتح جهات الاتصال") { _, _ -> showContactsSheet() }
+                .setPositiveButton("فتح جهات الاتصال") { _, _ -> startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_CONTACTS)) }
                 .setNegativeButton("إلغاء", null)
                 .show()
             return
@@ -2225,6 +2342,7 @@ class MainActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetCreateGroupBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
+        Motion.pressAll(sb.root)
         val selected = LinkedHashSet<String>()
         val byHash = candidates.associateBy { it.phoneHash }
         for (user in candidates) {
@@ -2374,9 +2492,19 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "سجّل برقم الهاتف أولاً", Toast.LENGTH_SHORT).show()
             return
         }
+        // Starting a new chat must never take the app down.
+        try {
+            showAddFriendSheetSafe()
+        } catch (_: Throwable) {
+            Toast.makeText(this, "مقدرناش نفتح شاشة المحادثة الجديدة", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showAddFriendSheetSafe() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetAddFriendBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
+        Motion.pressAll(sb.root)
 
         val myPhoneHash = store.getMyPhoneHash()
         val myPhoneE164 = store.getMyPhoneE164()
@@ -2548,14 +2676,17 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        sb.pbFriend.visibility = View.VISIBLE
+        // No loading spinner here: the button itself says what is
+        // happening (the user asked for the circular bar to go).
+        val startLabel = sb.btnStartDm.text?.toString().orEmpty()
+        sb.btnStartDm.text = "⏳ جاري البحث…"
         sb.btnStartDm.isEnabled = false
         sb.tvFriendError.visibility = View.GONE
 
         lifecycleScope.launch {
             val res = SupabaseApi.lookupPhone(myPhoneHash, authTokenHash, targetPhoneHash)
             withContext(Dispatchers.Main) {
-                sb.pbFriend.visibility = View.GONE
+                sb.btnStartDm.text = startLabel
                 sb.btnStartDm.isEnabled = true
             }
 
@@ -2613,17 +2744,24 @@ class MainActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetContactsBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
+        Motion.pressAll(sb.root)
 
         val myPhoneE164 = store.getMyPhoneE164()
 
         sb.btnRefreshContacts.setOnClickListener {
             sb.pbContacts.visibility = View.VISIBLE
-            sb.contactsEmpty.visibility = View.GONE
+            sb.emptyContacts.root.visibility = View.GONE
             sb.contactsList.removeAllViews()
             syncContacts(sb, dialog, myPhoneE164)
         }
 
-        sb.btnContactsInvite.setOnClickListener {
+        UiKit.bindEmptyState(
+            sb.emptyContacts,
+            R.drawable.ic_contacts,
+            "مفيش حد من جهات اتصالك على وصال",
+            "ابعتلهم التطبيق ورقمك — أول ما يسجلوا هيظهروا عند بعض تلقائياً.",
+            "دعوة صديق"
+        ) {
             val invite = CryptoManager.buildAppInviteMessage(store.getDisplayName(), myPhoneE164)
             startActivity(
                 Intent.createChooser(
@@ -2662,7 +2800,7 @@ class MainActivity : AppCompatActivity() {
             if (contacts.hashToName.isEmpty()) {
                 withContext(Dispatchers.Main) {
                     sb.pbContacts.visibility = View.GONE
-                    sb.contactsEmpty.visibility = View.VISIBLE
+                    sb.emptyContacts.root.visibility = View.VISIBLE
                 }
                 return@launch
             }
@@ -2679,8 +2817,7 @@ class MainActivity : AppCompatActivity() {
                     val matches = res.data
                     if (matches.isEmpty()) {
                         withContext(Dispatchers.Main) {
-                            sb.contactsEmpty.visibility = View.VISIBLE
-                            sb.tvContactsEmptyMsg.text = "مفيش حد من جهات اتصالك سجّل على وصال لسه.\nابعتلهم التطبيق وهتظهروا عند بعض تلقائياً!"
+                            sb.emptyContacts.root.visibility = View.VISIBLE
                         }
                         return@launch
                     }
@@ -2734,6 +2871,105 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** App-lock management: enable (set PIN), change PIN, or disable (current PIN required). */
+    /** Export: ask for a fresh backup password (typed twice), encrypt, then let the user pick where to save. */
+    private fun promptBackupPasswordExport() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val pass = EditText(this).apply {
+            hint = "كلمة سر النسخة الاحتياطية (٦ حروف على الأقل)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val confirm = EditText(this).apply {
+            hint = "اكتب كلمة السر تاني للتأكيد"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(pass)
+            addView(confirm)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("💾 نسخة احتياطية مشفرة")
+            .setMessage("هنعمل ملف فيه محادثاتك وإعداداتك مشفر بكلمة السر دي. من غيرها محدش — ولا حتى احنا — يقدر يفتحه. لو نسيتها النسخة مش هتتفتح.")
+            .setView(box)
+            .setPositiveButton("تصدير 💾") { _, _ ->
+                val p1 = pass.text?.toString().orEmpty()
+                val p2 = confirm.text?.toString().orEmpty()
+                when {
+                    p1.length < 6 -> Toast.makeText(this, "كلمة السر قصيرة — ٦ حروف على الأقل", Toast.LENGTH_LONG).show()
+                    p1 != p2 -> Toast.makeText(this, "كلمتين السر مش زي بعض", Toast.LENGTH_LONG).show()
+                    else -> {
+                        Toast.makeText(this, "جاري تشفير النسخة… 🔒", Toast.LENGTH_SHORT).show()
+                        lifecycleScope.launch {
+                            val bytes = withContext(Dispatchers.IO) { BackupManager.buildBackup(store, p1) }
+                            if (bytes == null) {
+                                Toast.makeText(this@MainActivity, "تعذر عمل النسخة الاحتياطية", Toast.LENGTH_LONG).show()
+                            } else {
+                                pendingBackupBytes = bytes
+                                val stamp = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                                    .format(java.util.Date())
+                                backupExportLauncher.launch("wesal-backup-$stamp.json")
+                            }
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Import: the file is already read; ask for its password and restore. */
+    private fun promptBackupPasswordImport(bytes: ByteArray) {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val pass = EditText(this).apply {
+            hint = "كلمة سر النسخة الاحتياطية"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+            addView(pass)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("📥 استعادة نسخة احتياطية")
+            .setMessage("المحادثات اللي في النسخة هتندمج مع اللي عندك (النسخة تكسب عند التعارض)، والباقي زي ما هو.")
+            .setView(box)
+            .setPositiveButton("استعادة 📥") { _, _ ->
+                val pw = pass.text?.toString().orEmpty()
+                if (pw.isBlank()) return@setPositiveButton
+                Toast.makeText(this, "جاري فك التشفير والاستعادة… 🔓", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    val result = withContext(Dispatchers.IO) { BackupManager.restoreBackup(store, bytes, pw) }
+                    if (result == null) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "الاستعادة فشلت — كلمة السر غلط أو الملف مش نسخة وصال سليمة",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        lastRoomsUiSnapshot = null
+                        refreshRoomsUi()
+                        updateHeaderMeta()
+                        Toast.makeText(
+                            this@MainActivity,
+                            "تمت الاستعادة ✅ ${result.rooms} محادثة و${result.caches} كاش رسائل",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     private fun showAppLockDialog(onChanged: () -> Unit) {
         if (!store.isAppLockEnabled()) {
             promptNewAppLockPin("تفعيل قفل التطبيق 🔒", onChanged)
@@ -2750,6 +2986,88 @@ class MainActivity : AppCompatActivity() {
                         WesalApp.appLocked = false
                         onChanged()
                         Toast.makeText(this, "تم إيقاف قفل التطبيق", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /**
+     * The chat lock: its own key, its own door. It is NOT the app lock
+     * — the user asked for it to be independent of it.
+     */
+    private fun showChatLockDialog(onChanged: () -> Unit) {
+        if (!store.isChatLockCredentialSet()) {
+            ChatLockManager.askKind(
+                activity = this,
+                title = "🔐 قفل المحادثات",
+                onPin = {
+                    ChatLockManager.askNewPin(this, store, "رقم قفل المحادثات") { onChanged() }
+                },
+                onPattern = {
+                    ChatLockManager.askNewPattern(this, store) { onChanged() }
+                }
+            )
+            return
+        }
+        val lockedChats = store.getLockedChats().size
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🔐 قفل المحادثات")
+            .setItems(arrayOf("✏️ تغيير المفتاح", "🔓 فك قفل كل المحادثات", "🗑 حذف المفتاح")) { _, which ->
+                when (which) {
+                    0 -> ChatLockManager.askKey(
+                        activity = this,
+                        store = store,
+                        title = "🔐 تأكيد المفتاح الحالي",
+                        message = "اكتب المفتاح الحالي عشان نقدر نغيره.",
+                        onOk = {
+                            ChatLockManager.askKind(
+                                activity = this,
+                                title = "🔐 اختار المفتاح الجديد",
+                                onPin = {
+                                    ChatLockManager.askNewPin(this, store, "رقم قفل المحادثات الجديد") { onChanged() }
+                                },
+                                onPattern = {
+                                    ChatLockManager.askNewPattern(this, store) { onChanged() }
+                                }
+                            )
+                        }
+                    )
+                    1 -> {
+                        // Every locked chat is opened with the key.
+                        ChatLockManager.askKey(
+                            activity = this,
+                            store = store,
+                            title = "🔓 فك قفل كل المحادثات",
+                            message = "اكتب المفتاح بتاعك عشان نفتح كل المحادثات المقفولة.",
+                            onOk = {
+                                for (hash in store.getLockedChats()) {
+                                    store.setChatLocked(hash, false)
+                                    store.unlockedSessionChats.add(hash)
+                                }
+                                applyRoomFilter()
+                                Toast.makeText(this, "اتفتحت كل المحادثات المقفولة 🔓", Toast.LENGTH_SHORT).show()
+                                onChanged()
+                            }
+                        )
+                    }
+                    2 -> {
+                        ChatLockManager.askKey(
+                            activity = this,
+                            store = store,
+                            title = "🔐 تأكيد المفتاح",
+                            message = "اكتب المفتاح بتاعك عشان نحذفه.",
+                            onOk = {
+                                store.clearChatLockCredential()
+                                for (hash in store.getLockedChats()) {
+                                    store.setChatLocked(hash, false)
+                                }
+                                applyRoomFilter()
+                                Toast.makeText(this, "اتمسح مفتاح قفل المحادثات", Toast.LENGTH_SHORT).show()
+                                onChanged()
+                            }
+                        )
                     }
                 }
             }
@@ -2820,27 +3138,47 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Bell badge = pending incoming friend requests. */
+    /** The friend requests that are still waiting (they are part of the badge). */
+    private var pendingFriendRequests = 0
+
     private fun updateBellBadge() {
         if (!::b.isInitialized) return
         val myHash = store.getMyPhoneHash()
         val auth = store.getAuthTokenHash()
         if (myHash.isBlank() || auth.isBlank()) {
-            b.tvBellBadge.visibility = View.GONE
+            refreshBellBadgeLocal()
             return
         }
         lifecycleScope.launch {
-            val count = when (val r = SupabaseApi.listFriendRequests(myHash, auth)) {
+            pendingFriendRequests = when (val r = SupabaseApi.listFriendRequests(myHash, auth)) {
                 is ApiResult.Success -> r.data.size
-                is ApiResult.Error -> 0
+                is ApiResult.Error -> pendingFriendRequests
             }
-            if (!::b.isInitialized) return@launch
-            if (count > 0) {
-                b.tvBellBadge.text = count.toString()
-                b.tvBellBadge.visibility = View.VISIBLE
+            refreshBellBadgeLocal()
+        }
+    }
+
+    /**
+     * The badge without touching the network: the unread messages are
+     * already known locally.
+     */
+    private fun refreshBellBadgeLocal() {
+        if (!::b.isInitialized) return
+        setBellBadge(HomeRooms.inAppBadgeCount(store.getRooms(), pendingFriendRequests))
+    }
+
+    /** The small red number on the bell (or nothing at all). */
+    private fun setBellBadge(count: Int) {
+        if (!::b.isInitialized) return
+        if (count > 0) {
+            val label = if (count > 99) "99+" else count.toString()
+            if (b.tvBellBadge.text.toString() != label) {
+                b.tvBellBadge.text = label
                 Motion.pop(b.tvBellBadge)
-            } else {
-                b.tvBellBadge.visibility = View.GONE
             }
+            b.tvBellBadge.visibility = View.VISIBLE
+        } else {
+            b.tvBellBadge.visibility = View.GONE
         }
     }
 
@@ -2880,6 +3218,7 @@ class MainActivity : AppCompatActivity() {
             isChecked = store.isFileWifiOnly()
         }
         root.addView(wifi)
+        Motion.pressAll(root)
         MaterialAlertDialogBuilder(ctx)
             .setTitle("📎 إعدادات الملفات")
             .setView(root)
@@ -2896,6 +3235,34 @@ class MainActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val sb = SheetSettingsBinding.inflate(layoutInflater)
         dialog.setContentView(sb.root)
+        Motion.pressAll(sb.root)
+
+        // The six sections of the sheet. They are SIBLINGS: exactly one
+        // panel is open at a time, so nothing is buried in one long
+        // list and nothing is nested inside anything else.
+        val tabPanels = listOf(
+            sb.tabAccount to sb.sectionAccount,
+            sb.tabAppearance to sb.sectionAppearance,
+            sb.tabNotifications to sb.sectionNotifications,
+            sb.tabChat to sb.sectionChat,
+            sb.tabPrivacy to sb.sectionPrivacy,
+            sb.tabTools to sb.sectionTools
+        )
+        fun showSection(tabId: Int) {
+            val target = tabPanels.firstOrNull { it.first.id == tabId } ?: return
+            // The chosen tab first, so the strip never ends up with no
+            // tab marked at all.
+            target.first.isChecked = true
+            for ((tab, panel) in tabPanels) {
+                val on = tab.id == tabId
+                panel.visibility = if (on) View.VISIBLE else View.GONE
+                if (!on && tab.isChecked) tab.isChecked = false
+            }
+        }
+        for ((tab, _) in tabPanels) {
+            tab.setOnClickListener { showSection(tab.id) }
+        }
+        showSection(sb.tabAccount.id)
 
         val isPhoneReg = store.isPhoneRegistered()
         val myPhoneE164 = store.getMyPhoneE164()
@@ -2920,6 +3287,13 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("إلغاء", null)
                 .show()
         }
+        // The device check: one screen that answers every question the
+        // acceptance list asks.
+        sb.btnDeviceCheck.setOnClickListener {
+            dialog.dismiss()
+            startActivity(Intent(this, DiagnosticsActivity::class.java))
+        }
+
         sb.btnSettingsNearby.setOnClickListener {
             dialog.dismiss()
             isInPairMode = true
@@ -2937,7 +3311,7 @@ class MainActivity : AppCompatActivity() {
             store.getDisplayName().trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
         UiKit.avatarGradient(sb.tvSettingsAvatarLetter, store.getMyPhoneHash().ifBlank { "me" })
         refreshSettingsAvatar()
-        sb.btnChangeAvatar.setOnClickListener { launchProfilePhotoPicker() }
+        sb.btnChangeAvatar.setOnClickListener { openAvatarMaker() }
         sb.imgSettingsAvatar.setOnClickListener {
             if (store.hasProfilePhoto()) {
                 startActivity(
@@ -2948,13 +3322,76 @@ class MainActivity : AppCompatActivity() {
                         .putExtra(ProfilePhotoActivity.EXTRA_MINE, true)
                 )
             } else {
-                launchProfilePhotoPicker()
+                openAvatarMaker()
             }
         }
 
         sb.etDisplayName.setText(store.getDisplayName())
+        sb.btnNewChatFromSettings.setOnClickListener {
+            dialog.dismiss()
+            showAddFriendSheet()
+        }
+        // 📥 أرشفة كل المحادثات — one tap, but always with a
+        // confirmation: it moves a lot of conversations at once.
+        val archivableCount = store.getRooms().count { !it.archived }
+        sb.btnArchiveAllChats.isEnabled = archivableCount > 0
+        sb.tvArchiveAllHint.text = if (archivableCount > 0) {
+            "$archivableCount محادثة هتروح لقائمة المؤرشفة — متنسحش، وبتقدر ترجّعها في أي وقت."
+        } else {
+            "كل محادثاتك مؤرشفة بالفعل 📥"
+        }
+        sb.btnArchiveAllChats.setOnClickListener {
+            val count = store.getRooms().count { !it.archived }
+            if (count <= 0) {
+                Toast.makeText(this, "كل المحادثات مؤرشفة بالفعل 📥", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("📥 أرشفة كل المحادثات؟")
+                .setMessage(
+                    "$count محادثة هتروح لقائمة «المحادثات المؤرشفة».\n\n" +
+                        "الرسايل مش هتتمسح، وكل حاجة ترجعها بضغطة واحدة من زر «📥 المحادثات المؤرشفة»."
+                )
+                .setPositiveButton("أرشفة الكل") { _, _ ->
+                    archiveAllChats(count)
+                    dialog.dismiss()
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
+        // The sync speed: the user decides how eager the phone is.
+        val syncSpeedLabel = DeliveryPolicy::speedLabel
+        sb.tvSyncSpeed.text = DeliveryPolicy.speedHint(store.getSyncSpeed())
+        sb.btnSyncSpeed.setOnClickListener {
+            val options = listOf(
+                DeliveryPolicy.Speed.FAST,
+                DeliveryPolicy.Speed.BALANCED,
+                DeliveryPolicy.Speed.SAVER
+            )
+            val current = store.getSyncSpeed()
+            val labels = options.map { syncSpeedLabel(it) }.toTypedArray()
+            val picked = MaterialAlertDialogBuilder(this)
+                .setTitle("⚡ سرعة المزامنة")
+                .setSingleChoiceItems(labels, options.indexOf(current)) { dialog, which ->
+                    store.setSyncSpeed(options[which])
+                    sb.tvSyncSpeed.text = syncSpeedLabel(options[which])
+                    Toast.makeText(this, "سرعة المزامنة: ${labels[which]}", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+            picked
+        }
+
         sb.swLiveBg.isChecked = store.isLiveBgEnabled()
         sb.swDarkMode.isChecked = store.isDarkMode()
+        sb.swDarkMode.setOnCheckedChangeListener { _, checked ->
+            if (checked == store.isDarkMode()) return@setOnCheckedChangeListener
+            store.setDarkMode(checked)
+            WesalApp.applySavedTheme(checked)
+            dialog.dismiss()
+            recreate()
+        }
 
         // Privacy controls apply immediately (not only on Save)
         sb.swHideLastSeen.isChecked = store.isHideLastSeen()
@@ -2962,6 +3399,16 @@ class MainActivity : AppCompatActivity() {
         sb.swHideTyping.setOnCheckedChangeListener { _, checked ->
             store.setHideTyping(checked)
             Toast.makeText(this, if (checked) "تم إخفاء «بيكتب الآن» 👻" else "تم إظهار «بيكتب الآن»", Toast.LENGTH_SHORT).show()
+        }
+        // Screen capture protection applies immediately (not only on Save).
+        sb.swBlockScreenCapture.isChecked = store.isScreenCaptureBlocked()
+        sb.swBlockScreenCapture.setOnCheckedChangeListener { _, checked ->
+            store.setScreenCaptureBlocked(checked)
+            Toast.makeText(
+                this,
+                if (checked) "المحادثات محمية من اللقطات 🛡️" else "إمكانية تصوير المحادثات رجعت",
+                Toast.LENGTH_SHORT
+            ).show()
         }
         sb.swHideLastSeen.setOnCheckedChangeListener { _, checked ->
             store.setHideLastSeen(checked)
@@ -2999,6 +3446,21 @@ class MainActivity : AppCompatActivity() {
                 Toast.LENGTH_LONG
             ).show()
         }
+        sb.swGhostMode.isChecked = store.isGhostMode()
+        sb.swGhostMode.setOnCheckedChangeListener { _, checked ->
+            store.setGhostMode(checked)
+            if (store.isPhoneRegistered()) {
+                lifecycleScope.launch {
+                    SupabaseApi.setHiddenMode(store.getMyPhoneHash(), store.getAuthTokenHash(), checked)
+                }
+            }
+            Toast.makeText(
+                this,
+                if (checked) "👻 وضع الشبح اتفعّل — محدش هيشوفك غير أصدقائك الحاليين"
+                else "🌍 بقيت ظاهر للكل تاني",
+                Toast.LENGTH_LONG
+            ).show()
+        }
         // Accent picker: colourful dots, original violet first
         run {
             val density = resources.displayMetrics.density
@@ -3032,6 +3494,122 @@ class MainActivity : AppCompatActivity() {
             store.setSendSoundEnabled(checked)
             if (checked) SoundHelper.playSend(this)
         }
+        sb.swThreadBadges.isChecked = store.isThreadBadgesEnabled()
+        sb.swThreadBadges.setOnCheckedChangeListener { _, checked ->
+            store.setThreadBadgesEnabled(checked)
+        }
+        sb.swMood.isChecked = store.isMoodEnabled()
+        sb.swMood.setOnCheckedChangeListener { _, checked ->
+            store.setMoodEnabled(checked)
+            // Opting out erases every stored mood bucket, as promised.
+            if (!checked) store.clearMoodData()
+        }
+        sb.swReducedMotion.isChecked = store.isReducedMotion()
+        sb.swReducedMotion.setOnCheckedChangeListener { _, checked ->
+            store.setReducedMotion(checked)
+            Toast.makeText(
+                this,
+                if (checked) "اتفعّل تقليل الحركة 🐢" else "الحركة رجعت كاملة ✨",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        sb.swPressHaptics.isChecked = store.isPressHapticsEnabled()
+        sb.swPressHaptics.setOnCheckedChangeListener { _, checked ->
+            store.setPressHapticsEnabled(checked)
+        }
+        sb.btnClearMood.setOnClickListener {
+            store.clearMoodData()
+            Toast.makeText(this, "اتمسح تاريخ المزاج من الجهاز 🗑️", Toast.LENGTH_SHORT).show()
+        }
+        // «ملخص اللي فاتك امبارح» — the local daily summary.
+        sb.swDailyDigest.isChecked = store.isDailyDigestEnabled()
+        sb.swDailyDigest.setOnCheckedChangeListener { _, checked ->
+            store.setDailyDigestEnabled(checked)
+            WesalApp.scheduleDailyDigest(this@MainActivity)
+            lastRoomsUiSnapshot = null
+            refreshRoomsUi()
+            Toast.makeText(
+                this,
+                if (checked) "📋 هيوصلك ملخص كل يوم في الوقت اللي تختاره"
+                else "تم إيقاف الملخص اليومي",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        fun refreshDigestHourButton() {
+            val h = store.getDigestHour()
+            val label = when {
+                h == 0 || h == 12 -> "12:00 ظهرًا"
+                h in 1..11 -> "$h:00 صباحًا"
+                h in 13..23 -> "${h - 12}:00 مساءً"
+                else -> "$h:00"
+            }
+            sb.btnDigestHour.text = "🕘 وقت الملخص: $label"
+        }
+        refreshDigestHourButton()
+        sb.btnDigestHour.setOnClickListener {
+            val labels = arrayOf("🌅 7:00 صباحًا", "🌤️ 9:00 صباحًا", "🌞 12:00 ظهرًا", "🌇 6:00 مساءً", "🌙 9:00 مساءً")
+            val hours = intArrayOf(7, 9, 12, 18, 21)
+            val picked = hours.indexOfFirst { it == store.getDigestHour() }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("🕘 وقت الملخص")
+                .setMessage("الملخص بيغطي اليوم اللي فات من نص الليل لحد نص الليل بتوقيت موبايلك.")
+                .setSingleChoiceItems(labels, if (picked >= 0) picked else 1) { dlg, which ->
+                    store.setDigestHour(hours[which])
+                    refreshDigestHourButton()
+                    WesalApp.scheduleDailyDigest(this@MainActivity)
+                    dlg.dismiss()
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
+        // The weekly summary — the same local engine over the last seven days.
+        sb.swWeeklyDigest.isChecked = store.isWeeklyDigestEnabled()
+        sb.swWeeklyDigest.setOnCheckedChangeListener { _, checked ->
+            store.setWeeklyDigestEnabled(checked)
+            WesalApp.scheduleWeeklyDigest(this@MainActivity)
+            Toast.makeText(
+                this,
+                if (checked) "🗓️ هيوصلك ملخص آخر ٧ أيام كل أسبوع"
+                else "تم إيقاف الملخص الأسبوعي",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        fun refreshDigestWeekdayButton() {
+            val labels = listOf(
+                "الأحد" to 1, "الاثنين" to 2, "الثلاثاء" to 3, "الأربعاء" to 4,
+                "الخميس" to 5, "الجمعة" to 6, "السبت" to 7
+            )
+            val current = store.getDigestWeekday()
+            val name = labels.firstOrNull { it.second == current }?.first ?: "الاثنين"
+            sb.btnDigestWeekday.text = "🗓️ يوم الملخص الأسبوعي: $name"
+        }
+        refreshDigestWeekdayButton()
+        sb.btnDigestWeekday.setOnClickListener {
+            val labels = arrayOf(
+                "الأحد", "الاثنين", "الثلاثاء", "الأربعاء",
+                "الخميس", "الجمعة", "السبت"
+            )
+            val days = intArrayOf(1, 2, 3, 4, 5, 6, 7)
+            val picked = days.indexOfFirst { it == store.getDigestWeekday() }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("🗓️ يوم الملخص الأسبوعي")
+                .setMessage("الملخص الأسبوعي بيغطي آخر ٧ أيام كاملة (من نص الليل لحد نص الليل بتوقيت موبايلك).")
+                .setSingleChoiceItems(labels, if (picked >= 0) picked else 1) { dlg, which ->
+                    store.setDigestWeekday(days[which])
+                    refreshDigestWeekdayButton()
+                    WesalApp.scheduleWeeklyDigest(this@MainActivity)
+                    dlg.dismiss()
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
+        sb.btnClearDigest.setOnClickListener {
+            store.clearDigestData()
+            NotificationHelper.cancelDigest(this)
+            lastRoomsUiSnapshot = null
+            refreshRoomsUi()
+            Toast.makeText(this, "اتمسح الملخص المحفوظ من جهازك 🗑️", Toast.LENGTH_SHORT).show()
+        }
         sb.swAwayMode.isChecked = store.isAwayMode()
         sb.swAwayMode.setOnCheckedChangeListener { _, checked ->
             store.setAwayMode(checked)
@@ -3053,14 +3631,107 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
         sb.btnFileSettings.setOnClickListener { showFileSettingsDialog() }
+        // The exact format of a voice note — so the user can bring
+        // their own recording.
+        sb.btnVoiceFormat.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("🎤 صيغة الرسالة الصوتية")
+                .setMessage(VoiceFormat.explain())
+                .setPositiveButton("تمام", null)
+                .show()
+        }
         fun refreshAppLockButton() {
             sb.btnAppLock.text = if (store.isAppLockEnabled()) "🔒 قفل التطبيق: مفعّل — اضغط للإدارة" else "🔓 قفل التطبيق: غير مفعّل — اضغط للتفعيل"
         }
         refreshAppLockButton()
         sb.btnAppLock.setOnClickListener { showAppLockDialog { refreshAppLockButton() } }
+        fun refreshChatLockButton() {
+            sb.btnChatLock.text = when {
+                !store.isChatLockCredentialSet() -> "🔐 قفل المحادثات: غير مفعّل — اضغط للتفعيل"
+                store.getChatLockKind() == "pattern" -> "🔐 قفل المحادثات: رسمة — اضغط للإدارة"
+                else -> "🔐 قفل المحادثات: رقم سري — اضغط للإدارة"
+            }
+        }
+        refreshChatLockButton()
+        sb.btnChatLock.setOnClickListener { showChatLockDialog { refreshChatLockButton() } }
+        sb.btnPermissions.setOnClickListener { showPermissionsDialog() }
+        fun refreshDayCycleButton() {
+            sb.btnDayCycle.text = if (store.getDayCycleMode() == 1) {
+                "🌗 إيقاع الورق: نهار دائم — اضغط للتغيير"
+            } else {
+                "🌗 إيقاع الورق: تلقائي (${PaperInk.partLabel(PaperInk.currentPart(store))}) — اضغط للتغيير"
+            }
+        }
+        refreshDayCycleButton()
+        sb.btnDayCycle.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("🌗 إيقاع الورق")
+                .setMessage("ورق وصال بيتنفس مع اليوم: فجر كريمي، نهار دافئ، عصر نحاسي، وليل حبري. اختر الإيقاع التلقائي أو ثبّته على نهار دائم. (الوضع الليلي من مفتاح «الوضع الليلي» فوق.)")
+                .setPositiveButton("🌅 تلقائي حسب الوقت") { _, _ ->
+                    store.setDayCycleMode(0)
+                    refreshDayCycleButton()
+                    PaperInk.apply(this, store, b.root)
+                }
+                .setNegativeButton("☀️ نهار دائم") { _, _ ->
+                    store.setDayCycleMode(1)
+                    refreshDayCycleButton()
+                    PaperInk.apply(this, store, b.root)
+                }
+                .setNeutralButton("إغلاق", null)
+                .show()
+        }
+        fun groupPulseLabel(mode: Int): String = when (mode) {
+            1 -> "🌿 النبض الجماعي في الجروبات: جهات اتصالي — اضغط للتغيير"
+            2 -> "🌿 النبض الجماعي في الجروبات: لا أحد — اضغط للتغيير"
+            else -> "🌿 النبض الجماعي في الجروبات: الكل — اضغط للتغيير"
+        }
+        fun refreshGroupPulseButton() {
+            sb.btnGroupPulse.text = groupPulseLabel(store.getGroupPulseMode())
+        }
+        refreshGroupPulseButton()
+        sb.btnGroupPulse.setOnClickListener {
+            val labels = arrayOf(
+                "🌍 الكل — أي عضو في الجروب يشوف الإحصائية",
+                "👥 جهات اتصالي — بس اللي بيني وبينهم صداقة مقبولة",
+                "🚫 لا أحد — متبادل: مش هشوف حضور حد، ومحدش هيشوفني"
+            )
+            MaterialAlertDialogBuilder(this)
+                .setTitle("🌿 النبض الجماعي")
+                .setMessage("في الجروبات (٥–١٠ أعضاء) بيظهر عدد المتاحين واللي بيكتبوا — أرقام بس، من غير أسماء أبدًا. الإعداد ده متبادل وبيتحدث كل ٣٠ ثانية والشات مفتوح بس. عدد مرات الطلب: طلب واحد صغير كل ٣٠ ثانية — تأثيره على البطارية لا يُذكر.")
+                .setSingleChoiceItems(labels, store.getGroupPulseMode()) { dlg, which ->
+                    store.setGroupPulseMode(which)
+                    refreshGroupPulseButton()
+                    dlg.dismiss()
+                    lifecycleScope.launch {
+                        SupabaseApi.setGroupPulseMode(
+                            store.getMyPhoneHash(), store.getAuthTokenHash(), which
+                        )
+                    }
+                }
+                .setNegativeButton("إغلاق", null)
+                .show()
+        }
+        sb.btnBackupExport.setOnClickListener {
+            dialog.dismiss()
+            promptBackupPasswordExport()
+        }
+        sb.btnBackupImport.setOnClickListener {
+            dialog.dismiss()
+            backupImportLauncher.launch(arrayOf("*/*"))
+        }
         val devShort = store.getOrCreateDeviceId().takeLast(8)
+        // The cold-start number is measured on THIS device (process start ->
+        // first frame) — never a made-up number.
+        val startMs = store.getLastStartMs()
+        val startText = if (startMs > 0L) {
+            String.format(java.util.Locale.US, "%.2f", startMs / 1000f) + " ثانية"
+        } else {
+            "لسه مااتحسبش (افتح التطبيق مرة تانية)"
+        }
         sb.tvDeviceInfo.text =
-            "وصال الإصدار ${BuildConfig.VERSION_NAME}\nربط تلقائي ECDH P-256 + تشفير AES-256-GCM\nمعرّف الجهاز: ...$devShort"
+            "وصال الإصدار ${BuildConfig.VERSION_NAME}\nربط تلقائي ECDH P-256 + تشفير AES-256-GCM\n" +
+                "زمن فتح التطبيق آخر مرة: $startText\nمعرّف الجهاز: ...$devShort\n" +
+                DeliveryHealth.summary()
 
         sb.btnSaveSettings.setOnClickListener {
             val newName = sb.etDisplayName.text?.toString()?.trim().orEmpty()
@@ -3068,28 +3739,27 @@ class MainActivity : AppCompatActivity() {
                 sb.etDisplayName.error = "اكتب اسم من حرفين على الأقل"
                 return@setOnClickListener
             }
-            val oldDark = store.isDarkMode()
-            val newDark = sb.swDarkMode.isChecked
             val newBg = sb.swLiveBg.isChecked
 
             store.setDisplayName(newName)
             store.setLiveBgEnabled(newBg)
-            store.setDarkMode(newDark)
 
             if (newBg) requestNotifPermissionIfNeeded()
-            WesalApp.syncBackgroundServiceState(this)
+            WesalApp.refreshDelivery(this)
             updateHeaderMeta()
             dialog.dismiss()
             Toast.makeText(this, "تم حفظ الإعدادات ✓", Toast.LENGTH_SHORT).show()
-
-            if (oldDark != newDark) {
-                WesalApp.applySavedTheme(newDark)
-                recreate()
-            } else {
-                updateActiveView()
-            }
+            updateActiveView()
         }
         dialog.show()
+        // The sheet is now a strip of sections above one panel, so it
+        // needs a real height: without this it would collapse to the
+        // height of the tab strip alone.
+        dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+            val lp = sheet.layoutParams
+            lp.height = (resources.displayMetrics.heightPixels * 0.92f).toInt()
+            sheet.layoutParams = lp
+        }
     }
 
     private fun requestNotifPermissionIfNeeded() {
@@ -3121,6 +3791,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var ghostAppliedThisLaunch = false
+
+    /**
+     * Re-applies ghost mode once per launch when it's on locally — covers
+     * enabling it before registering, and any server-side flag loss.
+     */
+    private fun applyGhostModeIfNeeded() {
+        if (ghostAppliedThisLaunch) return
+        if (!store.isGhostMode() || !store.isPhoneRegistered()) return
+        ghostAppliedThisLaunch = true
+        lifecycleScope.launch {
+            SupabaseApi.setHiddenMode(store.getMyPhoneHash(), store.getAuthTokenHash(), true)
+        }
+    }
+
     /** Tells the user (dialog + system notification) when a newer Wesal exists. */
     private fun checkForAppUpdate() {
         // Was hitting the GitHub API on every single onResume — throttle
@@ -3137,130 +3822,48 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val info = UpdateChecker.check(current) ?: return@launch
             if (isFinishing || isDestroyed) return@launch
-            // The notification (with its direct download action) is posted
-            // every time; only the popup dialog is throttled to once a day.
+            // The notification is posted every time; the dialog also
+            // re-appears on every launch until the update is installed —
+            // a single «لاحقًا» must not bury the update for 24 hours (it
+            // made updates feel fake/broken).
             notifyUpdateAvailable(info)
-            if (store.updatePromptHandled(info.version)) return@launch
-            store.markUpdatePrompted(info.version)
-            MaterialAlertDialogBuilder(this@MainActivity)
-                .setTitle("🎉 في تحديث جديد لوصال v${info.version}")
-                .setMessage("نزل إصدار أجمد وأسرع! دوس «تحميل التحديث» ووصال هيتحقق الأول من سلامة الملف وتوافقه مع النسخة المثبتة قبل ما يفتح المثبّت.")
-                .setPositiveButton("⬇️ حدّث دلوقتي") { _, _ -> beginUpdate(info) }
-                .setNegativeButton("لاحقًا", null)
-                .show()
+            showUpdateNotice(info)
         }
     }
 
-    private var pendingUpdate: UpdateChecker.UpdateInfo? = null
-    private var updateDownloading = false
-
     /**
-     * Downloads the new APK inside the app and installs it over this build:
-     * no uninstall, no data loss. Android only asks the user to tap the
-     * system's own "Install" button (silent installs are not allowed).
+     * Tells the user that a new version exists — and nothing else.
+     *
+     * There is no download button here on purpose: the app does not
+     * download updates any more. It used to fetch a whole APK in the
+     * background and install itself over the current build, which is a
+     * lot of data the user never asked for on a connection that is often
+     * a metered one. The one action opens the release page, where the
+     * user decides what happens.
      */
-    /**
-     * The simple path everyone understands: one tap and the update downloads
-     * in the background (progress lives in the notifications); the app only
-     * opens itself for the one-time install-permission step.
-     */
-    private fun beginUpdate(info: UpdateChecker.UpdateInfo) {
-        if (UpdateDownloadService.running) {
-            Toast.makeText(this, "التحديث بينزّل بالفعل في الخلفية ⬇️ شوف الإشعارات", Toast.LENGTH_LONG).show()
-            return
+    private fun showUpdateNotice(info: UpdateChecker.UpdateInfo) {
+        if (isFinishing || isDestroyed) return
+        val sizeText = if (info.expectedSize > 0L) {
+            " (${FileStorage.formatSize(info.expectedSize)})"
+        } else {
+            ""
         }
-        if (!AppUpdater.canInstall(this)) {
-            // Permission dialog + settings trip (first time only).
-            startInAppUpdate(info)
-            return
-        }
-        UpdateDownloadService.start(this, info)
-        try {
-            NotificationManagerCompat.from(this).cancel(UpdateNotifier.NOTIFICATION_ID)
-        } catch (_: Throwable) {
-        }
-        Toast.makeText(
-            this,
-            "بدأ تحميل تحديث وصال v${info.version} في الخلفية ⬇️ كمّل عادي، واما يجهز دوس «تثبيت» من الإشعار",
-            Toast.LENGTH_LONG
-        ).show()
-    }
-
-    private fun startInAppUpdate(info: UpdateChecker.UpdateInfo) {
-        if (updateDownloading) return
-        if (!AppUpdater.canInstall(this)) {
-            pendingUpdate = info
-            MaterialAlertDialogBuilder(this)
-                .setTitle("🔐 إذن تثبيت التحديث (مرة واحدة)")
-                .setMessage("عشان وصال يحدّث نفسه من جوه، فعّل «السماح بتثبيت التطبيقات» لوصال من الشاشة اللي هتفتح. بعدها ارجع هنا وهيكمّل التحميل والتثبيت لوحده فوق النسخة الحالية — من غير ما يمسح أي حاجة.")
-                .setPositiveButton("فتح الإعدادات") { _, _ -> AppUpdater.openInstallPermissionSettings(this) }
-                .setNegativeButton("لاحقًا") { _, _ -> pendingUpdate = null }
-                .show()
-            return
-        }
-        pendingUpdate = null
-        updateDownloading = true
-        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            setPadding(56, 32, 56, 16)
-        }
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("⬇️ بيحدّث وصال v${info.version}...")
-            .setMessage("بينزّل التحديث جوّه التطبيق وبيتحقق من بصمته وتوقيعه — أما يخلص ويكون متوافقًا هيفتح لك التثبيت.")
-            .setView(bar)
-            .setCancelable(false)
-            .create()
-        dialog.show()
-        lifecycleScope.launch {
-            when (val result = AppUpdater.download(this@MainActivity, info) { pct -> bar.progress = pct }) {
-                is AppUpdater.DownloadResult.Success -> {
-                    updateDownloading = false
-                    dialog.dismiss()
-                    when (val installResult = AppUpdater.install(this@MainActivity, result.file)) {
-                        is AppUpdater.InstallResult.Started -> {
-                            Toast.makeText(this@MainActivity, "نزّل التحديث وتم التحقق منه ✓ دوس «تثبيت» وخلاص", Toast.LENGTH_LONG).show()
-                        }
-                        is AppUpdater.InstallResult.Failure -> {
-                            MaterialAlertDialogBuilder(this@MainActivity)
-                                .setTitle("⚠️ تعذر بدء تثبيت التحديث")
-                                .setMessage(installResult.message)
-                                .setPositiveButton("فتح صفحة التحميل") { _, _ ->
-                                    try {
-                                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.downloadUrl)))
-                                    } catch (_: Throwable) {
-                                    }
-                                }
-                                .setNegativeButton("تمام", null)
-                                .show()
-                        }
-                    }
-                }
-                is AppUpdater.DownloadResult.Failure -> {
-                    updateDownloading = false
-                    dialog.dismiss()
-                    val title = when (result.kind) {
-                        AppUpdater.FailureKind.SIGNATURE_MISMATCH -> "⚠️ التحديث مش متوافق مع النسخة المثبتة"
-                        AppUpdater.FailureKind.VERSION_NOT_NEWER -> "ℹ️ مفيش نسخة أحدث للتثبيت"
-                        AppUpdater.FailureKind.INVALID_APK -> "⚠️ ملف التحديث مش سليم"
-                        AppUpdater.FailureKind.NETWORK -> "⚠️ التحميل مكمّلش"
-                        AppUpdater.FailureKind.INSTALLER -> "⚠️ تعذر بدء التثبيت"
-                    }
-                    val builder = MaterialAlertDialogBuilder(this@MainActivity)
-                        .setTitle(title)
-                        .setMessage(result.message)
-                        .setNegativeButton("تمام", null)
-                    if (result.kind != AppUpdater.FailureKind.SIGNATURE_MISMATCH &&
-                        result.kind != AppUpdater.FailureKind.VERSION_NOT_NEWER
-                    ) {
-                        builder.setPositiveButton("إعادة المحاولة") { _, _ ->
-                            pendingUpdate = null
-                            startInAppUpdate(info)
-                        }
-                    }
-                    builder.show()
+        val url = info.downloadUrl.ifBlank { AppConfig.APK_DOWNLOAD_URL }
+        MaterialAlertDialogBuilder(this@MainActivity)
+            .setTitle("🎉 في تحديث جديد لوصال v${info.version}")
+            .setMessage(
+                "في إصدار أجمد وأسرع$sizeText.\n" +
+                    "وصال نفسه مش بينزّل أي ملف لوحده — دوس «فتح صفحة الإصدارات» " +
+                    "وهتلاقي النسخة هناك، وأنت اللي بتقرر."
+            )
+            .setPositiveButton("فتح صفحة الإصدارات") { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                } catch (_: Throwable) {
                 }
             }
-        }
+            .setNegativeButton("لاحقًا", null)
+            .show()
     }
 
     private fun handleUpdateIntent() {
@@ -3270,17 +3873,18 @@ class MainActivity : AppCompatActivity() {
         intent.removeExtra("wesal_open_update")
         intent.removeExtra("wesal_update_url")
         intent.removeExtra("wesal_update_ver")
-        if (url.isBlank()) return
-        // Re-fetch the full release info (size + SHA-256 digest) so the
-        // download is verified against GitHub's published fingerprint.
         lifecycleScope.launch {
+            // Re-fetch the full release info so the notice can show the
+            // real size of what is waiting on the release page.
             val current = try {
                 packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
             } catch (_: Throwable) {
                 ""
             }
             val full = if (current.isNotBlank()) UpdateChecker.check(current) else null
-            beginUpdate(full ?: UpdateChecker.UpdateInfo(ver, url, ""))
+            val info = full ?: UpdateChecker.UpdateInfo(ver, url, "")
+            if (info.version.isBlank() && info.downloadUrl.isBlank()) return@launch
+            showUpdateNotice(info)
         }
     }
 
@@ -3342,7 +3946,10 @@ class MainActivity : AppCompatActivity() {
                         val key = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
                         CryptoManager.encryptString(msg.toPayloadJson(), key)
                     }
-                    val res = SupabaseApi.sendMessage(room.roomHash, deviceId, s.clientMsgId, "text", enc)
+                    val res = SupabaseApi.sendMessage(
+                        room.roomHash, deviceId, s.clientMsgId, "text", enc,
+                        phoneHash = store.getMyPhoneHash(), authTokenHash = store.getAuthTokenHash()
+                    )
                     if (res is ApiResult.Success) store.removeScheduledMessage(s.clientMsgId)
                 } catch (_: Throwable) {
                 }
@@ -3357,17 +3964,46 @@ class MainActivity : AppCompatActivity() {
         // hidden friends stay out of the list (behind the secret PIN), and my
         // own nicknames for friends win over their profile names.
         val visible = allRooms
+            .filter { it.archived == showingArchivedRooms }
             .filter { it.isGroup || it.partnerPhoneHash.isBlank() || !store.isHiddenContact(it.partnerPhoneHash) }
+            // A friend that was removed for good does not come back.
+            .filter { it.isGroup || it.partnerPhoneHash.isBlank() || !store.isRemovedFriend(it.partnerPhoneHash) }
+            // Chats are private only; the groups live in their own screen.
+            .let { HomeRooms.privateChats(it) }
             .map { room ->
                 val custom = if (!room.isGroup) store.getCustomName(room.partnerPhoneHash) else ""
                 if (custom.isNotBlank()) room.copy(partnerName = custom) else room
             }
         val filtered = if (q.isBlank()) visible else visible.filter {
             it.effectiveTitle().contains(q, ignoreCase = true) ||
-                it.lastPreview.contains(q, ignoreCase = true) ||
+                // The content of a locked chat is not searchable.
+                (!store.isChatLocked(it.roomHash) && it.lastPreview.contains(q, ignoreCase = true)) ||
                 it.partnerPhoneDisplay.contains(q)
         }
-        adapter.submitList(filtered)
+        // A pinned conversation stays at the top of the list.
+        val pinned = store.getPinnedChats()
+        val ordered = filtered.sortedByDescending { it.roomHash in pinned }
+        adapter.submitList(ordered)
+        filteredRoomsCount = ordered.size
+        updateRoomsVisibility()
+    }
+
+    /** The list and the empty state always follow the real chat count. */
+    private fun updateRoomsVisibility() {
+        val showEmpty = filteredRoomsCount == 0
+        b.emptyChatsBox.visibility = if (showEmpty) View.VISIBLE else View.GONE
+        b.rvRooms.visibility = if (showEmpty) View.GONE else View.VISIBLE
+        b.tvEmptyHint.text =
+            "أي شخص معاه رقمك يقدر يبعتلك رسالة وهتوصلك فوراً وتبقوا أصدقاء — أو اضغط فوق على «+ محادثة برقم هاتف» أو «جهات الاتصال»."
+    }
+
+    /** The home shows the private chats; the statuses have their own tab. */
+    private fun showChatsHome() {
+        b.tvSectionTitle.visibility = View.VISIBLE
+        b.tvSectionTitle.text = "محادثاتك"
+        renderFriendSuggestions(store.getFriendSuggestions())
+        lastRoomsUiSnapshot = null
+        refreshRoomsUi()
     }
 
     private fun openChat(roomHash: String) {
@@ -3382,6 +4018,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_STAY_HOME = "extra_stay_home"
         const val EXTRA_OPEN_CREATE_GROUP = "extra_open_create_group"
+
+        /** Asked by the bottom bar of the other screens. */
+        const val EXTRA_OPEN_NEW_CHAT = "wesal_open_new_chat"
         private const val STATE_DID_AUTO_OPEN = "state_did_auto_open"
         private const val STATE_IN_PAIR_MODE = "state_in_pair_mode"
         private const val STATE_HOST_PIN = "state_host_pin"

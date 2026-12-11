@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A chat row with something unread in it.
+
+  The frame is the point: a conversation you have not read yet is
+  marked with a coloured border (and a faint tint of the same colour),
+  so you can find it in the list without reading every name. The
+  border disappears the moment the conversation is opened and read.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/brand_primary_soft" />
+    <corners android:radius="22dp" />
+    <stroke android:width="1.5dp" android:color="@color/brand_accent" />
+</shape>

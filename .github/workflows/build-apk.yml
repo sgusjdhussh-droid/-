@@ -8,6 +8,7 @@ on:
     paths:
       - 'android/**'
       - 'scripts/smoke_test_supabase.py'
+      - 'scripts/test_android_backup_policy.py'
       - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
@@ -18,7 +19,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -30,45 +31,150 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Gradle
+      - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
+
+      - name: Verify JDK and Gradle Wrapper
+        working-directory: android
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME"
+          java -version
+          test -x ./gradlew
+          ./gradlew --version
+
+      - name: Check Android backup privacy policy
+        run: python3 scripts/test_android_backup_policy.py
+
+      - name: Test isolated Supabase smoke-test guard
+        run: python3 scripts/test_smoke_test_guard.py
+
+      - name: Prepare the test-report helper
+        run: |
+          mkdir -p /tmp
+          cat > /tmp/report_tests.py <<'REPORT_EOF'
+          import glob
+          import html
+          import re
+
+          for path in glob.glob('android/app/build/test-results/testDebugUnitTest/*.xml') + \
+                      glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              try:
+                  data = open(path, errors='ignore').read()
+              except OSError:
+                  continue
+              for name, body in re.findall(
+                  r'<testcase[^>]*?name="([^"]+)"[^>]*?>(.*?)</testcase>', data, re.S
+              ):
+                  message = re.search(r'<failure message="([^"]*)"', body)
+                  text = html.unescape(message.group(1)) if message else '(no message)'
+                  text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print('::error title=Test failed: ' + name + '::' + text[:1500])
+
+          # The raw gradle log is the last resort: it carries the compiler
+          # and test output that the agent sandbox cannot download.
+          try:
+              log = open('/tmp/test.log', errors='ignore').read()
+          except OSError:
+              log = ''
+          tail = '\n'.join(log.splitlines()[-70:])
+          tail = tail.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error title=Gradle test log tail::' + tail[:3500])
+          diagnostic = [line for line in log.splitlines() if re.search(r'(?i)(^e: |error:|what went wrong|failure:|exception|caused by:|unresolved reference)', line)]
+          if diagnostic:
+              text = '\\n'.join(diagnostic[-40:])
+              text = text.replace('%', '%25').replace('\\r', '%0D').replace('\\n', '%0A')
+              print('::error title=Gradle diagnostic lines::' + text[:5000])
+          REPORT_EOF
 
       - name: Run Kotlin unit tests
         working-directory: android
+        # Live Kotlin tests create accounts/messages; keep them disabled until
+        # an isolated test backend is configured and explicitly targeted.
         run: |
           set +e
-          gradle testDebugUnitTest --no-daemon > /tmp/test.log 2>&1
+          ./gradlew testDebugUnitTest --no-daemon --stacktrace > /tmp/test.log 2>&1
           CODE=$?
-          tail -n 60 /tmp/test.log
+          if [ $CODE -eq 0 ]; then
+            ./gradlew assembleDebug --no-daemon --stacktrace >> /tmp/test.log 2>&1
+            CODE=$?
+          fi
+          tail -n 40 /tmp/test.log
           if [ $CODE -ne 0 ]; then
             echo "### Kotlin/unit test failure log (tail)" >> "$GITHUB_STEP_SUMMARY"
             echo '```text' >> "$GITHUB_STEP_SUMMARY"
             tail -n 160 /tmp/test.log >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
-            python3 -c "
-          import re
-          lines=open('/tmp/test.log',errors='ignore').read().splitlines()
-          keep=[l for l in lines if ('e: ' in l or 'FAILED' in l or 'error:' in l or 'Exception' in l or 'What went wrong' in l or 'Execution failed' in l)]
-          msg='%0A'.join(keep[-40:]) or '%0A'.join(lines[-40:])
-          msg=msg.replace('%','%25').replace('\r','%0D')
-          print('::error title=Unit test failure::'+msg)
-          "
-            # Also surface JUnit XML failures if present
-            for f in app/build/test-results/testDebugUnitTest/*.xml; do
-              [ -f "$f" ] && grep -o '<testcase[^>]*>[^<]*<failure[^>]*>[^<]*' "$f" | head -5 || true
-            done
-            exit $CODE
+            python3 /tmp/report_tests.py
           fi
+          exit $CODE
+
+      - name: Verify and publish installable Debug APK artifact
+        if: always()
+        run: |
+          set -euo pipefail
+          APK_PATH=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK_PATH"
+          APK_BYTES=$(stat -c%s "$APK_PATH")
+          test "$APK_BYTES" -gt 500000
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$APK_PATH"
+          "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | sed -n '1,15p'
+          unzip -t "$APK_PATH" | tail -n 2
+          cp "$APK_PATH" Wesal-debug.apk
+          sha256sum Wesal-debug.apk | tee Wesal-debug.apk.sha256
+          APK_SHA=$(cut -d' ' -f1 Wesal-debug.apk.sha256)
+          echo "Verified Debug APK size: $APK_BYTES bytes"
+          echo "::notice title=Verified Debug APK::size=$APK_BYTES bytes; sha256=$APK_SHA; signed and archive checks passed"
+          {
+            echo "### Verified Debug APK"
+            echo "- Size: $APK_BYTES bytes"
+            echo "- SHA-256: $(cut -d' ' -f1 Wesal-debug.apk.sha256)"
+            echo "- Signature: apksigner verification passed"
+            echo "- Archive: unzip integrity check passed"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Debug APK artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wesal-debug-apk
+          path: |
+            Wesal-debug.apk
+            Wesal-debug.apk.sha256
+          retention-days: 90
+
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+          ls -l /dev/kvm
+
+      - name: Boot Android emulator and smoke-test Debug APK
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          target: default
+          arch: x86
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell monkey -p com.wesal.chat.debug 1
+            sleep 8
+            adb shell pidof com.wesal.chat.debug
+            if adb logcat -d -t 200 | grep -E 'FATAL EXCEPTION|AndroidRuntime'; then exit 1; fi
 
       - name: Restore signing cache
+        if: github.ref == 'refs/heads/main'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/wesal-signing-cache
           key: wesal-signing-v1
 
       - name: Prepare Android signing keystore
+        if: github.ref == 'refs/heads/main'
         working-directory: android
         env:
           GH_TOKEN: ${{ github.token }}
@@ -184,10 +290,12 @@ jobs:
           fi
 
       - name: Build signed Release APK
+        if: github.ref == 'refs/heads/main'
         working-directory: android
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Verify APK signature and metadata
+        if: github.ref == 'refs/heads/main'
         working-directory: android
         run: |
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
@@ -195,54 +303,117 @@ jobs:
           ls -lh "$APK_PATH"
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_PATH"
-          "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | head -n 15
+          "$BUILD_TOOLS_DIR/aapt" dump badging "$APK_PATH" | sed -n '1,15p'
           SIGNER=$("$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$APK_PATH" | grep -m1 'certificate SHA-256 digest' | sed 's/.*: //')
           test -n "$SIGNER"
           echo "Wesal signer certificate SHA-256: $SIGNER" | tee ../APK_SIGNER_SHA256.txt
           echo "### Wesal APK signer" >> "$GITHUB_STEP_SUMMARY"
           echo "Signer certificate SHA-256: \`$SIGNER\`" >> "$GITHUB_STEP_SUMMARY"
-          cp "$APK_PATH" ../Wesal-v1.57.1.apk
+          cp "$APK_PATH" ../Wesal-v1.125.3.apk
           cd ..
-          sha256sum Wesal-v1.57.1.apk | tee Wesal-v1.57.1.apk.sha256
+          sha256sum Wesal-v1.125.3.apk | tee Wesal-v1.125.3.apk.sha256
+          # The size and the digest are published as check annotations so
+          # they can be read (and verified) from outside the job log.
+          echo "::notice title=Wesal APK size::$(stat -c%s Wesal-v1.125.3.apk) bytes"
+          echo "::notice title=Wesal APK SHA-256::$(cut -d' ' -f1 Wesal-v1.125.3.apk.sha256)"
 
-      - name: Live Supabase REST RPC smoke test
+      - name: Isolated Supabase REST RPC smoke test
+        env:
+          WESAL_TEST_SUPABASE_URL: ${{ secrets.WESAL_TEST_SUPABASE_URL }}
+          WESAL_TEST_SUPABASE_PROJECT_REF: ${{ secrets.WESAL_TEST_SUPABASE_PROJECT_REF }}
+          WESAL_TEST_SUPABASE_ANON_KEY: ${{ secrets.WESAL_TEST_SUPABASE_ANON_KEY }}
+          WESAL_TEST_SUPABASE_ALLOW_WRITES: ${{ secrets.WESAL_TEST_SUPABASE_ALLOW_WRITES }}
         run: |
+          set -euo pipefail
+          if [[ -z "$WESAL_TEST_SUPABASE_URL" || -z "$WESAL_TEST_SUPABASE_PROJECT_REF" || \
+                -z "$WESAL_TEST_SUPABASE_ANON_KEY" || "$WESAL_TEST_SUPABASE_ALLOW_WRITES" != "1" ]]; then
+            echo "Live Supabase write smoke test skipped: no explicitly authorized isolated test project is configured."
+            exit 0
+          fi
           python3 scripts/smoke_test_supabase.py
 
       - name: Upload APK workflow artifact
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
-          name: Wesal-v1.57.1-apk
+          name: Wesal-v1.125.3-apk
           path: |
-            Wesal-v1.57.1.apk
-            Wesal-v1.57.1.apk.sha256
+            Wesal-v1.125.3.apk
+            Wesal-v1.125.3.apk.sha256
             APK_SIGNER_SHA256.txt
           retention-days: 90
 
       - name: Publish public GitHub Release for direct Android download
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="wesal-v1.57.1"
-          SIZE=$(du -h Wesal-v1.57.1.apk | cut -f1)
-          SHA=$(cut -d' ' -f1 Wesal-v1.57.1.apk.sha256)
-          cat > release-notes.md <<EOF
-          تطبيق **وصال (Wesal) v1.57.1** — حسابك برقم هاتفك الشخصي! 📱🔒
-
-          **الجديد في v1.57.1 (أداء أسرع ⚡):**
-          - الشاشة الرئيسية كانت بتعيد رسم قائمة المحادثات كل 8 ثواني حتى من غير تغيير — دلوقتي بتتحدث بس لما حاجة تتغير فعلًا.
-          - مع إصلاحات v1.57.0 (إيقاف إعادة رسم المحادثة كل ثانيتين + تخفيف فحوصات الخلفية): فتح أسرع، تمرير أنعم، وبطارية أهدى.
-          - الحجم: ${SIZE} | SHA-256: \`${SHA}\`
-
-          **ملاحظة التحديث:** من v1.48.0 وطالع كل الإصدارات بنفس مفتاح التوقيع الدائم، فالتحديث بيتثبت فوق النسخة الحالية من إشعار التحديث مباشرة. التثبيت فوق أي نسخة أقدم من v1.48.0 ما زال مرفوضًا من أندرويد نفسه لاختلاف التوقيع القديم المؤقت.
-          EOF
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Wesal-v1.57.1.apk Wesal-v1.57.1.apk.sha256 APK_SIGNER_SHA256.txt --clobber
-            gh release edit "$TAG" --title "وصال (Wesal) v1.57.1 — حساب برقم الهاتف APK" --notes-file release-notes.md --latest
+          TAG="wesal-v1.125.3"
+          SIZE=$(du -h Wesal-v1.125.3.apk | cut -f1)
+          SHA=$(cut -d' ' -f1 Wesal-v1.125.3.apk.sha256)
+          # The release notes live in the repository so they can be
+          # reviewed like any other text. {{SIZE}} and {{SHA}} are filled
+          # in here, from the artifacts this run just produced.
+          NOTES="docs/release-notes-v1.125.3.md"
+          TITLE="وصال (Wesal) v1.125.3 — تحسينات المحادثات والحالات"
+          if [ -f "$NOTES" ]; then
+            sed -e "s|{{SIZE}}|$SIZE|g" -e "s|{{SHA}}|$SHA|g" "$NOTES" > release-notes.md
           else
-            gh release create "$TAG" Wesal-v1.57.1.apk Wesal-v1.57.1.apk.sha256 APK_SIGNER_SHA256.txt \
-              --target "${{ github.sha }}" \
-              --title "وصال (Wesal) v1.57.1 — حساب برقم الهاتف APK" \
-              --notes-file release-notes.md \
-              --latest
+            printf 'Wesal %s\n\n- الحجم: %s | SHA-256: %s\n' "$TAG" "$SIZE" "$SHA" > release-notes.md
+          fi
+          # Publishing is retried: the GitHub API occasionally rejects a
+          # release the first time (a tag that is still propagating, a
+          # transient 5xx). Every attempt prints its own output, and the
+          # last failure is shipped as an annotation so the reason is
+          # visible without downloading the job log.
+          # A published release is never overwritten by another commit:
+          # the tag stays pointing at the exact code it was built from.
+          # Re-running the same commit is fine, a different commit has to
+          # bump the version (and the tag) first.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            REF=$(gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" 2>/dev/null || echo "")
+            TAG_SHA=$(echo "$REF" | jq -r '.object.sha // empty' 2>/dev/null || echo "")
+            REF_TYPE=$(echo "$REF" | jq -r '.object.type // empty' 2>/dev/null || echo "")
+            if [ "$REF_TYPE" = "tag" ] && [ -n "$TAG_SHA" ]; then
+              # An annotated tag points at a tag object: peel it to the commit.
+              TAG_SHA=$(gh api "repos/${{ github.repository }}/git/tags/$TAG_SHA" --jq '.object.sha' 2>/dev/null || echo "$TAG_SHA")
+            fi
+            HEAD_SHA="${{ github.sha }}"
+            if [ -n "$TAG_SHA" ] && [ "$TAG_SHA" != "$HEAD_SHA" ]; then
+              echo "::error title=Release tag already published from another commit::tag $TAG points at $TAG_SHA, this run is $HEAD_SHA — bump the version and the tag instead of overwriting a published release"
+              exit 1
+            fi
+          fi
+          LAST_OUT=""
+          OK=0
+          for attempt in 1 2 3; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              OUT=$(gh release upload "$TAG" Wesal-v1.125.3.apk Wesal-v1.125.3.apk.sha256 APK_SIGNER_SHA256.txt --clobber 2>&1) &&
+              OUT="$OUT$(gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md --latest 2>&1)" && OK=1
+            else
+              OUT=$(gh release create "$TAG" Wesal-v1.125.3.apk Wesal-v1.125.3.apk.sha256 APK_SIGNER_SHA256.txt \
+                --target "${{ github.sha }}" \
+                --title "$TITLE" \
+                --notes-file release-notes.md \
+                --latest 2>&1) && OK=1
+            fi
+            if [ "$OK" = "1" ]; then
+              echo "published $TAG (attempt $attempt)"
+              break
+            fi
+            LAST_OUT="$OUT"
+            echo "publish attempt $attempt failed: $OUT"
+            sleep 15
+          done
+          # Two runs can finish in any order, so the "latest" release is
+          # decided by the highest version, not by whoever finished last.
+          HIGHEST=$(gh release list --limit 60 --json tagName --jq '[.[].tagName | select(startswith("wesal-v")) | {t: ., v: (split("v")[1] | split(".") | map(tonumber))}] | sort_by(.v) | last | .t' 2>/dev/null || echo "")
+          if [ -n "$HIGHEST" ]; then
+            gh release edit "$HIGHEST" --latest >/dev/null 2>&1 || true
+            echo "latest release: $HIGHEST"
+          fi
+          if [ "$OK" != "1" ]; then
+            ESCAPED=$(printf '%s' "$LAST_OUT" | tail -n 25 | sed 's/%/%25/g; s/\r/%0D/g' | tr '\n' ' ')
+            echo "::error title=Release publish failed::${ESCAPED:0:3500}"
+            exit 1
           fi

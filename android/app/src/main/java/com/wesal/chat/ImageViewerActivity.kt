@@ -1,6 +1,7 @@
 package com.wesal.chat
 
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
@@ -23,11 +24,31 @@ class ImageViewerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setTheme(WesalTheme.themeRes(this))
         b = ActivityImageViewerBinding.inflate(layoutInflater)
+        // The picture stays edge to edge; only the bar on top of it
+        // moves away from the clock and the notch.
+        MediaInsets.edgeToEdge(this, canvas = Color.BLACK)
         setContentView(b.root)
+        Motion.pressAll(b.root)
 
+        // The padding of the bar is remembered once, so the insets
+        // that arrive again later do not pile up on top of it.
+        val barPadStart = b.topOverlay.paddingLeft
+        val barPadEnd = b.topOverlay.paddingRight
+        val barPadTop = b.topOverlay.paddingTop
+        val barPadBottom = b.topOverlay.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(b.topOverlay) { v, insets ->
-            val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            v.setPadding(v.paddingLeft, top + dp(10), v.paddingRight, dp(10))
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val top = MediaInsets.topOffset(bars.top, cutout.top)
+            // In landscape the notch sits on a side: the bar steps
+            // aside from it as well.
+            val side = MediaInsets.sideOffset(cutout.left, cutout.right)
+            v.setPadding(
+                barPadStart + side,
+                barPadTop + top,
+                barPadEnd + side,
+                barPadBottom
+            )
             insets
         }
 
@@ -44,7 +65,17 @@ class ImageViewerActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val bmp = withContext(Dispatchers.IO) {
-                BitmapFactory.decodeFile(f.absolutePath)
+                try {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(f.absolutePath, bounds)
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+                    var sample = 1
+                    while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
+                    BitmapFactory.decodeFile(
+                        f.absolutePath,
+                        BitmapFactory.Options().apply { inSampleSize = sample }
+                    )
+                } catch (_: Exception) { null }
             }
             if (bmp != null) {
                 b.zoomImageView.setImageBitmap(bmp)
@@ -62,6 +93,11 @@ class ImageViewerActivity : AppCompatActivity() {
         }
         b.btnClose.setOnClickListener { finish() }
         b.btnSave.setOnClickListener { saveCurrentImage() }
+        // A preview (the picture of a status before it is published) is
+        // not something to put in the gallery.
+        if (intent.getBooleanExtra(EXTRA_HIDE_SAVE, false)) {
+            b.btnSave.visibility = View.GONE
+        }
     }
 
     private fun saveCurrentImage() {
@@ -80,10 +116,11 @@ class ImageViewerActivity : AppCompatActivity() {
         }
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
     companion object {
         const val EXTRA_IMAGE_PATH = "extra_image_path"
         const val EXTRA_META = "extra_meta"
+        /** Hides the "save to gallery" button (a preview is not a photo
+         *  the user wants to keep). */
+        const val EXTRA_HIDE_SAVE = "extra_hide_save"
     }
 }

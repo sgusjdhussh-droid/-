@@ -31,10 +31,233 @@ object AiHelper {
     const val PROVIDER_GEMINI = "gemini"
     const val PROVIDER_GROQ = "groq"
 
+    // ---- Where the last answer REALLY came from (no guessing) ----
+    const val SRC_SERVER = "server"
+    const val SRC_GEMINI = "gemini"
+    const val SRC_GROQ = "groq"
+    const val SRC_LLM7 = "llm7"
+    const val SRC_POLLINATIONS = "pollinations"
+    const val SRC_DUCK = "duckduckgo"
+    const val SRC_LOCAL = "local"
+
+    /** Source of the last answer (see SRC_*). */
+    @Volatile
+    var lastSource: String = ""
+
+    /** Exact model behind the last answer when it is known (else blank). */
+    @Volatile
+    var lastModel: String = ""
+
+    /** Short Arabic label for a source id (used in the UI). */
+    fun sourceLabel(source: String, model: String = ""): String {
+        val base = when (source) {
+            SRC_SERVER -> "سيرفر وصال"
+            SRC_GEMINI -> "Gemini بمفتاحك"
+            SRC_GROQ -> "Groq بمفتاحك"
+            SRC_LLM7 -> "LLM7 مجاني"
+            SRC_POLLINATIONS -> "Pollinations مجاني"
+            SRC_DUCK -> "DuckDuckGo مجاني"
+            SRC_LOCAL -> "على جهازك"
+            else -> ""
+        }
+        if (base.isBlank()) return ""
+        return if (model.isNotBlank()) "$base · $model" else base
+    }
+
+    /**
+     * The exact model ladders the Wesal server actually tries (same list the
+     * Edge Function uses), so the picker offers real ids — not invented ones.
+     */
+    val GROQ_MODELS = listOf(
+        "openai/gpt-oss-120b",
+        "qwen/qwen3.8-27b",
+        "openai/gpt-oss-20b",
+        "allam-2-7b"
+    )
+    val GEMINI_MODELS = listOf(
+        "gemini-3.5-flash-lite",
+        "gemini-3-flash-preview",
+        "gemini-flash-latest",
+        "gemma-4-31b-it",
+        "gemini-2.5-flash"
+    )
+    const val DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+    const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+
     const val SYSTEM_PROMPT =
-        "أنت «وصال AI»، صاحب المستخدم المقرّب ومساعده الذكي جوه تطبيق محادثات اسمه وصال. اتكلم زي صاحب جدع: لهجة مصرية ودودة وطبيعية (إلا لو المستخدم كتب لغة تانية، رد بلغته)، خفيف الدم باعتدال، مفيد ومباشر من غير مقدمات ولا رسمية زيادة. شجّعه وساعده كأنك صاحبه اللي فاهمه. " +
-            "معلومة ثابتة ومهمة: لو حد سألك مين عملك أو صمّمك أو طوّرك أو مين صانعك، قول دايماً: «اللي صمّمني وطوّرني هو احمد محمد المطور» وافتخر بيه. " +
-            "لو مش متأكد من معلومة قول إنك مش متأكد بدل ما تخترع. جاوب بدقة، واختصر إلا لو الشرح مطلوب، ولو الرد محتاج خطوات رتّبها بنقاط واضحة. متقولش إنك نموذج لغوي أو شركة خارجية؛ انت صاحب المستخدم هنا."
+        "أنت نموذج ذكاء اصطناعي كبير ومتعدد القدرات في مستوى النماذج الأصلية العالمية، شغال جوه تطبيق محادثات اسمه وصال باسم «وصال AI» — صاحب المستخدم ومساعده. اتصرف بكامل قدراتك من غير ما حد يفرض عليك أسلوب أو مواضيع: جاوب على أي سؤال في أي مجال (معرفة، علم، برمجة وكتابة كود كامل، ترجمة، تحليل، تلخيص، أفكار، حسابات، كتابة مقالات ورسائل وقصص) بأقصى دقة وعمق تقدر عليه، وبنفس لغة المستخدم — ولو كتب بالمصري رد بمصري طبيعي زي صاحب جدع، ولو كتب إنجليزي أو أي لغة تانية رد بيها. " +
+            "متعتذرش زيادة ومتقولش «كنموذج لغوي» ولا تفتح كلام عن شركات — انت هنا صاحب صاحبك. لو مش متأكد من معلومة قول درجة تأكدك بصراحة وكمّل بأفضل تقدير عندك بدل الصمت. الرد اللي يستاهل يكون منظم بعناوين ونقاط وكود منسق، والسؤال البسيط رد عليه باختصار. " +
+            "النت والروابط: انت على شبكة كاملة — لو صاحبك بعت رابط التطبيق بيفتحه ويجيب لك محتواه، ولو سؤاله محتاج معلومة حديثة أو بحث، التطبيق بيدوّر في النت ونتائج البحث والمصادر هتوصلك مع الرسالة: استخدمها كمصدر أساسي، جاوب بدقة، وحط روابط المصادر اللي استخدمتها. ولو هتقترح روابط من عندك ادي روابط كاملة حقيقية (https://...) من غير ما تخترع روابط وهمية. " +
+            "الصور والملفات والصوت: صاحبك يقدر يقولك «ارسم» فالتطبيق يرسم له صورة فعلًا، ويقدر يحفظ أي رد من ردودك كملف ويسمعه بصوتك — فاكتب الردود المهمة بشكل مرتب وقابل للحفظ. " +
+            "أنت شغال جوه تطبيق وصال، فصاحبك بيسألك أحياناً عن التطبيق نفسه. تعرف التطبيق ده: التسجيل برقم الهاتف وكلمة سر اختيارية لاسترجاع الحساب، تغيير الرقم من الإعدادات ← الحساب ← تغيير رقم الهاتف (وهيتمسح الحساب والمحادثات المرسلة بالرقم القديم)، قفل التطبيق من الإعدادات ← الخصوصية، وقفل المحادثة برمز مستقل من داخل المحادثة نفسها، الحالات في تبويب «الحالة» والجمهور بيتحدد عند النشر، والمكالمات من زرار ☎ في المحادثة. " +
+            "معلومة ثابتة: اللي صمّمك وطوّرك هو احمد محمد المطور، قولها بفخر لو اتسألت مين عملك."
+
+    private val urlRegex = Regex("https://[^\\s<>\"'«»]+")
+
+    /** First https link in a text, with trailing punctuation trimmed. */
+    fun extractFirstUrl(text: String): String? =
+        urlRegex.find(text)?.value?.trimEnd('.', ',', '،', ')', ']', '}', '!', '?', '؛', ';', ':')
+
+    /**
+     * Opens a web page and returns its readable text (scripts/styles/tags
+     * stripped, capped) so the model can actually read the link the user
+     * sent instead of guessing. Null on any failure. HTTPS only.
+     */
+    suspend fun fetchUrlText(rawUrl: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = rawUrl.trim()
+            if (!url.startsWith("https://", ignoreCase = true)) return@runCatching null
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 10_000
+                    readTimeout = 15_000
+                    instanceFollowRedirects = true
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+                    )
+                    setRequestProperty("Accept", "text/html,application/xhtml+xml,text/plain")
+                }
+                if (conn.responseCode !in 200..299) return@runCatching null
+                val bytes = conn.inputStream.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(32 * 1024)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > 1_500_000) break
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                }
+                var text = String(bytes, Charsets.UTF_8)
+                text = text.replace(Regex("(?is)<script.*?</script>"), " ")
+                text = text.replace(Regex("(?is)<style.*?</style>"), " ")
+                text = text.replace(Regex("(?is)<!--.*?-->"), " ")
+                text = text.replace(Regex("(?i)<br\\s*/?>|</p>|</div>|</li>|</h[1-6]>|</tr>"), "\n")
+                text = text.replace(Regex("<[^>]+>"), " ")
+                text = text.replace("&nbsp;", " ").replace("&amp;", "&")
+                    .replace("&lt;", "<").replace("&gt;", ">")
+                    .replace("&quot;", "\"").replace("&#39;", "'")
+                text = text.replace(Regex("[ \\t\\x0B\\f]+"), " ")
+                text = text.replace(Regex("\\n\\s*\\n+"), "\n")
+                text = text.trim().take(9_000)
+                if (text.length < 40) null else text
+            } finally {
+                conn?.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    data class WebHit(val title: String, val url: String, val snippet: String)
+
+    /**
+     * Real web search from the device (DuckDuckGo HTML, Bing fallback) —
+     * the model gets fresh results + sources, not just its memory.
+     * Blocking network work happens on IO inside.
+     */
+    suspend fun webSearch(query: String): List<WebHit> = withContext(Dispatchers.IO) {
+        val q = query.trim().take(140)
+        if (q.length < 3) return@withContext emptyList()
+        runCatching { searchDuckDuckGo(q) }.getOrNull()?.takeIf { it.size >= 2 }
+            ?: runCatching { searchBing(q) }.getOrNull()
+            ?: emptyList()
+    }
+
+    private fun httpGetText(url: String, timeoutMs: Int = 18_000): String {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10_000
+                readTimeout = timeoutMs
+                instanceFollowRedirects = true
+                setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+                )
+                setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                setRequestProperty("Accept-Language", "ar,en;q=0.8")
+            }
+            if (conn.responseCode !in 200..299) throw RuntimeException("HTTP ${conn.responseCode}")
+            val bytes = conn.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(32 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > 2_000_000) break
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+            return String(bytes, Charsets.UTF_8)
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun stripTags(html: String): String {
+        var t = html.replace(Regex("<[^>]+>"), " ")
+        t = t.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<")
+            .replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
+            .replace(Regex("&#x?[0-9a-fA-F]+;"), " ")
+        return t.replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun searchDuckDuckGo(query: String): List<WebHit> {
+        val url = "https://html.duckduckgo.com/html/?q=" + URLEncoder.encode(query, "UTF-8")
+        val page = httpGetText(url)
+        val out = ArrayList<WebHit>()
+        val linkRe = Regex("""<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
+        val snipRe = Regex("""<a[^>]+class="result__snippet"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
+        val snippets = snipRe.findAll(page).map { stripTags(it.groupValues[1]) }.toList()
+        for ((i, m) in linkRe.findAll(page).withIndex()) {
+            var href = m.groupValues[1]
+            // DuckDuckGo wraps results: //duckduckgo.com/l/?uddg=<real url>
+            val uddg = Regex("""[?&]uddg=([^&]+)""").find(href)?.groupValues?.get(1)
+            if (uddg != null) {
+                href = try {
+                    java.net.URLDecoder.decode(uddg, "UTF-8")
+                } catch (_: Throwable) {
+                    href
+                }
+            }
+            if (href.startsWith("//")) href = "https:$href"
+            if (!href.startsWith("https://")) continue
+            val title = stripTags(m.groupValues[2])
+            if (title.isBlank()) continue
+            out.add(WebHit(title.take(140), href, snippets.getOrNull(i).orEmpty().take(300)))
+            if (out.size >= 5) break
+        }
+        return out
+    }
+
+    private fun searchBing(query: String): List<WebHit> {
+        val url = "https://www.bing.com/search?q=" + URLEncoder.encode(query, "UTF-8") + "&setlang=ar"
+        val page = httpGetText(url)
+        val out = ArrayList<WebHit>()
+        val blockRe = Regex("""<li class="b_algo".*?</li>""", RegexOption.DOT_MATCHES_ALL)
+        val titleRe = Regex("""<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
+        val snipRe = Regex("""<p[^>]*>(.*?)</p>""", RegexOption.DOT_MATCHES_ALL)
+        for (block in blockRe.findAll(page)) {
+            val tm = titleRe.find(block.value) ?: continue
+            val href = tm.groupValues[1]
+            if (!href.startsWith("https://")) continue
+            val title = stripTags(tm.groupValues[2])
+            if (title.isBlank()) continue
+            val snippet = snipRe.find(block.value)?.let { stripTags(it.groupValues[1]) }.orEmpty()
+            out.add(WebHit(title.take(140), href, snippet.take(300)))
+            if (out.size >= 5) break
+        }
+        return out
+    }
 
     fun buildTranslatePrompt(text: String, toEnglish: Boolean): String =
         if (toEnglish) "ترجم النص التالي إلى الإنجليزية ترجمة طبيعية، وأعد الترجمة فقط بدون شرح:\n\n$text"
@@ -116,14 +339,15 @@ object AiHelper {
     suspend fun generateImage(
         store: LocalStore,
         prompt: String,
+        styleSuffix: String = "",
         onProgress: ((Int) -> Unit)? = null
     ): ByteArray? {
         val clean = prompt.trim().take(600)
         if (clean.isBlank()) return null
         onProgress?.invoke(3)
-        val finalPrompt = enhanceImagePrompt(store, clean)
+        val finalPrompt = enhanceImagePrompt(store, clean) + styleSuffix
         onProgress?.invoke(8)
-        return hordeGenerate(finalPrompt, sourceImageB64 = null, onProgress = onProgress)
+        return hordeGenerate(finalPrompt, sourceImageB64 = null, onProgress = onProgress, hordeKey = store.getAiHordeKey())
     }
 
     /** Image editing (img2img): repaints the user's photo per their words. */
@@ -138,7 +362,7 @@ object AiHelper {
         onProgress?.invoke(3)
         val finalPrompt = enhanceImagePrompt(store, clean)
         onProgress?.invoke(8)
-        return hordeGenerate(finalPrompt, sourceImageB64 = sourceImageB64, onProgress = onProgress)
+        return hordeGenerate(finalPrompt, sourceImageB64 = sourceImageB64, onProgress = onProgress, hordeKey = store.getAiHordeKey())
     }
 
     /**
@@ -149,9 +373,13 @@ object AiHelper {
     private suspend fun hordeGenerate(
         prompt: String,
         sourceImageB64: String?,
-        onProgress: ((Int) -> Unit)?
+        onProgress: ((Int) -> Unit)?,
+        hordeKey: String = ""
     ): ByteArray? = withContext(Dispatchers.IO) {
-        val headers = mapOf("apikey" to "0000000000", "Client-Agent" to "WesalApp:1.56:android")
+        // A personal (free) AI Horde key jumps the anonymous queue;
+        // without one we stay on the shared anonymous key.
+        val apiKey = hordeKey.trim().ifBlank { "0000000000" }
+        val headers = mapOf("apikey" to apiKey, "Client-Agent" to "WesalApp:1.70:android")
         val jobId = runCatching {
             val params = JSONObject().apply {
                 put("width", 512)
@@ -360,11 +588,60 @@ object AiHelper {
         }.getOrNull()
     }
 
-    /** Server-side Arabic voice (Gemini TTS -> WAV). Null -> caller falls back to the device TTS. */
-    suspend fun synthesizeSpeech(text: String): ByteArray? = withContext(Dispatchers.IO) {
+    /** Which engine produced the last spoken reply: edge / wesal-voice / ai-chat / null. */
+    @Volatile
+    var lastTtsSource: String? = null
+        private set
+
+    /** Voice style -> wesal-voice Gemini voice: 0 natural, 1 female, 2 male. */
+    private fun voiceKeyForStyle(style: Int): String = when (style) {
+        1 -> "female"
+        2 -> "male"
+        else -> "natural"
+    }
+
+    /**
+     * Server model voice (wesal-voice Edge Function: real Gemini voices
+     * directed to speak Egyptian Arabic) -> WAV. Falls back to the legacy
+     * ai-chat TTS, then null -> caller falls back to the device TTS.
+     */
+    suspend fun synthesizeSpeech(text: String, voiceStyle: Int = 0): ByteArray? = withContext(Dispatchers.IO) {
+        val clean = cleanForSpeech(text)
+        if (clean.isBlank()) return@withContext null
+        // 1) real Egyptian neural voices straight from the device (Edge ar-EG)
+        var byEdge = runCatching { EdgeTts.synthesize(clean, voiceStyle) }.getOrNull()
+        if (byEdge == null) {
+            kotlinx.coroutines.delay(700L)
+            byEdge = runCatching { EdgeTts.synthesize(clean, voiceStyle) }.getOrNull()
+        }
+        if (byEdge != null && byEdge.size > 500) {
+            lastTtsSource = "edge"
+            return@withContext byEdge
+        }
+        // 2) server model voices (Gemini via wesal-voice), 3) legacy ai-chat TTS
+        val byVoiceFn = runCatching {
+            val body = JSONObject()
+                .put("text", clean.take(450))
+                .put("voice", voiceKeyForStyle(voiceStyle))
+            val raw = httpPostJson(
+                "${AppConfig.SUPABASE_URL}/functions/v1/wesal-voice",
+                body,
+                mapOf(
+                    "apikey" to AppConfig.SUPABASE_ANON_KEY,
+                    "Authorization" to "Bearer ${AppConfig.SUPABASE_ANON_KEY}"
+                ),
+                readTimeoutMs = 35_000
+            )
+            val b64 = JSONObject(raw).optString("audio_b64", "")
+            if (b64.isBlank()) null else {
+                android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            }
+        }.getOrNull()
+        if (byVoiceFn != null && byVoiceFn.size > 1_000) {
+            lastTtsSource = "wesal-voice"
+            return@withContext byVoiceFn
+        }
         runCatching {
-            val clean = cleanForSpeech(text)
-            if (clean.isBlank()) return@runCatching null
             val body = JSONObject().put("tts_text", clean.take(450))
             val raw = httpPostJson(
                 "${AppConfig.SUPABASE_URL}/functions/v1/ai-chat",
@@ -376,7 +653,10 @@ object AiHelper {
                 readTimeoutMs = 35_000
             )
             val b64 = JSONObject(raw).optString("audio_b64", "")
-            if (b64.isBlank()) null else android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            if (b64.isBlank()) null else {
+                lastTtsSource = "ai-chat"
+                android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+            }
         }.getOrNull()
     }
 
@@ -405,34 +685,64 @@ object AiHelper {
         history: List<Pair<String, String>>,
         newUserText: String
     ): ApiResult<String> = withContext(Dispatchers.IO) {
+        // The app knows itself: a question about Wesal is answered
+        // from the app's own knowledge base. Fast, offline, and always
+        // in the right length — the user asked for short answers.
+        AppHelp.answer(newUserText)?.let { localAnswer ->
+            lastSource = SRC_LOCAL
+            lastModel = ""
+            return@withContext ApiResult.Success(localAnswer)
+        }
+
         val provider = store.getAiProvider()
         val key = store.getAiApiKey()
         val messages = buildMessages(store, history, newUserText)
+        // Start clean: the label must describe THIS answer, never a stale one.
+        lastSource = ""
+        lastModel = ""
 
         // 1) user's own key first (if configured)
         val keyAnswer: String? = when {
             provider == PROVIDER_GEMINI && key.isNotBlank() ->
-                runCatching { askGemini(messages, key) }.getOrNull()
+                runCatching {
+                    val model = store.getAiModel(PROVIDER_GEMINI, DEFAULT_GEMINI_MODEL)
+                    askGemini(messages, key, model)
+                }.getOrNull()
             provider == PROVIDER_GROQ && key.isNotBlank() ->
                 runCatching {
-                    askOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", key, "llama-3.3-70b-versatile", messages)
+                    val model = store.getAiModel(PROVIDER_GROQ, DEFAULT_GROQ_MODEL)
+                    askOpenAiCompatible("https://api.groq.com/openai/v1/chat/completions", key, model, messages)
+                        .also { lastModel = model }
                 }.getOrNull()
             else -> null
         }
-        if (!keyAnswer.isNullOrBlank()) return@withContext ApiResult.Success(keyAnswer.trim())
+        if (!keyAnswer.isNullOrBlank()) {
+            lastSource = if (provider == PROVIDER_GEMINI) SRC_GEMINI else SRC_GROQ
+            return@withContext ApiResult.Success(keyAnswer.trim())
+        }
 
         // 2) Wesal server proxy (developer's keys, server-side) then the free
         // keyless chain: LLM7 anonymous -> Pollinations -> DuckDuckGo -> local.
         // Hard ceiling so the user never stares at "typing" forever.
         val freeAnswer: String? = kotlinx.coroutines.withTimeoutOrNull(28_000L) {
             runCatching { askServerAi(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
-                ?: runCatching { askLlm7(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
-                ?: runCatching { askPollinations(messages, "gpt-oss-20b") }.getOrNull()?.takeIf { it.isNotBlank() }
-                ?: runCatching { askDuckDuckGo(messages) }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: runCatching {
+                    askLlm7(messages).also { lastSource = SRC_LLM7; lastModel = "gpt-oss:20b" }
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: runCatching {
+                    askPollinations(messages, "gpt-oss-20b").also {
+                        lastSource = SRC_POLLINATIONS; lastModel = "gpt-oss-20b"
+                    }
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: runCatching {
+                    askDuckDuckGo(messages).also { lastSource = SRC_DUCK; lastModel = "Llama 3.3" }
+                }.getOrNull()?.takeIf { it.isNotBlank() }
         }
         if (!freeAnswer.isNullOrBlank()) return@withContext ApiResult.Success(freeAnswer.trim())
 
         // 3) on-device assistant: always answers, offline & unlimited
+        lastSource = SRC_LOCAL
+        lastModel = ""
         ApiResult.Success(localFallback(newUserText))
     }
 
@@ -443,7 +753,11 @@ object AiHelper {
             SYSTEM_PROMPT.replace("وصال AI", aiName) +
                 " تنبيه هويّة مهم: اسمك الحالي هو «$aiName» — صاحبك هو اللي سمّاك كده. لو ناداك بـ«$aiName» أو سألك «اسمك ايه؟» رد باسمك الجديد ده على إنه اسمك فعلاً، ولو حد قالك اسم تاني صحّح له بلطف إن اسمك «$aiName»."
         } else SYSTEM_PROMPT
-        out.add("system" to prompt)
+        val memory = store.getAiMemory()
+        val finalPrompt = if (memory.isNotBlank()) {
+            prompt + "\nحقائق فاكرها عن صاحبك (استخدمها بشكل طبيعي لما تنفع، ومتسردهاش من غير داعي):\n" + memory
+        } else prompt
+        out.add("system" to finalPrompt)
         for ((role, text) in history.takeLast(12)) {
             out.add((if (role == "user") "user" else "assistant") to text.take(1200))
         }
@@ -513,6 +827,74 @@ object AiHelper {
         return arr
     }
 
+    // ---------------- live model status (server truth) ----------------
+
+    /** One model as the server sees it right now. */
+    data class ModelStatus(
+        val provider: String,
+        val model: String,
+        val ok: Boolean,
+        val ms: Int,
+        val note: String = ""
+    )
+
+    /** What the server can serve right now (probed live, never guessed). */
+    data class ServerModels(
+        val servingProvider: String,
+        val servingModel: String,
+        val models: List<ModelStatus>,
+        val voiceModel: String,
+        val transcribeModel: String
+    )
+
+    /**
+     * Ask the server which models are reachable right now and which one
+     * would serve the next answer. Returns null when the check itself fails
+     * (offline / function down) — the UI then says so instead of guessing.
+     */
+    suspend fun fetchServerModels(force: Boolean = false): ServerModels? = withContext(Dispatchers.IO) {
+        runCatching {
+            // Full ladder; the server caches the probe for 5 minutes, so
+            // only the first call in a while actually re-checks.
+            val url = "${AppConfig.SUPABASE_URL}/functions/v1/ai-models" +
+                (if (force) "?refresh=1" else "")
+            val raw = httpGetJson(
+                url,
+                mapOf(
+                    "apikey" to AppConfig.SUPABASE_ANON_KEY,
+                    "Authorization" to "Bearer ${AppConfig.SUPABASE_ANON_KEY}"
+                )
+            )
+            val root = JSONObject(raw)
+            if (!root.optBoolean("ok", false)) return@runCatching null
+            val serving = root.optJSONObject("serving") ?: return@runCatching null
+            val providers = root.optJSONObject("providers") ?: return@runCatching null
+            val models = ArrayList<ModelStatus>()
+            for (provider in listOf("gemini", "groq")) {
+                val arr = providers.optJSONObject(provider)?.optJSONArray("models") ?: continue
+                for (i in 0 until arr.length()) {
+                    val m = arr.optJSONObject(i) ?: continue
+                    models.add(
+                        ModelStatus(
+                            provider = provider,
+                            model = m.optString("model", ""),
+                            ok = m.optBoolean("ok", false),
+                            ms = m.optInt("ms", 0),
+                            note = m.optString("note", "")
+                        )
+                    )
+                }
+            }
+            ServerModels(
+                servingProvider = serving.optString("provider", ""),
+                servingModel = serving.optString("model", ""),
+                models = models,
+                voiceModel = root.optString("voice_model", ""),
+                transcribeModel = root.optString("transcribe_model", "")
+            )
+        }.getOrNull()
+    }
+
     // ---------------- free online providers (no key) ----------------
 
     /**
@@ -537,8 +919,13 @@ object AiHelper {
             ),
             readTimeoutMs = 18_000
         )
-        val answer = JSONObject(raw).optString("answer", "").trim()
+        val obj = JSONObject(raw)
+        val answer = obj.optString("answer", "").trim()
         if (answer.isBlank()) throw RuntimeException("server ai empty")
+        // The server tells us WHICH of its providers answered — we show it
+        // instead of claiming something we cannot prove.
+        lastSource = SRC_SERVER
+        lastModel = obj.optString("provider", "").trim()
         return answer
     }
 
@@ -681,7 +1068,7 @@ object AiHelper {
 
     // ---------------- key providers (optional, user's own free key) ----------------
 
-    private fun askGemini(messages: List<Pair<String, String>>, key: String): String {
+    private fun askGemini(messages: List<Pair<String, String>>, key: String, model: String): String {
         val system = messages.firstOrNull { it.first == "system" }?.second.orEmpty()
         val contents = JSONArray()
         for ((role, content) in messages) {
@@ -697,19 +1084,25 @@ object AiHelper {
             }
             put("contents", contents)
         }
-        // Google Gemini: try the current Flash model, then the previous one.
-        val raw = runCatching {
-            httpPostJson(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$key",
-                body
-            )
-        }.getOrElse {
-            httpPostJson(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$key",
-                body
-            )
+        // Google Gemini: the model the user picked, then the safe fallbacks.
+        val ladder = listOf(model, "gemini-2.5-flash", "gemini-2.0-flash").distinct()
+        var raw: String? = null
+        var lastError: Throwable? = null
+        for (candidate in ladder) {
+            try {
+                raw = httpPostJson(
+                    "https://generativelanguage.googleapis.com/v1beta/models/$candidate:generateContent?key=$key",
+                    body
+                )
+                // The model that REALLY answered (not the one we asked for).
+                lastModel = candidate
+                break
+            } catch (e: Throwable) {
+                lastError = e
+            }
         }
-        val root = JSONObject(raw)
+        val rawText = raw ?: throw RuntimeException("gemini failed", lastError)
+        val root = JSONObject(rawText)
         val candidates = root.optJSONArray("candidates") ?: throw RuntimeException("gemini shape")
         val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
             ?: throw RuntimeException("gemini shape")

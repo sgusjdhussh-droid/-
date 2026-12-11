@@ -2,21 +2,28 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- The gallery of the "add status" screen (asked for only when
+         that screen is opened; the system picker works without it). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <application
         android:name=".WesalApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
@@ -38,6 +45,10 @@
         </activity>
 
         <activity
+            android:name=".AvatarMakerActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".LockActivity"
             android:exported="false"
             android:theme="@style/Theme.Wesal" />
@@ -47,19 +58,33 @@
             android:exported="false" />
 
         <receiver
-            android:name=".UpdateInstallReceiver"
-            android:exported="false" />
+            android:name=".WesalWidgetProvider"
+            android:exported="false"
+            android:label="وصال — أحدث المحادثات">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/wesal_widget_info" />
+        </receiver>
 
         <activity
-            android:name=".FriendsActivity"
-            android:exported="false" />
-
-        <activity
-            android:name=".DiscoverActivity"
-            android:exported="false" />
+            android:name=".PeopleActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".GroupsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".StatusesActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".DiagnosticsActivity"
             android:exported="false" />
 
         <activity
@@ -68,7 +93,30 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".CallActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Wesal.Fullscreen" />
+
+        <activity
+            android:name=".PhotoEditorActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <activity
+            android:name=".GlobalSearchActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".NotificationsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".DigestActivity"
             android:exported="false" />
 
         <activity
@@ -87,6 +135,23 @@
             android:theme="@style/Theme.Wesal.Fullscreen" />
 
         <activity
+            android:name=".StatusEditorActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Wesal.Fullscreen"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".AddStatusActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Wesal.Fullscreen" />
+
+        <activity
+            android:name=".VoiceStatusActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Wesal.Fullscreen" />
+
+        <activity
             android:name=".ChatActivity"
             android:exported="false"
             android:parentActivityName=".MainActivity"
@@ -97,15 +162,32 @@
             android:exported="false"
             android:theme="@style/Theme.Wesal.Fullscreen" />
 
-        <service
-            android:name=".UpdateDownloadService"
+        <activity
+            android:name=".FileViewerActivity"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:configChanges="orientation|screenSize|keyboardHidden" />
 
-        <service
-            android:name=".LiveSyncService"
+        <!-- The professional crop (a picture for a status or a chat). -->
+        <activity
+            android:name=".CropActivity"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- The trimming of a video, with the strip and the two handles. -->
+        <activity
+            android:name=".VideoTrimActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <!-- The push channel: it wakes the app when a message lands, so
+             the phone can sleep until then. -->
+        <service
+            android:name=".WesalMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".VoicePlaybackService"

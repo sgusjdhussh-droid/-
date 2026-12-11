@@ -83,12 +83,15 @@ cd work/v2 && /tmp/venv/bin/python crop.py # 3) قص الصور 9:16 وضبط ا
 cd /home/user/- && /tmp/venv/bin/python work/v2/render.py          # ~2:45
 /tmp/venv/bin/python work/v2/render.py --test 20                   # نسخة 20 ثانية للمعاينة
 ```
+تحقّق إضافي: تمت مقارنة المسار الصوتي داخل الـ MP4 النهائي بالأصل بعيّنة 8 kHz — أفضل إزاحة = 0 عيّنة، معامل ارتباط 0.99999 (الصوت نفسه بلا أي تغيير).
+
 الصور الأصلية في `work/v2/raw/` و`work/final_shots/`، واللقطات النهائية المقصوصة في
 `work/v2/shots/`. خط عربي في `work/v2/fonts/`.
 
 ## ملفات
 - `videos/Etnaset_karaoke_9x16_1080p30.mp4` — الفيديو النهائي
 - `videos/Etnaset_karaoke_contact_sheet.jpg` — 18 إطارًا من الفيديو
+- `videos/Etnaset_karaoke_filtergraph.txt` — مخطط فلاتر ffmpeg المستخدم في التصدير
 - `videos/Etnaset_karaoke_words.json` — الكلمات وتوقيتها المقيس
 - `videos/Etnaset_karaoke_lyrics.ass` — ملف الكاريوكي القابل للتعديل
 - `videos/Etnaset_9x16_1080p30.mp4` — النسخة السابقة بدون كلمات

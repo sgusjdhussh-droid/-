@@ -1082,11 +1082,6 @@ class MainActivity : AppCompatActivity() {
             lastRoomsUiSnapshot = null
             refreshRoomsUi()
         }
-        // «ملخص اللي فاتك امبارح» — the local daily summary.
-        b.btnDigestEntry.setOnClickListener {
-            startActivity(Intent(this, DigestActivity::class.java))
-            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
         // Home search opens the global (rooms + messages) search screen.
         b.etRoomSearch.keyListener = null
         b.etRoomSearch.isCursorVisible = false

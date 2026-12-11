@@ -77,9 +77,9 @@
             android:visibility="gone" />
 
         <FrameLayout
-            android:layout_width="54dp"
-            android:layout_height="54dp"
-            android:layout_marginEnd="6dp"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_marginEnd="4dp"
             android:background="@drawable/bg_ai_avatar_frame"
             android:padding="3dp">
 
@@ -103,9 +103,9 @@
 
         <ImageButton
             android:id="@+id/btnTheme"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:layout_marginEnd="10dp"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="5dp"
             android:background="@drawable/bg_icon_circle"
             android:contentDescription="تغيير المظهر"
             android:elevation="1dp"
@@ -414,9 +414,12 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@color/status_warn"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
                 android:gravity="center"
-                android:paddingVertical="5dp"
-                android:text="📴 مفيش اتصال بالإنترنت — المحادثات المخزّنة موجودة، والجديد هيوصل لما النت يرجع"
+                android:paddingVertical="8dp"
+                android:text="📴 لا يوجد اتصال — اضغط لإعادة المحاولة"
                 android:textColor="#111B21"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -613,19 +616,6 @@
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>
-
-            <TextView
-                android:id="@+id/btnDigestEntry"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="?attr/selectableItemBackground"
-                android:gravity="center"
-                android:paddingVertical="10dp"
-                android:text="📋 ملخص اللي فاتك امبارح"
-                android:textColor="@color/brand_primary"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/btnArchivedEntry"

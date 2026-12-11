@@ -2,9 +2,8 @@
 <!--
   One conversation in the list.
 
-  The row is deliberately tight (a small avatar, thin padding): the
-  list is the screen people scan fastest, so every row that costs
-  more height than it needs costs a whole extra screen of chats.
+  Room rows use a roomy, distinct card treatment so each conversation
+  is easy to scan and tap.
 
   A row with unread messages gets «bg_room_unread» — a coloured frame
   that says "there is something here" without you reading the text.
@@ -13,27 +12,27 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginHorizontal="14dp"
-    android:layout_marginBottom="6dp"
+    android:layout_marginHorizontal="16dp"
+    android:layout_marginBottom="10dp"
     android:background="@drawable/bg_card"
     android:clickable="true"
     android:focusable="true"
     android:foreground="?attr/selectableItemBackground"
     android:gravity="center_vertical"
     android:layoutDirection="rtl"
-    android:minHeight="56dp"
+    android:minHeight="78dp"
     android:orientation="horizontal"
-    android:paddingHorizontal="11dp"
-    android:paddingVertical="7dp">
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="12dp">
 
     <FrameLayout
-        android:layout_width="46dp"
-        android:layout_height="46dp">
+        android:layout_width="54dp"
+        android:layout_height="54dp">
 
         <TextView
             android:id="@+id/tvAvatar"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
             android:layout_gravity="center"
             android:background="@drawable/bg_avatar_circle"
             android:gravity="center"
@@ -44,8 +43,8 @@
 
         <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/imgRoomAvatar"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
             android:layout_gravity="center"
             android:contentDescription="الصورة الشخصية"
             android:scaleType="centerCrop"
@@ -83,7 +82,7 @@
                 android:maxLines="1"
                 android:text="محادثة خاصة"
                 android:textColor="@color/text_primary"
-                android:textSize="15sp"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
             <!-- The pin of a conversation that stays at the top. -->
@@ -108,7 +107,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="4dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -121,7 +120,7 @@
                 android:maxLines="1"
                 android:text="في انتظار الطرف الآخر..."
                 android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
+                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/tvUnread"

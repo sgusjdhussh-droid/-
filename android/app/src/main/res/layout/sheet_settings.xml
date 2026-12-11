@@ -123,6 +123,7 @@
                     <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swSendSound" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" />
                 </LinearLayout>
                 <TextView style="@style/Widget.Wesal.SectionTitle" android:layout_marginTop="22dp" android:text="الملخصات 📋" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnDigestEntry" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="8dp" android:text="فتح ملخص اللي فاتك امبارح" android:textColor="@color/brand_primary" android:textSize="14sp" android:textStyle="bold" app:cornerRadius="13dp" app:strokeColor="@color/brand_primary" app:strokeWidth="1.5dp" />
                 <LinearLayout style="@style/Widget.Wesal.SettingRow">
                     <LinearLayout style="@style/Widget.Wesal.SettingRowText">
                         <TextView style="@style/Widget.Wesal.SettingTitle" android:text="ملخص اللي فاتك امبارح 📋" />

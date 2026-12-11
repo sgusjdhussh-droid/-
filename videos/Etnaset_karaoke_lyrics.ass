@@ -1,0 +1,30 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: K,Cairo,98,&H00C05FE0,&H00FFFFFF,&H00100806,&H68000000,0,0,0,0,100,100,0,0,1,6,3,2,64,64,300,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.40,0:00:04.18,K,,0,0,0,,{\kf98}مبقتش {\kf132}عارف\N{\kf66}أعمل {\kf84}ايه
+Dialogue: 0,0:00:04.20,0:00:07.00,K,,0,0,0,,{\kf68}حالي {\kf24}مش\N{\kf110}صعبان {\kf80}عليه
+Dialogue: 0,0:00:07.02,0:00:10.70,K,,0,0,0,,{\kf104}يعني {\kf46}ده {\kf46}اللي\N{\kf94}وصلنا {\kf80}ليه
+Dialogue: 0,0:00:10.72,0:00:14.56,K,,0,0,0,,{\kf70}سايبه {\kf146}وعارف\N{\kf100}روحي {\kf70}فيه
+Dialogue: 0,0:00:14.58,0:00:18.20,K,,0,0,0,,{\kf38}كل {\kf132}شيء\N{\kf58}إلا {\kf136}الفراق
+Dialogue: 0,0:00:18.22,0:00:22.26,K,,0,0,0,,{\kf44}فا {\kf122}متسيبنيش\N{\kf80}وأنا {\kf160}مشتاق
+Dialogue: 0,0:00:22.28,0:00:25.64,K,,0,0,0,,{\kf52}عمري {\kf54}ما\N{\kf138}تخيلت {\kf94}يوم
+Dialogue: 0,0:00:25.66,0:00:29.50,K,,0,0,0,,{\kf64}أبعد {\kf120}وأسيب\N{\kf58}قلبي {\kf144}معاك
+Dialogue: 0,0:00:29.52,0:00:33.32,K,,0,0,0,,{\kf164}هصدقك\N{\kf126}وأكدب {\kf92}عينيا
+Dialogue: 0,0:00:33.34,0:00:37.18,K,,0,0,0,,{\kf63}ده {\kf67}أنت {\kf102}شوفت\N{\kf70}أجمل {\kf20}ما {\kf64}فيا
+Dialogue: 0,0:00:37.20,0:00:41.22,K,,0,0,0,,{\kf122}ومكانش\N{\kf118}عندي {\kf52}أي {\kf112}نية
+Dialogue: 0,0:00:41.24,0:00:45.04,K,,0,0,0,,{\kf92}أنساك {\kf138}وتضيع\N{\kf56}من {\kf28}بين {\kf68}إيديا
+Dialogue: 0,0:00:45.06,0:00:49.62,K,,0,0,0,,{\kf222}وإتنسيت\N{\kf124}كإني {\kf40}ما {\kf72}جيت
+Dialogue: 0,0:00:49.64,0:00:53.02,K,,0,0,0,,{\kf42}ولو {\kf92}حسيت\N{\kf194}هتكسرني
+Dialogue: 0,0:00:53.04,0:00:55.82,K,,0,0,0,,{\kf182}وداريت {\kf38}في {\kf60}قلبي
+Dialogue: 0,0:00:55.84,0:01:00.15,K,,0,0,0,,{\kf118}مشيت {\kf94}على\N{\kf78}عيني {\kf116}تغربني

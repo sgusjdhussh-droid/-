@@ -16,3 +16,6 @@ __pycache__/
 
 # Video edit working media (large sources / drafts) — deliverable lives in videos/
 work/
+
+# Deliverable videos (large) — published via Drive link, not tracked
+videos/*.mp4

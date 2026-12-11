@@ -5599,20 +5599,10 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    /** Downscales to a 512px square JPEG, base64 (same recipe as profile photos). */
+    /** Samples large gallery images before creating the square JPEG sent as a group avatar. */
     private fun prepareGroupPhoto(uri: android.net.Uri): String? = try {
-        val original = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
-            ?: return null
-        val maxSide = 512
-        val scale = minOf(1f, maxSide.toFloat() / maxOf(original.width, original.height).coerceAtLeast(1))
-        val bmp = if (scale < 1f) {
-            android.graphics.Bitmap.createScaledBitmap(original, (original.width * scale).toInt().coerceAtLeast(1), (original.height * scale).toInt().coerceAtLeast(1), true)
-        } else original
-        val side = minOf(bmp.width, bmp.height)
-        val square = android.graphics.Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
-        val out = java.io.ByteArrayOutputStream()
-        square.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
-        android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+        val jpeg = AvatarImageEncoder.encode(contentResolver, uri) ?: return null
+        android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
     } catch (_: Throwable) { null }
 
     // ------- per-chat theme (wallpaper + bubble colors) -------

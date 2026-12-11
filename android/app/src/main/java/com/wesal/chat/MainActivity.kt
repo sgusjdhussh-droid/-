@@ -169,28 +169,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Downscales the picked image to a 512px JPEG in filesDir (also the public avatar payload). */
+    /** Samples large gallery images before decoding and stores a compact square JPEG avatar. */
     private fun saveProfilePhotoFromUri(uri: android.net.Uri): Boolean = try {
-        val original = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
-            ?: return false
-        val maxSide = 512
-        val scale = minOf(1f, maxSide.toFloat() / maxOf(original.width, original.height).coerceAtLeast(1))
-        val bmp = if (scale < 1f) {
-            android.graphics.Bitmap.createScaledBitmap(
-                original,
-                (original.width * scale).toInt().coerceAtLeast(1),
-                (original.height * scale).toInt().coerceAtLeast(1),
-                true
-            )
-        } else original
-        // center-crop to square for a clean circle
-        val side = minOf(bmp.width, bmp.height)
-        val square = android.graphics.Bitmap.createBitmap(
-            bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side
-        )
-        store.profilePhotoFile().outputStream().use { out ->
-            square.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
-        }
+        val jpeg = AvatarImageEncoder.encode(contentResolver, uri) ?: return false
+        store.profilePhotoFile().outputStream().use { it.write(jpeg) }
         store.profilePhotoFile().length() > 0
     } catch (_: Throwable) {
         false

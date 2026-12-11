@@ -19,3 +19,4 @@ work/
 
 # Deliverable videos (large) — published via Drive link, not tracked
 videos/*.mp4
+videos/*_delivery_*.mp4

@@ -1,7 +1,7 @@
 # Wesal Functional Audit — Initial Findings
 
-**Checkpoint:** `44e26c6` (`arena/73910536-repo`)
-**Status:** Initial static and server-side read-only audit; not a complete end-to-end acceptance test.
+**Initial checkpoint:** `44e26c6`; controlled-testing checkpoint: `8250030` (`arena/73910536-repo`)
+**Status:** Initial static and server-side read-only audit plus controlled-environment provisioning attempt; not a complete end-to-end acceptance test.
 
 ## Scope completed
 
@@ -18,7 +18,7 @@
 3. **Supabase services are healthy at audit time.** Auth, database, Realtime, REST, and Storage all reported `ACTIVE_HEALTHY`.
 4. **Required core objects exist.** Read-only database inspection confirmed the account, message, room, membership, friend-request, and file-upload-owner tables, as well as the app-facing registration, send-message, avatar, and file-chunk RPC signatures.
 5. **The unauthenticated legacy message-send overload is not executable by `anon`.** The authenticated overload is executable; this matches the current app call shape.
-6. **Migration-history discrepancy needs owner review before schema changes.** The connected project's migration-history listing does not include the repository's newest `20261215090000_secure_file_chunk_access` entry, while the corresponding owner table and RPC are present in the live schema. This may reflect an out-of-band/manual deployment or migration-history drift. No migration was applied or altered during this audit. Reconcile history carefully before deploying further schema changes.
+6. **Migration version discrepancy needs reconciliation before schema changes.** Read-only inspection of `supabase_migrations.schema_migrations` shows the live project recorded `secure_file_chunk_access` as version `20261210122132`, while this checkout names its corresponding file `20261215090000_secure_file_chunk_access.sql`. Likewise, live history has `store_avatar_source_url` at `20261210125332`, while this checkout uses `20261215090001_store_avatar_source_url.sql`. The expected table/RPCs exist in the live schema. This is evidence of version/name drift (possibly renumbering), not proof that the SQL bodies are identical. Do not replay either migration until exact SQL and effects are reconciled. No production migration or data write was performed.
 7. **Two-account real-world testing is not yet performed.** No dedicated test identities or test phone numbers were supplied. I did not create accounts or send messages into user data without a controlled test-account plan.
 
 ## Verification record
@@ -40,3 +40,25 @@
 - Reconcile Supabase migration-history drift with the project owner before any migration deployment.
 - Implement and validate real WebRTC calling only if voice calls are in scope for release; current production behavior is explicitly unavailable.
 - Run a fresh CI build after any repair commit and verify the delivered APK artifact/signature. The existing run is for the checkpoint above, not a future repair.
+
+## Controlled-test attempt from `8250030`
+
+A Supabase branch was requested as a no-data test environment. The tool reported branch `wesal-controlled-functional-test` with `with_data=false`, `persistent=false`, status `FUNCTIONS_DEPLOYED`. However, the branch does not appear in the project branch list; branch detail/health/database calls using the returned UUID fail (`404` / invalid project ref), and the returned `project_ref` is the production parent. Therefore it is **not safely addressable for app testing**, and no account, message, object, or migration was created there. The other accessible Supabase project (`hamama`) is empty of Wesal tables and has no migrations; Realtime reports disconnected from its database, so it is not ready as a Wesal test backend. Production remains untouched.
+
+A fresh CI run was manually dispatched for commit `8250030`: `https://github.com/sgusjdhussh-droid/-/actions/runs/48797054694`. Kotlin unit tests, APK build/signature/archive verification, emulator smoke test, and Supabase REST/RPC smoke test passed. Debug APK artifact is `Wesal-debug-apk` (artifact archive 12,308,837 bytes; verified APK 13,914,850 bytes; SHA-256 `540ff957e1a78a7246546cce6b524c38064701b9a94e0647c70c0590e60104ca`). Release steps were skipped because this is not `main`; this is not a Release APK and no signing changes were made.
+
+### Requested functional test matrix
+
+| Function | Result | Proven issue / repair | Evidence | Not tested / why |
+|---|---|---|---|---|
+| Create conversation between two accounts | Blocked | No repair; safe, addressable test backend unavailable | No-data branch request result; no DB writes | Requires a test branch with usable URL/keys and two synthetic identities |
+| Text send/receive, real-time delivery | Not exercised | No defect proven; no repair claimed | Existing CI REST/RPC smoke test passed | CI smoke test is not a second account receiving in the app |
+| Read receipts and unread count | Not exercised | No defect proven; no repair claimed | Unit tests/emulator smoke test passed | No two-device/device-to-device session |
+| Offline reconnect and duplicate/loss behavior | Not exercised | No defect proven; no repair claimed | Code path inspected only | Requires network controls and two usable app sessions |
+| Image/file upload and cross-account display | Not exercised | No defect proven; no repair claimed | RPC signatures/table existence and Storage health checked | No safe app-connected test storage/account, no image created |
+| Profile avatar set/change/old-object cleanup | Not exercised | No defect proven; no repair claimed | Live avatar RPC signatures exist | No account test; cleanup policy was not exercised |
+| Register/login/logout/recovery/restart persistence | Not exercised | No defect proven; no repair claimed | CI tests only | No dedicated test phone identities; no real app login session |
+| Supabase service health / core objects | Passed, infrastructure-only | No repair needed based on read-only checks | Auth/DB/Realtime/REST/Storage healthy on production; required objects/signatures present | Does not establish app-level end-to-end correctness |
+| Release APK | Not produced | No repair | Debug APK built and verified on `8250030` | Workflow only builds/releases signed Release on `main` |
+
+**Safety:** No production users, messages, files, avatars, or schema were changed. No Supabase migration was run. The returned no-data branch resource was not used because its database endpoint could not be resolved by the available connector.

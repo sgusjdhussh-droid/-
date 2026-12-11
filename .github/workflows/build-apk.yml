@@ -60,6 +60,17 @@ jobs:
               tail -n 120 gradle-test.log
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            python3 - <<'PY'
+          from pathlib import Path
+          import re
+          text = '\n'.join(Path('gradle-test.log').read_text(errors='replace').splitlines()[-100:])
+          text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error title=Gradle test failure log::' + text[:60000])
+          for line in Path('gradle-test.log').read_text(errors='replace').splitlines():
+              if re.search(r'(?i)(^e: |error:|what went wrong|failure:|exception|caused by:|unresolved reference)', line):
+                  line = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print('::error title=Gradle diagnostic::' + line[:2000])
+          PY
           fi
           exit "$result"
 

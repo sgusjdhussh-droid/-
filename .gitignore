@@ -13,3 +13,6 @@ android/app/*.keystore
 Wesal-*.apk
 apk/
 __pycache__/
+
+# Video edit working media (large sources / drafts) — deliverable lives in videos/
+work/

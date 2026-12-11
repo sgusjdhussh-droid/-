@@ -246,6 +246,23 @@ class ChatActivity : AppCompatActivity() {
             return
         }
         room = loaded
+        if (room.isGroup && store.isPhoneRegistered()) {
+            lifecycleScope.launch {
+                when (val result = SupabaseApi.getGroupAvatars(
+                    store.getMyPhoneHash(), store.getAuthTokenHash(), deviceId, listOf(room.roomHash)
+                )) {
+                    is ApiResult.Success -> result.data.firstOrNull()?.let { info ->
+                        val key = "g:" + info.roomHash
+                        val old = store.getAvatarEntry(key)
+                        if (old == null || old.first != info.avatarVer) {
+                            store.putAvatarEntry(key, info.avatarVer, info.avatarB64)
+                            if (::b.isInitialized) updateHeaderText()
+                        }
+                    }
+                    is ApiResult.Error -> Unit // retain the last member-authorized cached image
+                }
+            }
+        }
 
         b = ActivityChatBinding.inflate(layoutInflater)
         setContentView(b.root)

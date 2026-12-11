@@ -103,6 +103,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var settingsAvatarViews: Pair<android.widget.ImageView, android.widget.TextView>? = null
+    private var profileAvatarUploadDialog: android.app.Dialog? = null
     private var requestedOwnAvatarHash: String? = null
 
     private val avatarMakerLauncher = registerForActivityResult(
@@ -149,22 +150,46 @@ class MainActivity : AppCompatActivity() {
             onComplete(false)
             return
         }
+        val progress = android.widget.ProgressBar(this).apply {
+            isIndeterminate = true
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        profileAvatarUploadDialog = MaterialAlertDialogBuilder(this)
+            .setTitle("جارٍ حفظ الصورة")
+            .setMessage("يتم رفع الصورة بأمان. لا تغلق التطبيق الآن.")
+            .setView(progress)
+            .setCancelable(false)
+            .show()
         lifecycleScope.launch {
-            val b64 = withContext(Dispatchers.IO) {
-                runCatching {
-                    android.util.Base64.encodeToString(store.profilePhotoFile().readBytes(), android.util.Base64.NO_WRAP)
-                }.getOrNull().orEmpty()
-            }
-            if (b64.isBlank() || b64.length > 130_000) {
-                onComplete(false)
-                return@launch
-            }
-            when (val res = SupabaseApi.setAvatar(myHash, authHash, b64, sourceUrl)) {
-                is ApiResult.Success -> {
-                    store.putAvatarEntry(myHash, res.data, b64)
-                    onComplete(true)
+            try {
+                val b64 = withContext(Dispatchers.IO) {
+                    runCatching {
+                        android.util.Base64.encodeToString(store.profilePhotoFile().readBytes(), android.util.Base64.NO_WRAP)
+                    }.getOrNull().orEmpty()
                 }
-                is ApiResult.Error -> onComplete(false)
+                if (b64.isBlank() || b64.length > 130_000) {
+                    onComplete(false)
+                    return@launch
+                }
+                // Use the same account-bound RPC and compact image format as group avatars;
+                // retry transient failures without blocking the UI thread.
+                repeat(3) { attempt ->
+                    when (val result = SupabaseApi.setAvatar(myHash, authHash, b64, sourceUrl)) {
+                        is ApiResult.Success -> {
+                            store.putAvatarEntry(myHash, result.data, b64)
+                            onComplete(true)
+                            return@launch
+                        }
+                        is ApiResult.Error -> if (attempt == 2) {
+                            onComplete(false)
+                            return@launch
+                        }
+                    }
+                    delay(700L * (attempt + 1))
+                }
+            } finally {
+                profileAvatarUploadDialog?.dismiss()
+                profileAvatarUploadDialog = null
             }
         }
     }
@@ -1172,6 +1197,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var lastRoomsUiSnapshot: List<SavedRoom>? = null
+    private var lastGroupAvatarRefreshAtMs = 0L
+    private var groupAvatarRefreshInFlight = false
     private var showingArchivedRooms = false
 
     private fun refreshRoomsUi() {
@@ -1179,6 +1206,7 @@ class MainActivity : AppCompatActivity() {
         // follows it on every poll.
         updateOfflineBar()
         val rooms = store.getRooms()
+        refreshGroupAvatarCache(rooms)
         // The red badge counts what is waiting — so it follows the list.
         refreshBellBadgeLocal()
         val archivedCount = rooms.count { it.archived }
@@ -1204,21 +1232,6 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             WesalWidgetProvider.refresh(this@MainActivity)
         }
-        // pull any group photos I don't have yet (tiny, cached by room)
-        val groupHashes = rooms.filter { it.isGroup }.map { it.roomHash }
-            .filter { store.getAvatarEntry("g:" + it) == null }
-        if (groupHashes.isNotEmpty() && store.isPhoneRegistered()) {
-            lifecycleScope.launch {
-                val res = SupabaseApi.getGroupAvatars(
-                    store.getMyPhoneHash(), store.getAuthTokenHash(),
-                    store.getOrCreateDeviceId(), groupHashes
-                )
-                if (res is ApiResult.Success) {
-                    for (info in res.data) store.putAvatarEntry("g:" + info.roomHash, info.avatarVer, info.avatarB64)
-                    if (res.data.isNotEmpty()) applyRoomFilter()
-                }
-            }
-        }
         if (::adapter.isInitialized) {
             allRooms = rooms
             applyRoomFilter()
@@ -1228,6 +1241,40 @@ class MainActivity : AppCompatActivity() {
             b.tvMyPhoneCard.text = CryptoManager.formatPhonePretty(store.getMyPhoneE164())
         }
         renderFriendSuggestions(store.getFriendSuggestions())
+    }
+
+    /** Refresh group-avatar versions independently of room-list diffs so a stale or
+     * initially-missed image is retried and changes propagate to every room row. */
+    private fun refreshGroupAvatarCache(rooms: List<SavedRoom>) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!store.isPhoneRegistered() || groupAvatarRefreshInFlight || now - lastGroupAvatarRefreshAtMs < 60_000L) return
+        val hashes = rooms.asSequence().filter { it.isGroup }.map { it.roomHash }.distinct().take(50).toList()
+        if (hashes.isEmpty()) return
+        groupAvatarRefreshInFlight = true
+        lastGroupAvatarRefreshAtMs = now
+        lifecycleScope.launch {
+            try {
+                when (val result = SupabaseApi.getGroupAvatars(
+                    store.getMyPhoneHash(), store.getAuthTokenHash(), store.getOrCreateDeviceId(), hashes
+                )) {
+                    is ApiResult.Success -> {
+                        var changed = false
+                        for (info in result.data) {
+                            val key = "g:" + info.roomHash
+                            val old = store.getAvatarEntry(key)
+                            if (old == null || old.first != info.avatarVer) {
+                                store.putAvatarEntry(key, info.avatarVer, info.avatarB64)
+                                changed = true
+                            }
+                        }
+                        if (changed && ::adapter.isInitialized) applyRoomFilter()
+                    }
+                    is ApiResult.Error -> lastGroupAvatarRefreshAtMs = 0L
+                }
+            } finally {
+                groupAvatarRefreshInFlight = false
+            }
+        }
     }
 
     private fun updateToolbarButtons() {

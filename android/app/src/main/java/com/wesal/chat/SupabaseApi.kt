@@ -1556,7 +1556,20 @@ object SupabaseApi {
         }
         return when (val res = callRpc("wesal_set_avatar", body)) {
             is ApiResult.Success -> ApiResult.Success(res.data.optLong("avatar_ver", 0L))
-            is ApiResult.Error -> res
+            // Older deployed DBs have an over-escaped DiceBear URL regex. Preserve
+            // the actual uploaded image and account binding via the compatible
+            // legacy RPC (which stores the image bytes and increments avatar_ver).
+            is ApiResult.Error -> if (res.code == "invalid_avatar_url") {
+                val legacyBody = JSONObject().apply {
+                    put("p_phone_hash", myPhoneHash)
+                    put("p_auth_token_hash", authTokenHash)
+                    put("p_avatar_b64", avatarB64)
+                }
+                when (val fallback = callRpc("wesal_set_avatar", legacyBody)) {
+                    is ApiResult.Success -> ApiResult.Success(fallback.data.optLong("avatar_ver", 0L))
+                    is ApiResult.Error -> fallback
+                }
+            } else res
         }
     }
 

@@ -1033,6 +1033,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupRoomsList() {
+        b.tvOfflineBar.setOnClickListener {
+            updateOfflineBar()
+            refreshRoomsUi()
+            if (b.tvOfflineBar.visibility == View.GONE) {
+                Toast.makeText(this, "عاد الاتصال بالإنترنت", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "لا يوجد اتصال بعد — حاول مرة أخرى", Toast.LENGTH_SHORT).show()
+            }
+        }
         adapter = RoomsAdapter(
             onClick = { room -> openChat(room.roomHash) },
             onLongClick = { room -> showRoomOptionsDialog(room) }
@@ -1188,10 +1197,6 @@ class MainActivity : AppCompatActivity() {
         } else {
             b.btnArchivedEntry.visibility = View.GONE
         }
-        // The daily summary appears once it is switched on (or once a
-        // summary was already produced) — never as empty noise.
-        val digestReady = store.isDailyDigestEnabled() || store.getLastDigestDayKey().isNotBlank()
-        b.btnDigestEntry.visibility = if (digestReady) View.VISIBLE else View.GONE
         // The 8s home poll re-parsed and re-diffed the whole rooms list
         // even when nothing had changed — skip the UI work entirely then.
         if (rooms == lastRoomsUiSnapshot && ::adapter.isInitialized) {
@@ -2330,10 +2335,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val candidates = groupCandidates()
-        if (candidates.size < 2) {
+        if (candidates.isEmpty()) {
             MaterialAlertDialogBuilder(this)
-                .setTitle("محتاج أصدقاء الأول 👥")
-                .setMessage("لازم يكون عندك صديقين على الأقل على وصال (من جهات الاتصال أو محادثاتك) عشان تعمل مجموعة. افتح جهات الاتصال وحدّث القائمة الأول.")
+                .setTitle("محتاج صديق على وصال 👥")
+                .setMessage("اختار صديقًا واحدًا على الأقل لإنشاء مجموعة. افتح جهات الاتصال وحدّث القائمة الأول.")
                 .setPositiveButton("فتح جهات الاتصال") { _, _ -> startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_CONTACTS)) }
                 .setNegativeButton("إلغاء", null)
                 .show()
@@ -2345,6 +2350,10 @@ class MainActivity : AppCompatActivity() {
         Motion.pressAll(sb.root)
         val selected = LinkedHashSet<String>()
         val byHash = candidates.associateBy { it.phoneHash }
+        fun updateSelectedCount() {
+            sb.tvGroupSelectedCount.text = "تم اختيار ${selected.size} من ${candidates.size}"
+        }
+        updateSelectedCount()
         for (user in candidates) {
             val view = layoutInflater.inflate(R.layout.item_group_member, sb.groupMembersList, false)
             val cb = view.findViewById<CheckBox>(R.id.cbMember)
@@ -2357,9 +2366,11 @@ class MainActivity : AppCompatActivity() {
             view.setOnClickListener {
                 cb.isChecked = !cb.isChecked
                 if (cb.isChecked) selected.add(user.phoneHash) else selected.remove(user.phoneHash)
+                updateSelectedCount()
             }
             cb.setOnCheckedChangeListener { _, checked ->
                 if (checked) selected.add(user.phoneHash) else selected.remove(user.phoneHash)
+                updateSelectedCount()
             }
             sb.groupMembersList.addView(view)
         }
@@ -2369,8 +2380,8 @@ class MainActivity : AppCompatActivity() {
                 sb.etGroupName.error = "اكتب اسم المجموعة"
                 return@setOnClickListener
             }
-            if (selected.size < 2) {
-                sb.tvGroupError.text = "اختار صديقين على الأقل من القائمة 👥"
+            if (selected.isEmpty()) {
+                sb.tvGroupError.text = "اختار صديقًا واحدًا على الأقل من القائمة 👥"
                 sb.tvGroupError.visibility = View.VISIBLE
                 return@setOnClickListener
             }
@@ -3522,6 +3533,11 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "اتمسح تاريخ المزاج من الجهاز 🗑️", Toast.LENGTH_SHORT).show()
         }
         // «ملخص اللي فاتك امبارح» — the local daily summary.
+        sb.btnDigestEntry.setOnClickListener {
+            startActivity(Intent(this, DigestActivity::class.java))
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+            dialog.dismiss()
+        }
         sb.swDailyDigest.isChecked = store.isDailyDigestEnabled()
         sb.swDailyDigest.setOnCheckedChangeListener { _, checked ->
             store.setDailyDigestEnabled(checked)
@@ -3993,8 +4009,14 @@ class MainActivity : AppCompatActivity() {
         val showEmpty = filteredRoomsCount == 0
         b.emptyChatsBox.visibility = if (showEmpty) View.VISIBLE else View.GONE
         b.rvRooms.visibility = if (showEmpty) View.GONE else View.VISIBLE
-        b.tvEmptyHint.text =
-            "أي شخص معاه رقمك يقدر يبعتلك رسالة وهتوصلك فوراً وتبقوا أصدقاء — أو اضغط فوق على «+ محادثة برقم هاتف» أو «جهات الاتصال»."
+        val searchingWithoutMatches = roomQuery.isNotBlank() && showEmpty
+        b.tvEmptyHint.text = if (searchingWithoutMatches) {
+            "مفيش محادثات مطابقة لـ «${roomQuery.trim()}». جرّب كلمة تانية أو امسح البحث."
+        } else {
+            "أي شخص معاه رقمك يقدر يبعتلك رسالة وهتوصلك فوراً وتبقوا أصدقاء — أو ابدأ محادثة من جهات الاتصال."
+        }
+        b.btnEmptyInvite.visibility = if (searchingWithoutMatches) View.GONE else View.VISIBLE
+        b.btnEmptyContacts.visibility = if (searchingWithoutMatches) View.GONE else View.VISIBLE
     }
 
     /** The home shows the private chats; the statuses have their own tab. */

@@ -13,3 +13,8 @@ android/app/*.keystore
 Wesal-*.apk
 apk/
 __pycache__/
+
+# X O game (Node web app) runtime data
+web/xo-game/node_modules/
+web/xo-game/data/*.json
+web/xo-game/data/*.txt

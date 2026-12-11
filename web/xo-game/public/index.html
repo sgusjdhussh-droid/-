@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>وصال X O — سجّل دخولك بجوجل واحفظ نقطك</title>
+<link rel="stylesheet" href="style.css" />
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">❌⭕</span>
+        <div>
+          <h1>وصال X O</h1>
+          <p>العب إكس أوه وسجّل نقطك بحساب جوجل الحقيقي</p>
+        </div>
+      </div>
+
+      <div id="authArea" class="auth-area">
+        <div id="googleBtnHolder"></div>
+        <div id="userChip" class="user-chip hidden">
+          <img id="userAvatar" src="" alt="" />
+          <div class="user-meta">
+            <span id="userName"></span>
+            <span id="userScore" class="score-pill">0 نقطة</span>
+          </div>
+          <button id="logoutBtn" class="ghost-btn">خروج</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="game-card">
+        <div class="status-row">
+          <span id="turnStatus" class="turn-status">دورك — إنت ❌</span>
+          <div class="mode-switch">
+            <button class="mode-btn active" data-mode="ai">ضد الكمبيوتر</button>
+            <button class="mode-btn" data-mode="two">لاعبين على نفس الجهاز</button>
+          </div>
+        </div>
+
+        <div id="board" class="board"></div>
+
+        <div class="actions-row">
+          <button id="newGameBtn" class="primary-btn">لعبة جديدة 🔄</button>
+          <div id="signInHint" class="sign-in-hint">
+            سجّل دخولك بجوجل فوق عشان نقطك تتحفظ في اللوحة 👆
+          </div>
+        </div>
+
+        <div class="mini-stats">
+          <div><strong id="statWins">0</strong><span>فوز</span></div>
+          <div><strong id="statDraws">0</strong><span>تعادل</span></div>
+          <div><strong id="statLosses">0</strong><span>خسارة</span></div>
+        </div>
+      </section>
+
+      <aside class="leaderboard-card">
+        <h2>🏆 لوحة المتصدّرين</h2>
+        <ol id="leaderboardList" class="leaderboard-list">
+          <li class="empty">لسه معملش حد نقط</li>
+        </ol>
+      </aside>
+    </main>
+
+    <div id="configWarning" class="config-warning hidden">
+      ⚠️ تسجيل الدخول بجوجل لسه مش مفعّل على السيرفر ده (محتاج Google Client ID). تقدر تلعب من غير حفظ نقط لحد ما يتفعّل.
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

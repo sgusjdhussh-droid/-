@@ -106,11 +106,24 @@ class MainActivity : AppCompatActivity() {
     private var profileAvatarUploadDialog: android.app.Dialog? = null
     private var requestedOwnAvatarHash: String? = null
 
-    private val avatarMakerLauncher = registerForActivityResult(
+    /** System Photo Picker exposes local photos and installed cloud providers (including Photos). */
+    private val profilePhotoPicker = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            profilePhotoCropLauncher.launch(
+                Intent(this, CropActivity::class.java)
+                    .putExtra(CropActivity.EXTRA_URI, uri.toString())
+                    .putExtra(CropActivity.EXTRA_ASPECT, 1f)
+            )
+        }
+    }
+
+    /** User previews and repositions the selected image before it is applied. */
+    private val profilePhotoCropLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val path = result.data?.getStringExtra(AvatarMakerActivity.EXTRA_RESULT_PATH)
-        val sourceUrl = result.data?.getStringExtra(AvatarMakerActivity.EXTRA_RESULT_URL).orEmpty()
+        val path = result.data?.getStringExtra(CropActivity.EXTRA_RESULT_PATH)
         if (result.resultCode != RESULT_OK || path.isNullOrBlank()) return@registerForActivityResult
         lifecycleScope.launch {
             val source = java.io.File(path)
@@ -127,23 +140,25 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 refreshSettingsAvatar()
-                uploadPublicAvatar(sourceUrl) { synced ->
-                    val message = if (synced) "تم حفظ أيقونتك الشخصية في حسابك ✓"
-                    else "الأيقونة محفوظة على الجهاز، لكن تعذر مزامنتها مع الحساب. افحص الاتصال وحاول تغييرها مرة أخرى."
+                uploadProfilePhoto { synced ->
+                    val message = if (synced) "تم حفظ صورتك الشخصية في حسابك ✓"
+                    else "الصورة محفوظة على الجهاز، لكن تعذرت مزامنتها. افحص الاتصال وحاول مرة أخرى."
                     Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                 }
             } else {
-                Toast.makeText(this@MainActivity, "تعذر حفظ الأيقونة — حاول مرة أخرى", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "تعذر تجهيز الصورة — حاول اختيار صورة أخرى", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    private fun openAvatarMaker() {
-        avatarMakerLauncher.launch(Intent(this, AvatarMakerActivity::class.java))
+    private fun openAvatarPicker() {
+        profilePhotoPicker.launch(
+            androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
     }
 
-    /** Pushes the (already downscaled) profile photo to the server so everyone can see it. */
-    private fun uploadPublicAvatar(sourceUrl: String, onComplete: (Boolean) -> Unit) {
+    /** Saves the compressed photo through the account-bound profile RPC. */
+    private fun uploadProfilePhoto(onComplete: (Boolean) -> Unit) {
         val myHash = store.getMyPhoneHash()
         val authHash = store.getAuthTokenHash()
         if (myHash.isBlank() || authHash.isBlank()) {
@@ -174,7 +189,7 @@ class MainActivity : AppCompatActivity() {
                 // Use the same account-bound RPC and compact image format as group avatars;
                 // retry transient failures without blocking the UI thread.
                 repeat(3) { attempt ->
-                    when (val result = SupabaseApi.setAvatar(myHash, authHash, b64, sourceUrl)) {
+                    when (val result = SupabaseApi.setAvatar(myHash, authHash, b64, null)) {
                         is ApiResult.Success -> {
                             store.putAvatarEntry(myHash, result.data, b64)
                             onComplete(true)
@@ -939,8 +954,8 @@ class MainActivity : AppCompatActivity() {
             welcomeRingAnimator = pulse
             pulse.start()
         }
-        val chooseAvatar = View.OnClickListener { openAvatarMaker() }
-        wb.btnWelcomePhoto.setText("🎨 اختار أيقونتك")
+        val chooseAvatar = View.OnClickListener { openAvatarPicker() }
+        wb.btnWelcomePhoto.setText("📷 اختر صورتك من الجهاز")
         wb.btnWelcomePhoto.setOnClickListener(chooseAvatar)
         wb.imgWelcomeAvatar.setOnClickListener(chooseAvatar)
         wb.tvWelcomeAvatarLetter.setOnClickListener(chooseAvatar)
@@ -3364,20 +3379,8 @@ class MainActivity : AppCompatActivity() {
             store.getDisplayName().trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
         UiKit.avatarGradient(sb.tvSettingsAvatarLetter, store.getMyPhoneHash().ifBlank { "me" })
         refreshSettingsAvatar()
-        sb.btnChangeAvatar.setOnClickListener { openAvatarMaker() }
-        sb.imgSettingsAvatar.setOnClickListener {
-            if (store.hasProfilePhoto()) {
-                startActivity(
-                    Intent(this, ProfilePhotoActivity::class.java)
-                        .putExtra(ProfilePhotoActivity.EXTRA_PATH, store.profilePhotoFile().absolutePath)
-                        .putExtra(ProfilePhotoActivity.EXTRA_NAME, store.getDisplayName().ifBlank { "صورتك الشخصية" })
-                        .putExtra(ProfilePhotoActivity.EXTRA_SUB, "صورتك الشخصية — محمية من لقطات الشاشة 🔒")
-                        .putExtra(ProfilePhotoActivity.EXTRA_MINE, true)
-                )
-            } else {
-                openAvatarMaker()
-            }
-        }
+        sb.btnChangeAvatar.setOnClickListener { openAvatarPicker() }
+        sb.imgSettingsAvatar.setOnClickListener { openAvatarPicker() }
 
         sb.etDisplayName.setText(store.getDisplayName())
         sb.btnNewChatFromSettings.setOnClickListener {

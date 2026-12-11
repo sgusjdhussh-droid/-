@@ -12,6 +12,13 @@ class AvatarImageEncoderTest {
         assertEquals(1, AvatarImageEncoder.sampleSize(640, 480, 512))
     }
 
+    @Test fun `avatar JPEG attempts step down in size and quality under a fixed cap`() {
+        val plan = AvatarImageEncoder.compressionPlan()
+        assertEquals(512 to 82, plan.first())
+        assertEquals(320 to 45, plan.last())
+        assertEquals(92_000, AvatarImageEncoder.MAX_AVATAR_JPEG_BYTES)
+    }
+
     @Test fun `invalid dimensions safely use the original size`() {
         assertEquals(1, AvatarImageEncoder.sampleSize(0, 800, 512))
         assertEquals(1, AvatarImageEncoder.sampleSize(1200, 600, 0))

@@ -1732,8 +1732,9 @@ class MainActivity : AppCompatActivity() {
      *
      * The list is normally refreshed the moment something moves (the
      * signal), so this loop only has to catch what the signal missed.
-     * It used to ask the server every eight seconds; now it asks every
-     * minute and a half (four minutes with the data saver on).
+     * It is only a safety net for missed events: the normal fast-mode
+     * interval is 12 seconds, while balanced and saver modes wait longer.
+     * Data-saver settings extend those intervals further.
      */
     private fun startHomePolling() {
         homePollJob?.cancel()

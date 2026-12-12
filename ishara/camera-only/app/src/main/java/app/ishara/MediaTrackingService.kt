@@ -40,7 +40,7 @@ class MediaTrackingService : Service() {
         }
     }
     private val main = Handler(Looper.getMainLooper())
-    private val gate = MediaGate()
+    private var gate = MediaGate(Sensitivity.level(this))
     private val audio by lazy { getSystemService(AudioManager::class.java) }
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
@@ -107,6 +107,15 @@ class MediaTrackingService : Service() {
             .addAction(Notification.Action.Builder(null, "إيقاف الكاميرا", stop).build())
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
             .build()
+    }
+    internal fun setSensitivity(level: Int) {
+        Sensitivity.save(this, level)
+        val wasArmed = gate.enabled
+        gate = MediaGate(level)
+        gate.enable(wasArmed && current === this && ready && unlocked())
+        feedback = "حساسية الحركة: ${Sensitivity.label(level)}"
+        feedbackUntil = SystemClock.elapsedRealtime() + 1600
+        ui?.refresh()
     }
     internal fun setArmed(value: Boolean) {
         gate.enable(value && current === this && ready && unlocked())

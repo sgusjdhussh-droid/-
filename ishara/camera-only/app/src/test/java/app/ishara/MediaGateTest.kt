@@ -87,6 +87,26 @@ class MediaGateTest {
         for(t in 200..1200 step 100) assertNull(g.frame(t,hand(Pose.PALM,dy=40.0)))
         assertEquals(MediaCommand.VOLUME_DOWN,g.frame(1300,hand(Pose.PALM,dy=80.0)))
     }
+    @Test fun sensitivityLevelsOrderThresholdsAndResetTimers() {
+        val levels=(Tuning.MIN_LEVEL..Tuning.MAX_LEVEL).map { Tuning.of(it) }
+        assertTrue(levels.map { it.swipe }.zipWithNext().all { (a,b) -> a < b })
+        assertTrue(levels.map { it.flick }.zipWithNext().all { (a,b) -> a < b })
+        assertTrue(levels.map { it.holdPlayMs }.zipWithNext().all { (a,b) -> a < b })
+        assertEquals(Tuning.of(5),Tuning.of(9)); assertEquals(Tuning.of(1),Tuning.of(-4))
+        val g=MediaGate(1); g.enable(true)
+        assertNull(g.frame(0,hand(Pose.PALM)))
+        g.tune(5)
+        assertNull(g.frame(100,hand(Pose.PALM,dy=-60.0)))
+        assertNull(g.frame(2000,hand(Pose.PALM,dy=-60.0)))
+    }
+    @Test fun mostSensitiveLevelFiresOnSmallFastMove() {
+        val g=MediaGate(1); g.enable(true)
+        assertNull(g.frame(0,hand(Pose.PALM)))
+        assertEquals(MediaCommand.VOLUME_UP,g.frame(70,hand(Pose.PALM,dy=-24.0)))
+        val h=MediaGate(5); h.enable(true)
+        assertNull(h.frame(0,hand(Pose.PALM)))
+        assertNull(h.frame(70,hand(Pose.PALM,dy=-24.0)))
+    }
     @Test fun slowLargeSwipeStillFires() {
         val g=MediaGate(); g.enable(true)
         assertNull(g.frame(0,hand(Pose.PALM)))

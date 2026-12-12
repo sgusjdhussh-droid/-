@@ -9,8 +9,10 @@ internal enum class MediaCommand { VOLUME_UP, VOLUME_DOWN, PLAY, PAUSE, FAST_FOR
  * Tuned for very short reactions: a flick of the whole hand fires immediately,
  * holds for play/pause are short, and cooldowns only block accidental repeats.
  */
-internal class MediaGate {
+internal class MediaGate(level: Int = 3) {
     var enabled = false
+        private set
+    var tuning = Tuning.of(level)
         private set
     private var lastFrame = -1L
     private var kind = Kind.NONE
@@ -24,15 +26,22 @@ internal class MediaGate {
     private var still = Point(0.0, 0.0)
     private var stillSince = 0L
     private var cooldownUntil = 0L
-    private var lastSwipeAt = 0L
+    private var lastSwipeAt = -1L
     private var lastSwipe = MediaCommand.VOLUME_UP
     private enum class Kind { NONE, OPEN, CLOSED, BOTH }
 
+    /** Applies a new sensitivity level. Any change resets the timers so no half gesture fires. */
+    fun tune(level: Int) {
+        val next = Tuning.of(level)
+        if (next == tuning) return
+        tuning = next
+        reset()
+    }
     fun enable(value: Boolean) { enabled = value; reset() }
     private fun reset() {
         lastFrame = -1L; kind = Kind.NONE; kindSince = 0; fired = false; palmBlocked = false
         anchor = Point(0.0, 0.0); anchorAt = 0; previous = anchor; previousAt = 0
-        still = anchor; stillSince = 0; cooldownUntil = 0; lastSwipeAt = 0
+        still = anchor; stillSince = 0; cooldownUntil = 0; lastSwipeAt = -1
     }
     fun read(hands: List<Hand>, width: Int, height: Int, frameAt: Long, deliveredAt: Long): MediaCommand? {
         if (!enabled) return null
@@ -44,7 +53,7 @@ internal class MediaGate {
         val bothOpen = hands.size == 2 && hands.all { it.fingers and 30 == 30 }
         if (bothOpen) {
             if (kind != Kind.BOTH) { kind = Kind.BOTH; kindSince = frameAt; fired = false }
-            if (!fired && frameAt - kindSince >= 900) { fired = true; return MediaCommand.STOP }
+            if (!fired && frameAt - kindSince >= tuning.bothHoldMs) { fired = true; return MediaCommand.STOP }
             return null
         }
         if (hands.size != 1) { reset(); return null }
@@ -57,8 +66,8 @@ internal class MediaGate {
         if (closed) {
             previous = center; previousAt = frameAt
             if (kind != Kind.CLOSED) { kind = Kind.CLOSED; kindSince = frameAt; fired = false; palmBlocked = false }
-            if (!fired && frameAt - kindSince >= 200 && frameAt >= cooldownUntil) {
-                fired = true; cooldownUntil = frameAt + 300; return MediaCommand.PAUSE
+            if (!fired && frameAt - kindSince >= tuning.holdPauseMs && frameAt >= cooldownUntil) {
+                fired = true; cooldownUntil = frameAt + tuning.cooldownMs; return MediaCommand.PAUSE
             }
             return null
         }
@@ -77,24 +86,24 @@ internal class MediaGate {
         val dx = center.x - anchor.x
         val dy = center.y - anchor.y
         // Fast pass first: a quick flick between two close frames fires without waiting for the anchor.
-        val flickAt = if (previousAt in 1..frameAt) frameAt - previousAt else 0L
+        val flickAt = if (previousAt < frameAt) frameAt - previousAt else 0L
         val flickX = center.x - previous.x
         val flickY = center.y - previous.y
-        if (flickAt in 40..180 && maxOf(abs(flickX), abs(flickY)) >= .07) {
+        if (flickAt in 40..180 && maxOf(abs(flickX), abs(flickY)) >= tuning.flick) {
             val flick = direction(flickX, flickY)
-            if (flick != null && !(flick == lastSwipe && frameAt - lastSwipeAt < 260)) {
+            if (flick != null && !(flick == lastSwipe && lastSwipeAt >= 0 && frameAt - lastSwipeAt < tuning.cooldownMs)) {
                 return swipe(flick, center, frameAt)
             }
         }
         if (center.distance(still) > .03) { still = center; stillSince = frameAt }
         if (frameAt - anchorAt > 700) { anchor = center; anchorAt = frameAt }
-        if (frameAt - anchorAt >= 45 && maxOf(abs(dx), abs(dy)) >= .09) {
+        if (frameAt - anchorAt >= tuning.minGapMs && maxOf(abs(dx), abs(dy)) >= tuning.swipe) {
             val through = direction(dx, dy)
             if (through != null) return swipe(through, center, frameAt)
         }
         // After a swipe, don't accidentally play while the hand settles. Reopen after a fist/release.
-        if (!palmBlocked && frameAt - stillSince >= 300) {
-            palmBlocked = true; cooldownUntil = frameAt + 250; return MediaCommand.PLAY
+        if (!palmBlocked && frameAt - stillSince >= tuning.holdPlayMs) {
+            palmBlocked = true; cooldownUntil = frameAt + tuning.cooldownMs; return MediaCommand.PLAY
         }
         previous = center; previousAt = frameAt
         return null
@@ -107,7 +116,7 @@ internal class MediaGate {
     private fun swipe(command: MediaCommand, center: Point, frameAt: Long): MediaCommand {
         anchor = center; anchorAt = frameAt; previous = center; previousAt = frameAt
         palmBlocked = true; lastSwipe = command; lastSwipeAt = frameAt
-        cooldownUntil = frameAt + 320
+        cooldownUntil = frameAt + tuning.cooldownMs
         return command
     }
 }

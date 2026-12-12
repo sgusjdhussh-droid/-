@@ -15,6 +15,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -29,6 +30,8 @@ class CameraDemoActivity : Activity() {
     private lateinit var button: Button
     private lateinit var youtube: Button
     private lateinit var commandSwitch: Switch
+    private lateinit var speed: SeekBar
+    private lateinit var speedLabel: TextView
     private lateinit var diagram: HandDiagram
     private val purple = Color.rgb(105, 70, 232)
 
@@ -75,6 +78,23 @@ class CameraDemoActivity : Activity() {
             }
         }
         root.addView(commandSwitch, LinearLayout.LayoutParams(-1, dp(45)))
+        speedLabel = text("حساسية الحركة: ${Sensitivity.label(Sensitivity.level(this))}", 14f)
+        root.addView(speedLabel)
+        speed = SeekBar(this).apply {
+            max = Tuning.MAX_LEVEL - Tuning.MIN_LEVEL
+            progress = Sensitivity.level(this@CameraDemoActivity) - Tuning.MIN_LEVEL
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                    val level = value + Tuning.MIN_LEVEL
+                    speedLabel.text = "حساسية الحركة: ${Sensitivity.label(level)}"
+                    val session = MediaTrackingService.current
+                    if (fromUser) if (session != null) session.setSensitivity(level) else Sensitivity.save(this@CameraDemoActivity, level)
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) {}
+                override fun onStopTrackingTouch(bar: SeekBar) {}
+            })
+        }
+        root.addView(speed, LinearLayout.LayoutParams(-1, dp(38)))
         youtube = Button(this).apply {
             text = "افتح YouTube"; setOnClickListener { openYoutube() }
         }

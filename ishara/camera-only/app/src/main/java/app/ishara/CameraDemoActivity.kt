@@ -40,6 +40,7 @@ class CameraDemoActivity : Activity() {
     private lateinit var crashLine: TextView
     private lateinit var customize: Button
     private lateinit var record: Button
+    private lateinit var mirrorSwitch: Switch
     private lateinit var diagram: HandDiagram
     private val purple = Color.rgb(105, 70, 232)
 
@@ -93,6 +94,12 @@ class CameraDemoActivity : Activity() {
             }
         }
         root.addView(commandSwitch, LinearLayout.LayoutParams(-1, dp(45)))
+        mirrorSwitch = Switch(this).apply {
+            text = "وضع المتابعة (زي ما تمسك الشريط)"; textSize = 15f; setTextColor(Color.rgb(35, 33, 54))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setOnCheckedChangeListener { _, checked -> if (!refreshing) MediaTrackingService.current?.setMirror(checked) }
+        }
+        root.addView(mirrorSwitch, LinearLayout.LayoutParams(-1, dp(45)))
         record = Button(this).apply {
             text = "سجّل حركتك بنفسك"; setOnClickListener { recordMotion() }
         }
@@ -127,6 +134,7 @@ class CameraDemoActivity : Activity() {
             text = "افتح YouTube"; setOnClickListener { openYoutube() }
         }
         root.addView(youtube, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(text("وضع المتابعة: 🖐️ الكف بيحدد الصوت على طول مكانه (فوق = أعلى) • ✊ القبضة تمسك الشريط وتحركه مع إيدك • أول ما تسيب إيدك الفيديو يكمل", 12f).apply { setPadding(0,dp(4),0,0) })
         root.addView(text("🖐️ لفوق / لتحت: الصوت (وإنت رافع إيدك الصوت بيكمل)\n👉 يمين / شمال: تقديم / ترجيع 10 ثواني، وبيزيد 10 كل حركة متتابعة*\n🖐️ كف ثابت: تشغيل  •  ✊ قبضة: إيقاف مؤقت  •  👐 إيقاف الكاميرا\n*حسب دعم المشغّل. ابدأ الفيديو بلمسة أول مرة. الهزّة القصيرة تأكيد للأمر.", 13f).apply { setPadding(0,dp(6),0,0) })
         targetLine = text("", 13f).apply { setPadding(0,dp(4),0,0); setTextColor(purple) }
         root.addView(targetLine)
@@ -228,6 +236,8 @@ class CameraDemoActivity : Activity() {
         refreshing = true
         commandSwitch.isEnabled = session?.ready == true
         commandSwitch.isChecked = session?.armed == true
+        mirrorSwitch.isEnabled = session?.ready == true
+        mirrorSwitch.isChecked = session?.mirrorMode == true
         refreshing = false
         youtube.isEnabled = session?.ready == true && session.armed
         button.text = if (session == null) "تشغيل الكاميرا" else "إيقاف الكاميرا"

@@ -49,10 +49,14 @@ class MediaTrackingService : Service() {
     private lateinit var gate: MediaGate
     private var recording: MotionRecorder? = null
     private val motion = MotionGate()
+    /** Continuous mode where the volume and the timeline follow the hand. */
+    private var mirror: MirrorGate? = null
+    private var mirrorOn = false
     private val seek = SeekStep()
     private var seekController: MediaController? = null
     private var seekRetryAt = 0L
     private val audio by lazy { getSystemService(AudioManager::class.java) }
+    @Volatile private var lastPosition = -1L
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
     private val vibrator by lazy { getSystemService(Vibrator::class.java) }
@@ -159,6 +163,37 @@ class MediaTrackingService : Service() {
         ui?.refresh()
     }
     internal fun learnedCommands(): Set<MediaCommand> = motion.templates.map { it.command }.toSet()
+    internal fun setMirror(value: Boolean) {
+        mirrorOn = value
+        mirror?.enable(false)
+        mirror = null
+        gate.enable(false)
+        motion.enable(false)
+        lastPosition = -1
+        feedback = if (value) "وضع المتابعة: الصوت مع إيدك، والقبضة تمسك الشريط" else "وضع الأوامر العادي"
+        feedbackUntil = SystemClock.elapsedRealtime() + 2400
+        ui?.refresh()
+    }
+    internal val mirrorMode get() = mirrorOn
+    /** Sets the media volume straight from the palm position instead of stepping it. */
+    private fun follow(target: Double, now: Long) {
+        if (!unlocked()) return
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val level = (target * max).toInt().coerceIn(0, max)
+        if (level == audio.getStreamVolume(AudioManager.STREAM_MUSIC)) return
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, level, AudioManager.FLAG_SHOW_UI)
+        feedback = "الصوت: ${level * 100 / max}%"
+        feedbackUntil = now + 900
+    }
+    /** Jumps the player to the dragged position; silent when the player cannot seek. */
+    private fun scrubTo(positionMs: Long, now: Long) {
+        val controller = controller(now) ?: return
+        val supported = controller.playbackState?.actions?.and(PlaybackState.ACTION_SEEK_TO) != 0L
+        if (!supported) return
+        controller.transportControls.seekTo(positionMs)
+        feedback = "الشريط: " + ((positionMs / 1000).let { "${it / 60}:${"%02d".format(it % 60)}" })
+        feedbackUntil = now + 900
+    }
     /** Replace the saved gesture assignments while a session is running. */
     internal fun setMap(map: CommandMap) {
         CommandMapStore.save(this, map)
@@ -177,8 +212,12 @@ class MediaTrackingService : Service() {
         ui?.refresh()
     }
     internal fun setArmed(value: Boolean) {
+        // Mirror mode runs the player directly, so the normal arming switch is not needed for it.
+        if (mirrorOn && value) { ui?.refresh(); return }
         seek.reset()
         motion.enable(false)
+        mirror?.enable(false)
+        mirror = null
         gate.enable(value && current === this && ready && unlocked())
         feedback = null; feedbackUntil = 0
         ui?.refresh()
@@ -193,6 +232,20 @@ class MediaTrackingService : Service() {
         }
         if (!ready) { ready = true; ui?.refresh() }
         main.removeCallbacks(timeout); main.postDelayed(timeout, 6000)
+        if (mirrorOn) {
+            val gate = mirror ?: MirrorGate(Sensitivity.level(this), volumeHigh = 0.30, volumeLow = 0.72).also { mirror = it; it.enable(true) }
+            val state = controller(now)?.playbackState
+            // While scrubbing the player keeps reporting the old position; keep the last jump.
+            val position = state?.position ?: lastPosition
+            val out = gate.update(hands, w, h, at, now, position,
+                controller(now)?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
+            if (mirrorOn) lastPosition = out.seekMs ?: state?.position ?: lastPosition
+            out.volume?.let { follow(it, now) }
+            out.seekMs?.let { scrubTo(it, now) }
+            if (out.playOnRelease) mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+            ui?.render(hands, w, h, if (now < feedbackUntil) feedback else null)
+            return
+        }
         record(hands.firstOrNull(), at)
         motion.enable(gate.enabled && recording == null && motion.templates.isNotEmpty())
         val learned = motion.read(hands.singleOrNull(), at, now)

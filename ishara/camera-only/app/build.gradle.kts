@@ -26,7 +26,7 @@ val prepareModels by tasks.registering {
 android {
     namespace = "app.ishara.demo"
     compileSdk = 35
-    defaultConfig { applicationId = "app.ishara.demo"; minSdk = 28; targetSdk = 35; versionCode = 11; versionName = "2.0" }
+    defaultConfig { applicationId = "app.ishara.demo"; minSdk = 28; targetSdk = 35; versionCode = 12; versionName = "2.1" }
     sourceSets["main"].apply {
         java.srcDir("../../app/src/main/java")
         java.include("**/Gestures.kt", "**/CameraTiming.kt", "**/HandVision.kt", "**/HandTracker.kt", "**/FrontCamera.kt", "**/CameraDemoActivity.kt", "**/VolumeGate.kt", "**/MediaGate.kt", "**/MediaTrackingService.kt")

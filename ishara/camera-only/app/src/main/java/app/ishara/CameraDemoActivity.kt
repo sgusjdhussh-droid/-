@@ -17,6 +17,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
@@ -50,11 +51,17 @@ class CameraDemoActivity : Activity() {
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(20), dp(12), dp(20), dp(12)); setBackgroundColor(Color.rgb(247, 246, 253))
+        }
+        // Small phones: keep every control reachable instead of squeezing the preview to nothing.
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(247, 246, 253)); isFillViewport = true
+            addView(root, android.view.ViewGroup.LayoutParams(-1, -2))
         }
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
-            root.setOnApplyWindowInsetsListener { view, insets ->
+            scroll.setOnApplyWindowInsetsListener { view, insets ->
                 val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 view.setPadding(dp(20)+safe.left, dp(12)+safe.top, dp(20)+safe.right, dp(12)+safe.bottom)
                 WindowInsets.CONSUMED
@@ -63,7 +70,7 @@ class CameraDemoActivity : Activity() {
         root.addView(text("إشارة • تحكم الميديا", 23f))
         root.addView(text("الإيد كاملة قدّام الكاميرا الأمامية", 15f).apply { setPadding(0,dp(4),0,dp(6)) })
         diagram = HandDiagram(this)
-        root.addView(diagram, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(diagram, LinearLayout.LayoutParams(-1, dp(150)))
         status = text("الكاميرا متوقفة", 16f).apply { setPadding(0,dp(5),0,dp(5)) }
         root.addView(status)
         button = Button(this).apply {
@@ -111,7 +118,7 @@ class CameraDemoActivity : Activity() {
         targetLine = text("", 13f).apply { setPadding(0,dp(4),0,0); setTextColor(purple) }
         root.addView(targetLine)
         root.addView(text("الكاميرا تفضل شغالة في الخلفية بإشعار، وتقف بقفل الشاشة أو زر إيقاف الإشعار. مفيش تحكم في الشاشة أو أي نقر.", 12f).apply { setPadding(0,dp(4),0,0) })
-        setContentView(root)
+        setContentView(scroll)
         refresh()
     }
     private fun dp(n: Int) = (resources.displayMetrics.density * n).toInt()

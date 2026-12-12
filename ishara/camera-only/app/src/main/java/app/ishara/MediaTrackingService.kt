@@ -47,6 +47,8 @@ class MediaTrackingService : Service() {
     private val main = Handler(Looper.getMainLooper())
     /** Created in onCreate: reading preferences in a field initialiser runs before attachBaseContext. */
     private lateinit var gate: MediaGate
+    private var recording: MotionRecorder? = null
+    private val motion = MotionGate()
     private val seek = SeekStep()
     private var seekController: MediaController? = null
     private var seekRetryAt = 0L
@@ -71,6 +73,8 @@ class MediaTrackingService : Service() {
     override fun onCreate() {
         super.onCreate()
         gate = MediaGate(Sensitivity.level(this), CommandMapStore.load(this))
+        motion.load(TemplateStore.load(this))
+        motion.enable(false)
     }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -122,6 +126,39 @@ class MediaTrackingService : Service() {
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
             .build()
     }
+    /** Called from the setup screen: start recording a movement for this command. */
+    internal fun startRecording(command: MediaCommand): Boolean {
+        val recorder = MotionRecorder(command, SystemClock.elapsedRealtime())
+        recording = recorder
+        return true
+    }
+    internal fun cancelRecording() { recording = null }
+    private fun record(hand: Hand?, at: Long) {
+        val recorder = recording ?: return
+        if (recorder.offer(hand, at)) {
+            recording = null
+            val template = recorder.result()
+            val error = recorder.error()
+            when {
+                template != null -> {
+                    motion.load(TemplateStore.add(this, template))
+                    feedback = "اتسجلت الحركة لـ ${Gesture.label(template.command)}"
+                }
+                error != null -> feedback = error
+            }
+            feedbackUntil = SystemClock.elapsedRealtime() + 2600
+            ui?.refresh()
+        }
+    }
+    internal fun deleteTemplate(command: MediaCommand) {
+        TemplateStore.save(this, TemplateStore.load(this).filterNot { it.command == command })
+        motion.load(TemplateStore.load(this))
+        motion.enable(false)
+        feedback = "اتمسحت حركة ${Gesture.label(command)}"
+        feedbackUntil = SystemClock.elapsedRealtime() + 2200
+        ui?.refresh()
+    }
+    internal fun learnedCommands(): Set<MediaCommand> = motion.templates.map { it.command }.toSet()
     /** Replace the saved gesture assignments while a session is running. */
     internal fun setMap(map: CommandMap) {
         CommandMapStore.save(this, map)
@@ -141,6 +178,7 @@ class MediaTrackingService : Service() {
     }
     internal fun setArmed(value: Boolean) {
         seek.reset()
+        motion.enable(false)
         gate.enable(value && current === this && ready && unlocked())
         feedback = null; feedbackUntil = 0
         ui?.refresh()
@@ -155,6 +193,16 @@ class MediaTrackingService : Service() {
         }
         if (!ready) { ready = true; ui?.refresh() }
         main.removeCallbacks(timeout); main.postDelayed(timeout, 6000)
+        record(hands.firstOrNull(), at)
+        motion.enable(gate.enabled && recording == null && motion.templates.isNotEmpty())
+        val learned = motion.read(hands.singleOrNull(), at, now)
+        if (learned != null) {
+            // A learned movement wins over the classic gestures and must not also trigger one.
+            gate.enable(true)
+            execute(learned, now)
+            ui?.render(hands, w, h, if (now < feedbackUntil) feedback else null)
+            return
+        }
         val gesture = gate.read(hands, w, h, at, now)
         val command = gesture?.let { gate.commandsFor(it) }
         if (command == MediaCommand.STOP) return finish("اتوقفت الجلسة بحركة الإيقاف.")
@@ -274,6 +322,8 @@ class MediaTrackingService : Service() {
     private fun release() {
         main.removeCallbacksAndMessages(null)
         gate.enable(false)
+        motion.enable(false)
+        recording = null
         if (registered) { unregisterReceiver(screenOff); registered = false }
         camera?.close(); camera = null
         if (current === this) current = null

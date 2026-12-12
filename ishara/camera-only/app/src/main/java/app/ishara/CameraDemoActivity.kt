@@ -39,6 +39,7 @@ class CameraDemoActivity : Activity() {
     private lateinit var mediaAccess: Button
     private lateinit var crashLine: TextView
     private lateinit var customize: Button
+    private lateinit var record: Button
     private lateinit var diagram: HandDiagram
     private val purple = Color.rgb(105, 70, 232)
 
@@ -92,6 +93,10 @@ class CameraDemoActivity : Activity() {
             }
         }
         root.addView(commandSwitch, LinearLayout.LayoutParams(-1, dp(45)))
+        record = Button(this).apply {
+            text = "سجّل حركتك بنفسك"; setOnClickListener { recordMotion() }
+        }
+        root.addView(record, LinearLayout.LayoutParams(-1, dp(46)))
         customize = Button(this).apply {
             text = "تخصيص الحركات"; setOnClickListener { editGestures() }
         }
@@ -173,6 +178,16 @@ class CameraDemoActivity : Activity() {
         } catch (_: RuntimeException) {
             status.text = "تعذّر تشغيل الكاميرا. افتح التطبيق وجرّب تاني."
         }
+    }
+    private fun recordMotion() {
+        val session = MediaTrackingService.current
+        if (session == null || !session.ready) {
+            Toast.makeText(this, "شغّل الكاميرا الأول، وبعدين سجّل الحركة.", Toast.LENGTH_LONG).show(); return
+        }
+        if (!session.armed) {
+            Toast.makeText(this, "فعّل أوامر الصوت والفيديو الأول عشان التسجيل يشتغل.", Toast.LENGTH_LONG).show(); return
+        }
+        RecordDialog.show(this, session)
     }
     private fun editGestures() {
         val session = MediaTrackingService.current

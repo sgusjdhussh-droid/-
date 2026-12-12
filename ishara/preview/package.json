@@ -1,0 +1,17 @@
+{
+  "name": "ishara-web",
+  "private": true,
+  "description": "Arabic hands-free web player with private, in-browser hand tracking",
+  "scripts": {
+    "build": "node compile.mjs && node site.mjs",
+    "site": "node site.mjs",
+    "start": "node server.mjs",
+    "test": "node --test browser.test.mjs"
+  },
+  "devDependencies": {
+    "@mediapipe/tasks-vision": "0.10.21",
+    "expo-vision-camera-v4-mediapipe": "1.4.0",
+    "kotlin-compiler": "2.0.21",
+    "playwright-core": "1.66.0"
+  }
+}

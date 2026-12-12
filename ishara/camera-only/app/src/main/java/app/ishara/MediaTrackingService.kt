@@ -14,6 +14,10 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -41,6 +45,9 @@ class MediaTrackingService : Service() {
     }
     private val main = Handler(Looper.getMainLooper())
     private var gate = MediaGate(Sensitivity.level(this))
+    private val seek = SeekStep()
+    private var seekController: MediaController? = null
+    private var seekRetryAt = 0L
     private val audio by lazy { getSystemService(AudioManager::class.java) }
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
@@ -118,6 +125,7 @@ class MediaTrackingService : Service() {
         ui?.refresh()
     }
     internal fun setArmed(value: Boolean) {
+        seek.reset()
         gate.enable(value && current === this && ready && unlocked())
         feedback = null; feedbackUntil = 0
         ui?.refresh()
@@ -152,8 +160,8 @@ class MediaTrackingService : Service() {
                 }
                 MediaCommand.PLAY -> { mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY); feedback = "أُرسل أمر التشغيل" }
                 MediaCommand.PAUSE -> { mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); feedback = "أُرسل أمر الإيقاف المؤقت" }
-                MediaCommand.FAST_FORWARD -> { mediaKey(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD); feedback = "أُرسل أمر تقديم (لو المشغّل بيدعمه)" }
-                MediaCommand.REWIND -> { mediaKey(KeyEvent.KEYCODE_MEDIA_REWIND); feedback = "أُرسل أمر ترجيع (لو المشغّل بيدعمه)" }
+                MediaCommand.FAST_FORWARD -> seekBy(true, now)
+                MediaCommand.REWIND -> seekBy(false, now)
                 MediaCommand.STOP -> return
             }
             buzz(command)
@@ -162,6 +170,41 @@ class MediaTrackingService : Service() {
             gate.enable(false); feedback = "تعذّر إرسال الأمر. فعّل الأوامر من جديد لو حبيت."; feedbackUntil = now + 3000
             ui?.refresh()
         }
+    }
+    /**
+     * Precise seek when the active player exposes a media session (seekTo works on YouTube),
+     * otherwise fall back to a media key that the player may or may not honour.
+     */
+    private fun seekBy(forward: Boolean, now: Long) {
+        val controller = controller(now)
+        val state = controller?.playbackState
+        val position = state?.position ?: -1L
+        val supported = state != null && state.actions and PlaybackState.ACTION_SEEK_TO != 0L
+        if (controller == null || !supported) {
+            mediaKey(if (forward) KeyEvent.KEYCODE_MEDIA_FAST_FORWARD else KeyEvent.KEYCODE_MEDIA_REWIND)
+            feedback = if (forward) "أُرسل أمر تقديم (لو المشغّل بيدعمه)" else "أُرسل أمر ترجيع (لو المشغّل بيدعمه)"
+            return
+        }
+        val delta = seek.next(forward, now)
+        val target = (position + delta).coerceAtLeast(0L)
+        val duration = controller.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: -1L
+        controller.transportControls.seekTo(if (duration > 0) target.coerceAtMost(duration) else target)
+        val seconds = kotlin.math.abs(delta) / 1000
+        feedback = if (delta > 0) "تقديم $seconds ثانية" else "ترجيع $seconds ثانية"
+    }
+    /** The player that is currently playing (or paused but most recent), with a short retry window. */
+    private fun controller(now: Long): MediaController? {
+        seekController?.let { if (it.playbackState != null) return it }
+        if (now < seekRetryAt) return null
+        seekRetryAt = now + 2000
+        seekController = try {
+            val manager = getSystemService(MediaSessionManager::class.java)
+            val sessions = manager.getActiveSessions(null).filter { it.playbackState != null }
+            sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: sessions.firstOrNull()
+        } catch (_: RuntimeException) {
+            null
+        }
+        return seekController
     }
     /** Short tap so the command is felt while YouTube is fullscreen; silent failures are ignored. */
     private fun buzz(command: MediaCommand) {

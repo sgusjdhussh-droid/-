@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -32,6 +34,8 @@ class CameraDemoActivity : Activity() {
     private lateinit var commandSwitch: Switch
     private lateinit var speed: SeekBar
     private lateinit var speedLabel: TextView
+    private lateinit var targetLine: TextView
+    private lateinit var mediaAccess: Button
     private lateinit var diagram: HandDiagram
     private val purple = Color.rgb(105, 70, 232)
 
@@ -78,6 +82,10 @@ class CameraDemoActivity : Activity() {
             }
         }
         root.addView(commandSwitch, LinearLayout.LayoutParams(-1, dp(45)))
+        mediaAccess = Button(this).apply {
+            text = "منح الوصول لأزرار الميديا (مهم للتقديم/الترجيع)"; setOnClickListener { openMediaAccess() }
+        }
+        root.addView(mediaAccess, LinearLayout.LayoutParams(-1, dp(46)))
         speedLabel = text("حساسية الحركة: ${Sensitivity.label(Sensitivity.level(this))}", 14f)
         root.addView(speedLabel)
         speed = SeekBar(this).apply {
@@ -100,6 +108,8 @@ class CameraDemoActivity : Activity() {
         }
         root.addView(youtube, LinearLayout.LayoutParams(-1, dp(48)))
         root.addView(text("🖐️ لفوق / لتحت: الصوت (وإنت رافع إيدك الصوت بيكمل)\n👉 يمين / شمال: تقديم / ترجيع 10 ثواني، وبيزيد 10 كل حركة متتابعة*\n🖐️ كف ثابت: تشغيل  •  ✊ قبضة: إيقاف مؤقت  •  👐 إيقاف الكاميرا\n*حسب دعم المشغّل. ابدأ الفيديو بلمسة أول مرة. الهزّة القصيرة تأكيد للأمر.", 13f).apply { setPadding(0,dp(6),0,0) })
+        targetLine = text("", 13f).apply { setPadding(0,dp(4),0,0); setTextColor(purple) }
+        root.addView(targetLine)
         root.addView(text("الكاميرا تفضل شغالة في الخلفية بإشعار، وتقف بقفل الشاشة أو زر إيقاف الإشعار. مفيش تحكم في الشاشة أو أي نقر.", 12f).apply { setPadding(0,dp(4),0,0) })
         setContentView(root)
         refresh()
@@ -107,6 +117,7 @@ class CameraDemoActivity : Activity() {
     private fun dp(n: Int) = (resources.displayMetrics.density * n).toInt()
     override fun onResume() {
         super.onResume(); visible = true; MediaTrackingService.ui = this
+        MediaTrackingService.current?.refreshTargets()
         refresh()
         if (startOnResume) { startOnResume = false; beginSession() }
     }
@@ -145,6 +156,20 @@ class CameraDemoActivity : Activity() {
             status.text = "تعذّر تشغيل الكاميرا. افتح التطبيق وجرّب تاني."
         }
     }
+    private fun openMediaAccess() {
+        // Some ROMs hide the listener list and only deep-link to this app's own entry.
+        val tries = listOf(
+            Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, SessionListener.component(this).flattenToString()),
+            SessionListener.settings(this),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (intent in tries) {
+            try { startActivity(intent); return } catch (_: RuntimeException) {
+            }
+        }
+        Toast.makeText(this,"مش لاقي شاشة إعدادات الوصول. افتحها من إعدادات النظام.",Toast.LENGTH_LONG).show()
+    }
     private fun openYoutube() {
         val session = MediaTrackingService.current
         if (session == null || !session.ready || !session.armed) {
@@ -164,6 +189,13 @@ class CameraDemoActivity : Activity() {
         youtube.isEnabled = session?.ready == true && session.armed
         button.text = if (session == null) "تشغيل الكاميرا" else "إيقاف الكاميرا"
         if (session == null) diagram.update(emptyList(), 1, 1)
+        mediaAccess.text = if (SessionListener.enabled(this)) "الوصول لأزرار الميديا: مفعّل ✓" else "منح الوصول لأزرار الميديا (مهم للتقديم/الترجيع)"
+        targetLine.text = MediaTrackingService.current?.let { session ->
+            if (!session.armed) "" else {
+                val name = session.target()
+                if (name == null) "الأوامر رايحة لأي مشغّل ميديا شغال دلوقتي*" else "الأوامر رايحة لـ: $name"
+            }
+        } ?: ""
         status.text = when {
             session == null -> "الكاميرا متوقفة"
             !session.ready -> "بنجهّز الكاميرا…"

@@ -18,6 +18,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.content.ComponentName
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -115,6 +116,8 @@ class MediaTrackingService : Service() {
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
             .build()
     }
+    /** Forget the cached player so the next command looks it up again (e.g. after granting access). */
+    internal fun refreshTargets() { seekController = null; seekRetryAt = 0; seek.reset() }
     internal fun setSensitivity(level: Int) {
         Sensitivity.save(this, level)
         val wasArmed = gate.enabled
@@ -158,8 +161,8 @@ class MediaTrackingService : Service() {
                         feedback = "صوت الميديا: ${level * 100 / max}%"
                     }
                 }
-                MediaCommand.PLAY -> { mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY); feedback = "أُرسل أمر التشغيل" }
-                MediaCommand.PAUSE -> { mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); feedback = "أُرسل أمر الإيقاف المؤقت" }
+                MediaCommand.PLAY -> playPause(play = true, now)
+                MediaCommand.PAUSE -> playPause(play = false, now)
                 MediaCommand.FAST_FORWARD -> seekBy(true, now)
                 MediaCommand.REWIND -> seekBy(false, now)
                 MediaCommand.STOP -> return
@@ -170,6 +173,28 @@ class MediaTrackingService : Service() {
             gate.enable(false); feedback = "تعذّر إرسال الأمر. فعّل الأوامر من جديد لو حبيت."; feedbackUntil = now + 3000
             ui?.refresh()
         }
+    }
+    /** Who the commands currently reach, for the setup screen. */
+    internal fun target(): String? {
+        val pkg = controller(SystemClock.elapsedRealtime())?.packageName ?: return null
+        seekRetryAt = 0
+        return if (pkg == "com.google.android.youtube") "YouTube" else pkg
+    }
+    /**
+     * Play/pause through the active session when it advertises the action; the media key
+     * fallback can be taken by another player that registered itself as the media button receiver.
+     */
+    private fun playPause(play: Boolean, now: Long) {
+        val controller = controller(now)
+        val state = controller?.playbackState
+        val needsPlay = state != null && state.state != PlaybackState.STATE_PLAYING
+        val action = if (needsPlay || play) PlaybackState.ACTION_PLAY else PlaybackState.ACTION_PAUSE
+        if (controller != null && state != null && state.actions and action != 0L) {
+            if (needsPlay || play) { controller.transportControls.play(); feedback = "تشغيل" } else { controller.transportControls.pause(); feedback = "إيقاف مؤقت" }
+            return
+        }
+        mediaKey(if (play) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE)
+        feedback = if (play) "أُرسل أمر التشغيل" else "أُرسل أمر الإيقاف المؤقت"
     }
     /**
      * Precise seek when the active player exposes a media session (seekTo works on YouTube),
@@ -194,12 +219,13 @@ class MediaTrackingService : Service() {
     }
     /** The player that is currently playing (or paused but most recent), with a short retry window. */
     private fun controller(now: Long): MediaController? {
-        seekController?.let { if (it.playbackState != null) return it }
+        seekController?.let { return it }
         if (now < seekRetryAt) return null
         seekRetryAt = now + 2000
         seekController = try {
-            val manager = getSystemService(MediaSessionManager::class.java)
-            val sessions = manager.getActiveSessions(null).filter { it.playbackState != null }
+            val component = if (SessionListener.enabled(this)) ComponentName(this, SessionListener::class.java) else null
+            val sessions = getSystemService(MediaSessionManager::class.java).getActiveSessions(component)
+                .filter { it.playbackState != null }
             sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: sessions.firstOrNull()
         } catch (_: RuntimeException) {
             null

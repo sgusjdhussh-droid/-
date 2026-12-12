@@ -97,6 +97,7 @@ class CameraDemoActivity : Activity() {
         }
         root.addView(commandSwitch, LinearLayout.LayoutParams(-1, dp(45)))
         airSwitch = Switch(this).apply {
+            visibility = if (AirFeature.AVAILABLE) View.VISIBLE else View.GONE
             text = "مؤشر في الهوا (نقر في أي تطبيق)"; textSize = 15f; setTextColor(Color.rgb(35, 33, 54))
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setOnCheckedChangeListener { _, checked ->

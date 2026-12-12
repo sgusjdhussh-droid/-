@@ -20,6 +20,8 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.view.KeyEvent
 
 /** Explicit session only: camera foreground service, notification stop, no accessibility. */
@@ -42,6 +44,7 @@ class MediaTrackingService : Service() {
     private val audio by lazy { getSystemService(AudioManager::class.java) }
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
+    private val vibrator by lazy { getSystemService(Vibrator::class.java) }
     private var camera: FrontCamera? = null
     private var registered = false
     private var lastCheck = 0L
@@ -144,10 +147,25 @@ class MediaTrackingService : Service() {
                 MediaCommand.REWIND -> { mediaKey(KeyEvent.KEYCODE_MEDIA_REWIND); feedback = "أُرسل أمر ترجيع (لو المشغّل بيدعمه)" }
                 MediaCommand.STOP -> return
             }
+            buzz(command)
             feedbackUntil = now + 1600
         } catch (_: RuntimeException) {
             gate.enable(false); feedback = "تعذّر إرسال الأمر. فعّل الأوامر من جديد لو حبيت."; feedbackUntil = now + 3000
             ui?.refresh()
+        }
+    }
+    /** Short tap so the command is felt while YouTube is fullscreen; silent failures are ignored. */
+    private fun buzz(command: MediaCommand) {
+        val ms = when (command) {
+            MediaCommand.VOLUME_UP, MediaCommand.VOLUME_DOWN -> 25L
+            MediaCommand.PLAY -> 45L
+            MediaCommand.PAUSE -> 70L
+            MediaCommand.FAST_FORWARD, MediaCommand.REWIND -> 35L
+            MediaCommand.STOP -> return
+        }
+        try {
+            if (vibrator.hasVibrator()) vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (_: RuntimeException) {
         }
     }
     private fun mediaKey(code: Int) {

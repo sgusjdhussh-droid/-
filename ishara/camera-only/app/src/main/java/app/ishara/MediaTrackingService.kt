@@ -70,7 +70,7 @@ class MediaTrackingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        gate = MediaGate(Sensitivity.level(this))
+        gate = MediaGate(Sensitivity.level(this), CommandMapStore.load(this))
     }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -122,6 +122,12 @@ class MediaTrackingService : Service() {
             .apply { if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
             .build()
     }
+    /** Replace the saved gesture assignments while a session is running. */
+    internal fun setMap(map: CommandMap) {
+        CommandMapStore.save(this, map)
+        gate.map(map)
+        ui?.refresh()
+    }
     /** Forget the cached player so the next command looks it up again (e.g. after granting access). */
     internal fun refreshTargets() { seekController = null; seekRetryAt = 0; seek.reset() }
     internal fun setSensitivity(level: Int) {
@@ -149,8 +155,9 @@ class MediaTrackingService : Service() {
         }
         if (!ready) { ready = true; ui?.refresh() }
         main.removeCallbacks(timeout); main.postDelayed(timeout, 6000)
-        val command = gate.read(hands, w, h, at, now)
-        if (command == MediaCommand.STOP) return finish("اتوقفت الجلسة بالكفّين.")
+        val gesture = gate.read(hands, w, h, at, now)
+        val command = gesture?.let { gate.commandsFor(it) }
+        if (command == MediaCommand.STOP) return finish("اتوقفت الجلسة بحركة الإيقاف.")
         if (command != null) execute(command, now)
         ui?.render(hands, w, h, if (now < feedbackUntil) feedback else null)
     }
@@ -180,6 +187,8 @@ class MediaTrackingService : Service() {
             ui?.refresh()
         }
     }
+    /** Which command a gesture currently runs, for the setup screen. */
+    internal fun commandFor(gesture: Gesture): MediaCommand = gate.commandsFor(gesture)
     /** Who the commands currently reach, for the setup screen. */
     internal fun target(): String? {
         val pkg = controller(SystemClock.elapsedRealtime())?.packageName ?: return null

@@ -22,29 +22,29 @@ class MediaGateTest {
         for (t in 0..800 step 100) assertNull(g.frame(t,hand(Pose.FIST)))
         g.enable(true)
         assertNull(g.frame(900,hand(Pose.FIST)))
-        assertEquals(MediaCommand.PAUSE,g.frame(1100,hand(Pose.FIST)))
+        assertEquals(Gesture.FIST,g.frame(1100,hand(Pose.FIST)))
         g.enable(false); g.enable(true)
         assertNull(g.frame(1300,hand(Pose.FIST)))
-        assertEquals(MediaCommand.PAUSE,g.frame(1500,hand(Pose.FIST)))
+        assertEquals(Gesture.FIST,g.frame(1500,hand(Pose.FIST)))
     }
     @Test fun closedThenOpenHoldPausesAndPlaysOnce() {
         val g=MediaGate(); g.enable(true)
         val fist=hand(Pose.FIST); val palm=hand(Pose.PALM)
-        assertNull(g.frame(0,fist)); assertEquals(MediaCommand.PAUSE,g.frame(200,fist))
+        assertNull(g.frame(0,fist)); assertEquals(Gesture.FIST,g.frame(200,fist))
         for (t in 300..800 step 100) assertNull(g.frame(t,fist))
         assertNull(g.frame(900,palm)); for(t in 1000..1150 step 100) assertNull(g.frame(t,palm))
-        assertEquals(MediaCommand.PLAY,g.frame(1200,palm))
+        assertEquals(Gesture.PALM_HOLD,g.frame(1200,palm))
         for(t in 1300..2500 step 100) assertNull(g.frame(t,palm))
     }
     @Test fun openHandSwipesFourDirections() {
-        val directions=listOf(Triple(0.0,-60.0,MediaCommand.VOLUME_UP),Triple(0.0,60.0,MediaCommand.VOLUME_DOWN),Triple(60.0,0.0,MediaCommand.FAST_FORWARD),Triple(-60.0,0.0,MediaCommand.REWIND))
+        val directions=listOf(Triple(0.0,-60.0,Gesture.PALM_UP),Triple(0.0,60.0,Gesture.PALM_DOWN),Triple(60.0,0.0,Gesture.PALM_RIGHT),Triple(-60.0,0.0,Gesture.PALM_LEFT))
         for ((dx,dy,expected) in directions) for(mirrored in listOf(false,true)) {
             val g=MediaGate(); g.enable(true)
             assertNull(g.frame(0,hand(Pose.PALM,mirror=mirrored)))
             assertEquals(expected,g.frame(60,hand(Pose.PALM,dx,dy,mirrored)))
             // Volume swipes keep stepping while the hand stays displaced; seek swipes go quiet.
             val rest=(250..1150 step 100).mapNotNull { g.frame(it,hand(Pose.PALM,dx,dy,mirrored)) }
-            if (expected == MediaCommand.VOLUME_UP || expected == MediaCommand.VOLUME_DOWN)
+            if (expected == Gesture.PALM_UP || expected == Gesture.PALM_DOWN)
                 assertTrue(rest.size in 1..3 && rest.all { it == expected })
             else assertTrue(rest.isEmpty())
         }
@@ -52,20 +52,20 @@ class MediaGateTest {
     @Test fun cooldownFiltersReturningHandAndAllowsNextSwipe() {
         val g=MediaGate(); g.enable(true)
         assertNull(g.frame(0,hand(Pose.PALM)))
-        assertEquals(MediaCommand.VOLUME_UP,g.frame(100,hand(Pose.PALM,dy=-60.0)))
+        assertEquals(Gesture.PALM_UP,g.frame(100,hand(Pose.PALM,dy=-60.0)))
         for(t in 200..400 step 100) assertNull(g.frame(t,hand(Pose.PALM)))
         // Back at the neutral line the gate re-arms, so a fresh lift fires again.
-        assertEquals(MediaCommand.VOLUME_UP,g.frame(500,hand(Pose.PALM,dy=-60.0)))
+        assertEquals(Gesture.PALM_UP,g.frame(500,hand(Pose.PALM,dy=-60.0)))
     }
     @Test fun stillJitterDoesNotTriggerMovementOrRepeatedPlay() {
         val g=MediaGate(); g.enable(true)
         val events=(0..2000 step 100).mapNotNull { g.frame(it,hand(Pose.PALM,dx=if(it%200==0) 3.0 else -3.0)) }
-        assertEquals(listOf(MediaCommand.PLAY),events)
+        assertEquals(listOf(Gesture.PALM_HOLD),events)
     }
     @Test fun twoPalmsStopAndCompetingHandsNeverIssueSingleHandActions() {
         val g=MediaGate(); g.enable(true)
         val palms=arrayOf(hand(Pose.PALM),hand(Pose.PALM,mirror=true))
-        assertEquals(listOf(MediaCommand.STOP),(0..1800 step 100).mapNotNull { g.frame(it,*palms) })
+        assertEquals(listOf(Gesture.TWO_PALMS),(0..1800 step 100).mapNotNull { g.frame(it,*palms) })
         val mixed=arrayOf(hand(Pose.PALM),hand(Pose.FIST,mirror=true))
         assertTrue((1900..4000 step 100).all { g.frame(it,*mixed)==null })
     }
@@ -77,7 +77,7 @@ class MediaGateTest {
         assertNull(g.frame(600,hand(Pose.FIST))); assertNull(g.frame(1300,hand(Pose.FIST)))
         assertNull(g.frame(1400,hand(Pose.FIST))); assertNull(g.frame(1500))
         assertNull(g.frame(1600,hand(Pose.FIST)))
-        assertEquals(MediaCommand.PAUSE,g.frame(1800,hand(Pose.FIST)))
+        assertEquals(Gesture.FIST,g.frame(1800,hand(Pose.FIST)))
     }
     @Test fun diagonalAndOtherPosesNeverCreateSwipe() {
         val g=MediaGate(); g.enable(true)
@@ -87,26 +87,26 @@ class MediaGateTest {
     @Test fun quickFlickFiresOnSecondFrameAndStreamsWhileHeld() {
         val g=MediaGate(); g.enable(true)
         assertNull(g.frame(0,hand(Pose.PALM)))
-        assertEquals(MediaCommand.VOLUME_DOWN,g.frame(80,hand(Pose.PALM,dy=40.0)))
+        assertEquals(Gesture.PALM_DOWN,g.frame(80,hand(Pose.PALM,dy=40.0)))
         val held=(200..1200 step 100).mapNotNull { g.frame(it,hand(Pose.PALM,dy=40.0)) }
-        assertTrue(held.isNotEmpty() && held.all { it == MediaCommand.VOLUME_DOWN })
+        assertTrue(held.isNotEmpty() && held.all { it == Gesture.PALM_DOWN })
         // Returning to the neutral position stops the stream.
         assertNull(g.frame(1300,hand(Pose.PALM)))
-        assertEquals(MediaCommand.VOLUME_UP,g.frame(1400,hand(Pose.PALM,dy=-40.0)))
+        assertEquals(Gesture.PALM_UP,g.frame(1400,hand(Pose.PALM,dy=-40.0)))
     }
     @Test fun holdingHandUpKeepsRaisingVolumeUntilItReturns() {
         val g=MediaGate(); g.enable(true)
         assertNull(g.frame(0,hand(Pose.PALM)))
-        assertEquals(MediaCommand.VOLUME_UP,g.frame(100,hand(Pose.PALM,dy=-60.0)))
+        assertEquals(Gesture.PALM_UP,g.frame(100,hand(Pose.PALM,dy=-60.0)))
         val held=(200..1600 step 100).mapNotNull { g.frame(it,hand(Pose.PALM,dy=-60.0)) }
-        assertTrue(held.size >= 3 && held.all { it == MediaCommand.VOLUME_UP })
+        assertTrue(held.size >= 3 && held.all { it == Gesture.PALM_UP })
         assertNull(g.frame(1700,hand(Pose.PALM)))
-        assertEquals(MediaCommand.VOLUME_UP,g.frame(1800,hand(Pose.PALM,dy=-60.0)))
+        assertEquals(Gesture.PALM_UP,g.frame(1800,hand(Pose.PALM,dy=-60.0)))
     }
     @Test fun holdingHandRightDoesNotRepeatSeek() {
         val g=MediaGate(); g.enable(true)
         assertNull(g.frame(0,hand(Pose.PALM)))
-        assertEquals(MediaCommand.FAST_FORWARD,g.frame(100,hand(Pose.PALM,dx=60.0)))
+        assertEquals(Gesture.PALM_RIGHT,g.frame(100,hand(Pose.PALM,dx=60.0)))
         assertTrue((200..2000 step 100).all { g.frame(it,hand(Pose.PALM,dx=60.0))==null })
     }
     @Test fun sensitivityLevelsOrderThresholdsAndResetTimers() {
@@ -124,7 +124,7 @@ class MediaGateTest {
     @Test fun mostSensitiveLevelFiresOnSmallFastMove() {
         val g=MediaGate(1); g.enable(true)
         assertNull(g.frame(0,hand(Pose.PALM)))
-        assertEquals(MediaCommand.VOLUME_UP,g.frame(70,hand(Pose.PALM,dy=-24.0)))
+        assertEquals(Gesture.PALM_UP,g.frame(70,hand(Pose.PALM,dy=-24.0)))
         val h=MediaGate(5); h.enable(true)
         assertNull(h.frame(0,hand(Pose.PALM)))
         assertNull(h.frame(70,hand(Pose.PALM,dy=-24.0)))
@@ -133,6 +133,23 @@ class MediaGateTest {
         val g=MediaGate(); g.enable(true)
         assertNull(g.frame(0,hand(Pose.PALM)))
         for (t in 100..300 step 100) assertNull(g.frame(t,hand(Pose.PALM,dx=.04*t)))
-        assertEquals(MediaCommand.FAST_FORWARD,g.frame(400,hand(Pose.PALM,dx=40.0)))
+        assertEquals(Gesture.PALM_RIGHT,g.frame(400,hand(Pose.PALM,dx=40.0)))
+    }
+    @Test fun customMapChangesWhichCommandAGestureRuns() {
+        val map=CommandMap.default().assign(Gesture.PALM_UP,MediaCommand.VOLUME_DOWN).assign(Gesture.FIST,MediaCommand.PLAY)
+        val g=MediaGate(3,map); g.enable(true)
+        assertNull(g.frame(0,hand(Pose.PALM)))
+        assertEquals(Gesture.PALM_UP,g.frame(60,hand(Pose.PALM,dy=-60.0)))
+        assertEquals(MediaCommand.VOLUME_DOWN,g.commandsFor(Gesture.PALM_UP))
+        assertEquals(MediaCommand.PLAY,g.commandsFor(Gesture.FIST))
+        assertTrue(map.duplicate(MediaCommand.VOLUME_DOWN).containsAll(listOf(Gesture.PALM_UP,Gesture.PALM_DOWN)))
+        assertEquals(2,map.duplicate(MediaCommand.PLAY).size)
+    }
+    @Test fun nonVolumeSwipeNeverStreams() {
+        val map=CommandMap.default().assign(Gesture.PALM_UP,MediaCommand.PLAY)
+        val g=MediaGate(3,map); g.enable(true)
+        assertNull(g.frame(0,hand(Pose.PALM)))
+        assertEquals(Gesture.PALM_UP,g.frame(60,hand(Pose.PALM,dy=-60.0)))
+        assertTrue((200..2000 step 100).all { g.frame(it,hand(Pose.PALM,dy=-60.0))==null })
     }
 }

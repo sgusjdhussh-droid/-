@@ -38,6 +38,7 @@ class CameraDemoActivity : Activity() {
     private lateinit var targetLine: TextView
     private lateinit var mediaAccess: Button
     private lateinit var crashLine: TextView
+    private lateinit var customize: Button
     private lateinit var diagram: HandDiagram
     private val purple = Color.rgb(105, 70, 232)
 
@@ -91,6 +92,10 @@ class CameraDemoActivity : Activity() {
             }
         }
         root.addView(commandSwitch, LinearLayout.LayoutParams(-1, dp(45)))
+        customize = Button(this).apply {
+            text = "تخصيص الحركات"; setOnClickListener { editGestures() }
+        }
+        root.addView(customize, LinearLayout.LayoutParams(-1, dp(46)))
         mediaAccess = Button(this).apply {
             visibility = if (SessionListener.AVAILABLE) View.VISIBLE else View.GONE
             text = "منح الوصول لأزرار الميديا (مهم للتقديم/الترجيع)"; setOnClickListener { openMediaAccess() }
@@ -167,6 +172,16 @@ class CameraDemoActivity : Activity() {
             startForegroundService(Intent(this, MediaTrackingService::class.java).setAction(MediaTrackingService.START))
         } catch (_: RuntimeException) {
             status.text = "تعذّر تشغيل الكاميرا. افتح التطبيق وجرّب تاني."
+        }
+    }
+    private fun editGestures() {
+        val session = MediaTrackingService.current
+        val current = session?.let { Gesture.entries.fold(CommandMap.default()) { map, gesture -> map.assign(gesture, it.commandFor(gesture)) } }
+            ?: CommandMapStore.load(this)
+        GestureEditor.show(this, current) { map ->
+            CommandMapStore.save(this, map)
+            session?.setMap(map)
+            Toast.makeText(this, "اتحفظت الحركات", Toast.LENGTH_SHORT).show()
         }
     }
     private fun openMediaAccess() {

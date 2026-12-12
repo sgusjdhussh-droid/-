@@ -32,6 +32,7 @@
 
 ## 🗂️ هيكل المشروع
 
+- [`ishara/` — إشارة](ishara/README.md) — تطبيق أندرويد **مستقل** للتحكّم بحركات اليد بالكاميرا الأمامية، ونسخة Chrome للتحكّم في مشغّل الوسائط داخل الصفحة. لا يضيف أي صلاحيات إلى وصال.
 - `android/` — مشروع Android Kotlin الأصلي (`com.wesal.chat`، AGP `8.7.3`، Kotlin `2.0.21`، اختبارات وحدة `CryptoManagerTest.kt`).
 - `web/index.html` — نسخة الويب المرافقة (ملف واحد بدون CDN، Web Crypto API ECDH P-256 + AES-256-GCM).
 - `scripts/smoke_test_supabase.py` — اختبار تلقائي حي لـ RPCs المراسلة والربط التلقائي وحسابات الهاتف/الأصدقاء وإغلاق RLS.

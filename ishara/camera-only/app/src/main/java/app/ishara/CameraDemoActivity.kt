@@ -1,0 +1,189 @@
+package app.ishara
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+
+/** Setup screen for an explicit foreground camera session. No accessibility service. */
+class CameraDemoActivity : Activity() {
+    private var visible = false
+    private var waitingForPermission = false
+    private var startOnResume = false
+    private var refreshing = false
+    private lateinit var status: TextView
+    private lateinit var button: Button
+    private lateinit var youtube: Button
+    private lateinit var commandSwitch: Switch
+    private lateinit var diagram: HandDiagram
+    private val purple = Color.rgb(105, 70, 232)
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        window.statusBarColor = Color.WHITE; window.navigationBarColor = Color.WHITE
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        fun text(value: String, size: Float) = TextView(this).apply {
+            text = value; textSize = size; setTextColor(Color.rgb(35, 33, 54)); gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(12), dp(20), dp(12)); setBackgroundColor(Color.rgb(247, 246, 253))
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                view.setPadding(dp(20)+safe.left, dp(12)+safe.top, dp(20)+safe.right, dp(12)+safe.bottom)
+                WindowInsets.CONSUMED
+            }
+        }
+        root.addView(text("إشارة • تحكم الميديا", 23f))
+        root.addView(text("الإيد كاملة قدّام الكاميرا الأمامية", 15f).apply { setPadding(0,dp(4),0,dp(6)) })
+        diagram = HandDiagram(this)
+        root.addView(diagram, LinearLayout.LayoutParams(-1, 0, 1f))
+        status = text("الكاميرا متوقفة", 16f).apply { setPadding(0,dp(5),0,dp(5)) }
+        root.addView(status)
+        button = Button(this).apply {
+            text = "تشغيل الكاميرا"; setTextColor(Color.WHITE); setBackgroundColor(purple)
+            setOnClickListener {
+                val running = MediaTrackingService.current
+                if (running != null) running.finish(null) else requestSession()
+            }
+        }
+        root.addView(button, LinearLayout.LayoutParams(-1, dp(50)))
+        commandSwitch = Switch(this).apply {
+            text = "تفعيل أوامر الصوت والفيديو"; textSize = 15f; setTextColor(Color.rgb(35, 33, 54))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL; isEnabled = false
+            setOnCheckedChangeListener { _, checked ->
+                if (!refreshing) MediaTrackingService.current?.setArmed(checked)
+            }
+        }
+        root.addView(commandSwitch, LinearLayout.LayoutParams(-1, dp(45)))
+        youtube = Button(this).apply {
+            text = "افتح YouTube"; setOnClickListener { openYoutube() }
+        }
+        root.addView(youtube, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(text("🖐️ لفوق / لتحت: الصوت  •  يمين / شمال: تقديم / ترجيع*\n🖐️ كف ثابت: تشغيل  •  ✊ قبضة: إيقاف مؤقت  •  👐 إيقاف الكاميرا\n*حسب دعم المشغّل. ابدأ الفيديو بلمسة أول مرة.", 13f).apply { setPadding(0,dp(6),0,0) })
+        root.addView(text("الكاميرا تفضل شغالة في الخلفية بإشعار، وتقف بقفل الشاشة أو زر إيقاف الإشعار. مفيش تحكم في الشاشة أو أي نقر.", 12f).apply { setPadding(0,dp(4),0,0) })
+        setContentView(root)
+        refresh()
+    }
+    private fun dp(n: Int) = (resources.displayMetrics.density * n).toInt()
+    override fun onResume() {
+        super.onResume(); visible = true; MediaTrackingService.ui = this
+        refresh()
+        if (startOnResume) { startOnResume = false; beginSession() }
+    }
+    override fun onPause() {
+        visible = false
+        if (MediaTrackingService.ui === this) MediaTrackingService.ui = null
+        if (!waitingForPermission) startOnResume = false
+        super.onPause()
+    }
+    private fun requestSession() {
+        if (!visible || MediaTrackingService.current != null || waitingForPermission) return
+        val needs = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) needs.add(Manifest.permission.CAMERA)
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) needs.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (needs.isNotEmpty()) { waitingForPermission = true; requestPermissions(needs.toTypedArray(), 7) }
+        else beginSession()
+    }
+    @Deprecated("Android runtime permission callback")
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, grantResults)
+        if (code != 7) return
+        waitingForPermission = false
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED && MediaTrackingService.notificationsOn(this)) {
+            if (visible) beginSession() else startOnResume = true
+        } else status.text = "لازم تسمح بالكاميرا والإشعارات من إعدادات التطبيق."
+    }
+    private fun beginSession() {
+        if (!visible || MediaTrackingService.current != null) return
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED || !MediaTrackingService.notificationsOn(this)) {
+            status.text = "لازم تسمح بالكاميرا والإشعارات من إعدادات التطبيق."; return
+        }
+        try {
+            status.text = "بنجهّز الكاميرا…"
+            startForegroundService(Intent(this, MediaTrackingService::class.java).setAction(MediaTrackingService.START))
+        } catch (_: RuntimeException) {
+            status.text = "تعذّر تشغيل الكاميرا. افتح التطبيق وجرّب تاني."
+        }
+    }
+    private fun openYoutube() {
+        val session = MediaTrackingService.current
+        if (session == null || !session.ready || !session.armed) {
+            Toast.makeText(this,"شغّل الكاميرا وفعّل الأوامر الأول.",Toast.LENGTH_SHORT).show(); return
+        }
+        val intent = packageManager.getLaunchIntentForPackage("com.google.android.youtube")
+        if (intent == null) { Toast.makeText(this,"تطبيق YouTube مش موجود على الجهاز.",Toast.LENGTH_LONG).show(); return }
+        try { startActivity(intent) } catch (_: RuntimeException) { Toast.makeText(this,"تعذّر فتح YouTube.",Toast.LENGTH_LONG).show() }
+    }
+    internal fun refresh() {
+        if (!::commandSwitch.isInitialized) return
+        val session = MediaTrackingService.current
+        refreshing = true
+        commandSwitch.isEnabled = session?.ready == true
+        commandSwitch.isChecked = session?.armed == true
+        refreshing = false
+        youtube.isEnabled = session?.ready == true && session.armed
+        button.text = if (session == null) "تشغيل الكاميرا" else "إيقاف الكاميرا"
+        if (session == null) diagram.update(emptyList(), 1, 1)
+        status.text = when {
+            session == null -> "الكاميرا متوقفة"
+            !session.ready -> "بنجهّز الكاميرا…"
+            !session.armed -> "الكاميرا شغّالة. فعّل الأوامر لما تكون جاهز."
+            else -> "الأوامر شغّالة. أي إيد قدام الكاميرا تقدر تنفّذها."
+        }
+    }
+    internal fun render(hands: List<Hand>, w: Int, h: Int, feedback: String?) {
+        if (!visible) return
+        diagram.update(hands,w,h)
+        status.text = feedback ?: if (hands.isEmpty()) "خلّي إيدك كاملة قدّام الكاميرا" else hands.joinToString("\n") { describe(it) }
+    }
+    internal fun sessionEnded(message: String?) { refresh(); if (visible && message != null) status.text = message }
+    private fun describe(hand: Hand): String {
+        val pose = when (hand.pose) {
+            Pose.UP -> "الإبهام لفوق"; Pose.DOWN -> "الإبهام لتحت"; Pose.V -> "علامة النصر"
+            Pose.FIST -> "قبضة"; Pose.PALM -> "كف مفتوح"; Pose.CALL -> "علامة الاتصال"
+            Pose.POINT -> "السبابة مفرودة"; else -> "إيد ظاهرة"
+        }
+        val fingers = listOf("إبهام", "سبابة", "وسطى", "بنصر", "خنصر").filterIndexed { i, _ -> hand.fingers and (1 shl i) != 0 }
+        return "$pose — ${if (fingers.isEmpty()) "مفيش صوابع مفرودة" else fingers.joinToString("، ")}"
+    }
+}
+
+private class HandDiagram(context: Context) : View(context) {
+    private var hands = emptyList<Hand>()
+    private var frameW = 1; private var frameH = 1
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edges = intArrayOf(0,1,1,2,2,3,3,4,0,5,5,6,6,7,7,8,5,9,9,10,10,11,11,12,9,13,13,14,14,15,15,16,13,17,17,18,18,19,19,20,17,0)
+    fun update(value: List<Hand>, w: Int, h: Int) { hands = value; frameW = w.coerceAtLeast(1); frameH = h.coerceAtLeast(1); invalidate() }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas); canvas.drawColor(Color.rgb(25, 22, 48))
+        val scale = minOf(width.toFloat()/frameW, height.toFloat()/frameH)
+        val ox = (width - frameW*scale)/2; val oy = (height - frameH*scale)/2
+        fun x(p: Point) = ox + p.x.toFloat()*scale
+        fun y(p: Point) = oy + p.y.toFloat()*scale
+        paint.color = Color.rgb(174,154,255); paint.strokeWidth = resources.displayMetrics.density * 3
+        hands.forEach { hand ->
+            for (i in edges.indices step 2) canvas.drawLine(x(hand.points[edges[i]]), y(hand.points[edges[i]]), x(hand.points[edges[i+1]]), y(hand.points[edges[i+1]]), paint)
+            hand.points.forEach { canvas.drawCircle(x(it), y(it), resources.displayMetrics.density * 4, paint) }
+        }
+    }
+}

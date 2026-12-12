@@ -1,0 +1,96 @@
+package app.ishara
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class MediaGateTest {
+    private fun hand(pose: Pose, dx: Double = 0.0, dy: Double = 0.0, mirror: Boolean = false): Hand {
+        val p = MutableList(21) { Point(200.0,300.0) }
+        p[1] = Point(160.0,270.0); p[2] = Point(128.0,232.0); p[3] = Point(144.0,212.0); p[4] = Point(181.0,213.0)
+        val ext = when (pose) { Pose.PALM -> setOf(1,2,3,4); Pose.V -> setOf(1,2); else -> emptySet() }
+        for (i in 1..4) {
+            val b=i*4+1; val x=200.0+(i-2)*23
+            p[b]=Point(x,200.0); p[b+1]=Point(x,154.0); p[b+2]=Point(x,if(i in ext)126.0 else 180.0); p[b+3]=Point(x,if(i in ext)96.0 else 221.0)
+        }
+        if (pose == Pose.PALM) { p[3]=Point(120.0,190.0); p[4]=Point(110.0,150.0) }
+        return Hand(p.map { Point((if(mirror) 400-it.x else it.x)+dx, it.y+dy) },!mirror).also { assertEquals(pose,it.pose) }
+    }
+    private fun MediaGate.frame(t: Int, vararg hands: Hand, delivered: Int = t) = read(hands.toList(),400,400,t.toLong(),delivered.toLong())
+
+    @Test fun disabledAndArmingReset() {
+        val g=MediaGate()
+        for (t in 0..800 step 100) assertNull(g.frame(t,hand(Pose.FIST)))
+        g.enable(true)
+        assertNull(g.frame(900,hand(Pose.FIST)))
+        assertEquals(MediaCommand.PAUSE,g.frame(1100,hand(Pose.FIST)))
+        g.enable(false); g.enable(true)
+        assertNull(g.frame(1300,hand(Pose.FIST)))
+        assertEquals(MediaCommand.PAUSE,g.frame(1500,hand(Pose.FIST)))
+    }
+    @Test fun closedThenOpenHoldPausesAndPlaysOnce() {
+        val g=MediaGate(); g.enable(true)
+        val fist=hand(Pose.FIST); val palm=hand(Pose.PALM)
+        assertNull(g.frame(0,fist)); assertEquals(MediaCommand.PAUSE,g.frame(200,fist))
+        for (t in 300..800 step 100) assertNull(g.frame(t,fist))
+        assertNull(g.frame(900,palm)); for(t in 1000..1150 step 100) assertNull(g.frame(t,palm))
+        assertEquals(MediaCommand.PLAY,g.frame(1200,palm))
+        for(t in 1300..2500 step 100) assertNull(g.frame(t,palm))
+    }
+    @Test fun openHandSwipesFourDirections() {
+        val directions=listOf(Triple(0.0,-60.0,MediaCommand.VOLUME_UP),Triple(0.0,60.0,MediaCommand.VOLUME_DOWN),Triple(60.0,0.0,MediaCommand.FAST_FORWARD),Triple(-60.0,0.0,MediaCommand.REWIND))
+        for ((dx,dy,expected) in directions) for(mirrored in listOf(false,true)) {
+            val g=MediaGate(); g.enable(true)
+            assertNull(g.frame(0,hand(Pose.PALM,mirror=mirrored)))
+            assertEquals(expected,g.frame(60,hand(Pose.PALM,dx,dy,mirrored)))
+            for(t in 250..1150 step 100) assertNull(g.frame(t,hand(Pose.PALM,dx,dy,mirrored)))
+        }
+    }
+    @Test fun cooldownFiltersReturningHandAndAllowsNextSwipe() {
+        val g=MediaGate(); g.enable(true)
+        assertNull(g.frame(0,hand(Pose.PALM)))
+        assertEquals(MediaCommand.VOLUME_UP,g.frame(100,hand(Pose.PALM,dy=-60.0)))
+        for(t in 200..400 step 100) assertNull(g.frame(t,hand(Pose.PALM)))
+        assertNull(g.frame(500,hand(Pose.PALM)))
+        assertEquals(MediaCommand.VOLUME_UP,g.frame(600,hand(Pose.PALM,dy=-60.0)))
+    }
+    @Test fun stillJitterDoesNotTriggerMovementOrRepeatedPlay() {
+        val g=MediaGate(); g.enable(true)
+        val events=(0..2000 step 100).mapNotNull { g.frame(it,hand(Pose.PALM,dx=if(it%200==0) 3.0 else -3.0)) }
+        assertEquals(listOf(MediaCommand.PLAY),events)
+    }
+    @Test fun twoPalmsStopAndCompetingHandsNeverIssueSingleHandActions() {
+        val g=MediaGate(); g.enable(true)
+        val palms=arrayOf(hand(Pose.PALM),hand(Pose.PALM,mirror=true))
+        assertEquals(listOf(MediaCommand.STOP),(0..1800 step 100).mapNotNull { g.frame(it,*palms) })
+        val mixed=arrayOf(hand(Pose.PALM),hand(Pose.FIST,mirror=true))
+        assertTrue((1900..4000 step 100).all { g.frame(it,*mixed)==null })
+    }
+    @Test fun staleFutureGapAndMissingFrameResetBeforeAction() {
+        val g=MediaGate(); g.enable(true)
+        assertNull(g.frame(0,hand(Pose.FIST)))
+        assertNull(g.frame(200,hand(Pose.FIST),delivered=801))
+        assertNull(g.frame(300,hand(Pose.FIST))); assertNull(g.frame(500,hand(Pose.FIST),delivered=499))
+        assertNull(g.frame(600,hand(Pose.FIST))); assertNull(g.frame(1300,hand(Pose.FIST)))
+        assertNull(g.frame(1400,hand(Pose.FIST))); assertNull(g.frame(1500))
+        assertNull(g.frame(1600,hand(Pose.FIST)))
+        assertEquals(MediaCommand.PAUSE,g.frame(1800,hand(Pose.FIST)))
+    }
+    @Test fun diagonalAndOtherPosesNeverCreateSwipe() {
+        val g=MediaGate(); g.enable(true)
+        assertNull(g.frame(0,hand(Pose.PALM))); assertNull(g.frame(60,hand(Pose.PALM,60.0,60.0)))
+        assertNull(g.frame(120,hand(Pose.V))); assertNull(g.frame(180,hand(Pose.V,70.0,0.0)))
+    }
+    @Test fun quickFlickFiresOnSecondFrameAndDoesNotRepeatWhileHeld() {
+        val g=MediaGate(); g.enable(true)
+        assertNull(g.frame(0,hand(Pose.PALM)))
+        assertEquals(MediaCommand.VOLUME_DOWN,g.frame(80,hand(Pose.PALM,dy=40.0)))
+        for(t in 200..1200 step 100) assertNull(g.frame(t,hand(Pose.PALM,dy=40.0)))
+        assertEquals(MediaCommand.VOLUME_DOWN,g.frame(1300,hand(Pose.PALM,dy=80.0)))
+    }
+    @Test fun slowLargeSwipeStillFires() {
+        val g=MediaGate(); g.enable(true)
+        assertNull(g.frame(0,hand(Pose.PALM)))
+        for (t in 100..300 step 100) assertNull(g.frame(t,hand(Pose.PALM,dx=.04*t)))
+        assertEquals(MediaCommand.FAST_FORWARD,g.frame(400,hand(Pose.PALM,dx=40.0)))
+    }
+}

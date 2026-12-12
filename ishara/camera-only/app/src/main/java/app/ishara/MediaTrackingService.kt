@@ -97,7 +97,8 @@ class MediaTrackingService : Service() {
             camera?.start()
             main.postDelayed(timeout, 12000)
             ui?.refresh()
-        } catch (_: RuntimeException) {
+        } catch (error: Throwable) {
+            CrashLog.save(this, error)
             finish("أندرويد منع تشغيل الكاميرا. افتح إشارة وابدأ من جديد.")
         }
     }

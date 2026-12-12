@@ -37,11 +37,13 @@ class CameraDemoActivity : Activity() {
     private lateinit var speedLabel: TextView
     private lateinit var targetLine: TextView
     private lateinit var mediaAccess: Button
+    private lateinit var crashLine: TextView
     private lateinit var diagram: HandDiagram
     private val purple = Color.rgb(105, 70, 232)
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        CrashLog.install(this)
         window.statusBarColor = Color.WHITE; window.navigationBarColor = Color.WHITE
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
@@ -118,6 +120,9 @@ class CameraDemoActivity : Activity() {
         root.addView(text("🖐️ لفوق / لتحت: الصوت (وإنت رافع إيدك الصوت بيكمل)\n👉 يمين / شمال: تقديم / ترجيع 10 ثواني، وبيزيد 10 كل حركة متتابعة*\n🖐️ كف ثابت: تشغيل  •  ✊ قبضة: إيقاف مؤقت  •  👐 إيقاف الكاميرا\n*حسب دعم المشغّل. ابدأ الفيديو بلمسة أول مرة. الهزّة القصيرة تأكيد للأمر.", 13f).apply { setPadding(0,dp(6),0,0) })
         targetLine = text("", 13f).apply { setPadding(0,dp(4),0,0); setTextColor(purple) }
         root.addView(targetLine)
+        crashLine = text("", 12f).apply { setPadding(0,dp(4),0,0); setTextColor(Color.rgb(160,40,40)); isClickable = true
+            setOnClickListener { CrashLog.clear(this@CameraDemoActivity); refresh() } }
+        root.addView(crashLine)
         root.addView(text("الكاميرا تفضل شغالة في الخلفية بإشعار، وتقف بقفل الشاشة أو زر إيقاف الإشعار. مفيش تحكم في الشاشة أو أي نقر.", 12f).apply { setPadding(0,dp(4),0,0) })
         setContentView(scroll)
         refresh()
@@ -197,6 +202,7 @@ class CameraDemoActivity : Activity() {
         youtube.isEnabled = session?.ready == true && session.armed
         button.text = if (session == null) "تشغيل الكاميرا" else "إيقاف الكاميرا"
         if (session == null) diagram.update(emptyList(), 1, 1)
+        crashLine.text = CrashLog.latest(this)?.let { "آخر خطأ (اضغط للمسح): " + it.replace("\n", " • ") } ?: ""
         mediaAccess.text = if (SessionListener.enabled(this)) "الوصول لأزرار الميديا: مفعّل ✓" else "منح الوصول لأزرار الميديا (مهم للتقديم/الترجيع)"
         targetLine.text = MediaTrackingService.current?.let { session ->
             if (!session.armed) "" else {

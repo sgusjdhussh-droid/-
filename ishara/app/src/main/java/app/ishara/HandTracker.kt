@@ -12,8 +12,12 @@ import java.nio.channels.FileChannel
 internal class HandTracker(
     assets: AssetManager,
     /** TensorFlow Lite CPU threads: more can shorten inference on big-core phones, too many can throttle. */
-    threads: Int = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4)
+    threads: Int = DEFAULT_THREADS
 ) : AutoCloseable {
+    companion object {
+        /** Conservative on purpose: the 4-thread variant aborted the native interpreter on some phones. */
+        const val DEFAULT_THREADS = 2
+    }
     private class Model(assets: AssetManager, filename: String, private val size: Int, private val threads: Int) : AutoCloseable {
         private val model = assets.openFd(filename).use { fd ->
             FileInputStream(fd.fileDescriptor).use { stream ->

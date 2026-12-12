@@ -21,6 +21,7 @@
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
         </service>
         <service android:name="app.ishara.MediaTrackingService" android:exported="false" android:foregroundServiceType="camera" />
+        <activity android:name="app.ishara.PhotoStripActivity" android:exported="false" />
         <activity android:name="app.ishara.CameraDemoActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

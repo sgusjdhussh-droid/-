@@ -32,6 +32,8 @@ import android.view.KeyEvent
 /** Explicit session only: camera foreground service, notification stop, no accessibility. */
 class MediaTrackingService : Service() {
     companion object {
+        /** The photo screen, while it is open, so hand gestures step through pictures. */
+        internal var strip: PhotoStripActivity? = null
         const val START = "app.ishara.demo.START"
         const val STOP = "app.ishara.demo.STOP"
         const val CHANNEL = "ishara_camera_session"
@@ -45,6 +47,7 @@ class MediaTrackingService : Service() {
         }
     }
     private val main = Handler(Looper.getMainLooper())
+    private fun prefs() = getSharedPreferences("ishara_gestures", MODE_PRIVATE)
     /** Created in onCreate: reading preferences in a field initialiser runs before attachBaseContext. */
     private lateinit var gate: MediaGate
     private var recording: MotionRecorder? = null
@@ -64,7 +67,6 @@ class MediaTrackingService : Service() {
     private var seekController: MediaController? = null
     private var seekRetryAt = 0L
     private val audio by lazy { getSystemService(AudioManager::class.java) }
-    @Volatile private var lastPosition = -1L
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
     private val vibrator by lazy { getSystemService(Vibrator::class.java) }
@@ -218,12 +220,27 @@ class MediaTrackingService : Service() {
         mirror = null
         gate.enable(false)
         motion.enable(false)
-        lastPosition = -1
         feedback = if (value) "وضع المتابعة: الصوت مع إيدك، والقبضة تمسك الشريط" else "وضع الأوامر العادي"
         feedbackUntil = SystemClock.elapsedRealtime() + 2400
         ui?.refresh()
     }
+    internal fun setStrip(value: Boolean) {
+        stripOn = value
+        if (value) { gate.enable(false); motion.enable(false) } else gate.enable(true)
+    }
+    private var stripOn = false
+    private var stripSide = 0
+    private var stripAt = 0L
     internal val mirrorMode get() = mirrorOn
+    /** Horizontal or vertical hand movement drives the timeline. */
+    internal fun setSeekAxis(horizontal: Boolean) {
+        prefs().edit().putInt("seek_axis", if (horizontal) 1 else 0).apply()
+        mirror = null
+        feedback = if (horizontal) "الشريط بالحركة الأفقية (يمين = قدّام)" else "الشريط بالحركة الرأسية (لأعلى = قدّام)"
+        feedbackUntil = SystemClock.elapsedRealtime() + 2400
+        ui?.refresh()
+    }
+    internal val seekHorizontal get() = prefs().getInt("seek_axis", 0) == 1
     /** Sets the media volume straight from the palm position instead of stepping it. */
     private fun follow(target: Double, now: Long) {
         if (!unlocked()) return
@@ -281,22 +298,39 @@ class MediaTrackingService : Service() {
         }
         if (!ready) { ready = true; ui?.refresh() }
         main.removeCallbacks(timeout); main.postDelayed(timeout, 6000)
+        if (stripOn) {
+            val one = hands.singleOrNull()
+            val armed = one?.let { (it.fingers and 30 == 30) || (it.fingers and 30 == 0) } == true
+            if (armed && one != null) {
+                val x = (one.points[0].x + one.points[9].x) / (2.0 * w)
+                if (x > 0.62 || x < 0.38) {
+                    val forward = x > 0.62
+                    if (stripSide != (if (forward) 1 else -1) || now - stripAt > 350) {
+                        stripSide = if (forward) 1 else -1
+                        stripAt = now
+                        main.post { strip?.step(forward) }
+                    }
+                }
+            } else if (one == null) stripSide = 0
+            ui?.render(hands, w, h, if (now < feedbackUntil) feedback else null)
+            return
+        }
         if (airOn) {
             airFrame(hands, w, h, at, now)
             ui?.render(hands, w, h, if (now < feedbackUntil) feedback else null)
             return
         }
         if (mirrorOn) {
-            val gate = mirror ?: MirrorGate(Sensitivity.level(this), volumeHigh = 0.30, volumeLow = 0.72).also { mirror = it; it.enable(true) }
-            val state = controller(now)?.playbackState
-            // While scrubbing the player keeps reporting the old position; keep the last jump.
-            val position = state?.position ?: lastPosition
-            val out = gate.update(hands, w, h, at, now, position,
-                controller(now)?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
-            if (mirrorOn) lastPosition = out.seekMs ?: state?.position ?: lastPosition
+            val gate = mirror ?: MirrorGate(Sensitivity.level(this), volumeHigh = 0.30, volumeLow = 0.72,
+                axis = if (prefs().getInt("seek_axis", 0) == 1) SeekAxis.HORIZONTAL else SeekAxis.VERTICAL)
+                .also { mirror = it; it.enable(true) }
+            val controller = controller(now)
+            val duration = controller?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+            val out = gate.update(hands, w, h, at, now, duration)
             out.volume?.let { follow(it, now) }
             out.seekMs?.let { scrubTo(it, now) }
             if (out.playOnRelease) mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+            ui?.renderBar(out.bar)
             ui?.render(hands, w, h, if (now < feedbackUntil) feedback else null)
             return
         }

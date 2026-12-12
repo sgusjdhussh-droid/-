@@ -21,6 +21,12 @@ class MirrorGateTest {
     private fun open(y: Double) = hand(1, y)
     private fun fist(y: Double) = hand(0, y)
 
+    /** A fist far to one side, for the horizontal timeline axis. */
+    private fun dragHand(x: Double, y: Double = 200.0): Hand {
+        val base = fist(y)
+        return Hand(base.points.map { Point(x, it.y) }, true)
+    }
+
     @Test fun volumeMapFollowsHandHeight() {
         val g = MirrorGate(3)
         assertEquals(1.0, g.volumeFor(0.30), 0.001)
@@ -32,64 +38,77 @@ class MirrorGateTest {
     @Test fun openPalmSetsVolumeWhereTheHandIs() {
         val gate = MirrorGate(3)
         gate.enable(true)
-        val high = gate.update(listOf(open(70.0)), 400, 400, 0, 0, -1, 0)
+        val high = gate.update(listOf(open(70.0)), 400, 400, 0, 0, 0)
         assertNotNull(high.volume)
         assertTrue("high=" + high.volume, high.volume!! > 0.85)
-        val middle = gate.update(listOf(open(285.0)), 400, 400, 60, 60, -1, 0)
+        val middle = gate.update(listOf(open(285.0)), 400, 400, 60, 60, 0)
         assertNotNull(middle.volume)
         // Moving down the frame lowers the level; the exact curve is covered by volumeMapFollowsHandHeight.
         assertTrue("middle=" + middle.volume, middle.volume!! < high.volume!!)
-        val low = gate.update(listOf(open(340.0)), 400, 400, 120, 120, -1, 0)
+        val low = gate.update(listOf(open(340.0)), 400, 400, 120, 120, 0)
         assertTrue(low.volume!! < 0.15)
     }
 
     @Test fun tinyHandJitterDoesNotKeepChangingVolume() {
         val gate = MirrorGate(3)
         gate.enable(true)
-        assertNotNull(gate.update(listOf(open(200.0)), 400, 400, 0, 0, -1, 0).volume)
-        assertNull(gate.update(listOf(open(201.0)), 400, 400, 60, 60, -1, 0).volume)
-        assertNull(gate.update(listOf(open(199.0)), 400, 400, 120, 120, -1, 0).volume)
+        assertNotNull(gate.update(listOf(open(200.0)), 400, 400, 0, 0, 0).volume)
+        assertNull(gate.update(listOf(open(201.0)), 400, 400, 60, 60, 0).volume)
+        assertNull(gate.update(listOf(open(199.0)), 400, 400, 120, 120, 0).volume)
     }
 
-    @Test fun fistGrabsTimelineMovesItAndReleasePlays() {
+    @Test fun barSitsExactlyUnderTheFistAndReleasePlays() {
         val gate = MirrorGate(3)
         gate.enable(true)
-        // Grab without moving: no jumps.
-        assertNull(gate.update(listOf(fist(200.0)), 400, 400, 0, 0, 60_000, 600_000).seekMs)
-        assertNull(gate.update(listOf(fist(201.0)), 400, 400, 100, 100, 60_000, 600_000).seekMs)
-        // Move the fist up: the timeline goes forward.
-        val forward = gate.update(listOf(fist(150.0)), 400, 400, 200, 200, 60_000, 600_000)
-        assertNotNull(forward.seekMs)
-        assertTrue(forward.seekMs!! > 60_000)
-        // Move it back down: the timeline goes back.
-        val back = gate.update(listOf(fist(205.0)), 400, 400, 350, 350, forward.seekMs!!, 600_000)
-        assertNotNull(back.seekMs)
-        assertTrue(back.seekMs!! < forward.seekMs!!)
-        // Letting go resumes playback, exactly once.
-        val release = gate.update(listOf(open(200.0)), 400, 400, 450, 450, -1, 600_000)
+        // Grabbing at the bottom of the frame puts the timeline at the start.
+        assertNull(gate.update(listOf(fist(380.0)), 400, 400, 0, 0, 600_000).seekMs)
+        val startBar = gate.update(listOf(fist(380.0)), 400, 400, 200, 200, 600_000)
+        assertNotNull(startBar.bar)
+        assertTrue("bar=" + startBar.bar, startBar.bar!! < 0.1)
+        // Moving the fist up drags the bar up with it, no anchor maths.
+        val middle = gate.update(listOf(fist(250.0)), 400, 400, 400, 400, 600_000)
+        assertNotNull(middle.seekMs)
+        assertTrue(middle.bar!! > startBar.bar!!)
+        val top = gate.update(listOf(fist(160.0)), 400, 400, 600, 600, 600_000)
+        assertTrue("top=" + top.bar, top.bar!! > 0.55)
+        assertTrue(top.seekMs!! > middle.seekMs!!)
+        // Letting go resumes playback exactly once and clears the bar.
+        val release = gate.update(listOf(open(200.0)), 400, 400, 800, 800, 600_000)
         assertTrue(release.playOnRelease)
-        // The grab is over: the palm now steers the volume and never re-sends "play".
-        val after = gate.update(listOf(open(200.0)), 400, 400, 520, 520, -1, 600_000)
-        assertFalse(gate.grabbing)
-        assertFalse(after.playOnRelease)
+        assertNull(release.bar)
+        assertFalse(gate.update(listOf(open(200.0)), 400, 400, 900, 900, 600_000).playOnRelease)
+    }
+
+    @Test fun horizontalAxisUsesLeftAndRight() {
+        val gate = MirrorGate(3, axis = SeekAxis.HORIZONTAL)
+        gate.enable(true)
+        gate.update(listOf(dragHand(80.0)), 400, 400, 0, 0, 600_000)
+        val left = gate.update(listOf(dragHand(80.0)), 400, 400, 200, 200, 600_000)
+        val right = gate.update(listOf(dragHand(340.0)), 400, 400, 400, 400, 600_000)
+        assertNotNull(left.seekMs)
+        assertTrue(right.seekMs!! > left.seekMs!!)
+        assertTrue("right=" + right.bar, right.bar!! > 0.6)
+        // Vertical volume keeps working while the axis is horizontal.
+        val loud = gate.update(listOf(open(120.0)), 400, 400, 600, 600, 600_000)
+        assertTrue(loud.volume!! > 0.5)
     }
 
     @Test fun seekWithoutDurationIsIgnoredAndStaleFramesClear() {
         val gate = MirrorGate(3)
         gate.enable(true)
-        gate.update(listOf(fist(200.0)), 400, 400, 1000, 1000, 0, 0)
-        assertNull(gate.update(listOf(fist(120.0)), 400, 400, 1200, 1200, 0, 0).seekMs)
+        gate.update(listOf(fist(200.0)), 400, 400, 1000, 1000, 0)
+        assertNull(gate.update(listOf(fist(120.0)), 400, 400, 1200, 1200, 0).seekMs)
         gate.clear()
-        assertNull(gate.update(listOf(open(120.0)), 400, 400, 2100, 9000, -1, 600_000).volume)
-        assertNotNull(gate.update(listOf(open(200.0)), 400, 400, 3000, 3000, -1, 600_000).volume)
-        assertNull(gate.update(listOf(open(199.8)), 400, 400, 3100, 3100, -1, 600_000).volume)
+        assertNull(gate.update(listOf(open(120.0)), 400, 400, 2100, 9000, 600_000).volume)
+        assertNotNull(gate.update(listOf(open(200.0)), 400, 400, 3000, 3000, 600_000).volume)
+        assertNull(gate.update(listOf(open(199.8)), 400, 400, 3100, 3100, 600_000).volume)
     }
 
     @Test fun twoHandsOrTinyHandAreIgnored() {
         val gate = MirrorGate(3)
         gate.enable(true)
-        assertNull(gate.update(listOf(open(150.0), open(250.0)), 400, 400, 0, 0, -1, 0).volume)
+        assertNull(gate.update(listOf(open(150.0), open(250.0)), 400, 400, 0, 0, 0).volume)
         val tiny = Hand(open(200.0).points.map { Point(200 + (it.x - 200) * 0.02, 200 + (it.y - 200) * 0.02) }, true)
-        assertNull(gate.update(listOf(tiny), 400, 400, 100, 100, -1, 0).volume)
+        assertNull(gate.update(listOf(tiny), 400, 400, 100, 100, 0).volume)
     }
 }

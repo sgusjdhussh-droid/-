@@ -41,6 +41,9 @@ class CameraDemoActivity : Activity() {
     private lateinit var crashLine: TextView
     private lateinit var customize: Button
     private lateinit var record: Button
+    private lateinit var timeline: TimelineBar
+    private lateinit var axisSwitch: Switch
+    private lateinit var photos: Button
     private lateinit var mirrorSwitch: Switch
     private lateinit var airSwitch: Switch
     private lateinit var diagram: HandDiagram
@@ -113,6 +116,18 @@ class CameraDemoActivity : Activity() {
             setOnCheckedChangeListener { _, checked -> if (!refreshing) MediaTrackingService.current?.setMirror(checked) }
         }
         root.addView(mirrorSwitch, LinearLayout.LayoutParams(-1, dp(45)))
+        timeline = TimelineBar(this)
+        root.addView(timeline, LinearLayout.LayoutParams(-1, dp(22)))
+        axisSwitch = Switch(this).apply {
+            text = "الشريط بالحركة الأفقية (يمين = قدّام)"; textSize = 14f; setTextColor(Color.rgb(35, 33, 54))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setOnCheckedChangeListener { _, checked -> if (!refreshing) MediaTrackingService.current?.setSeekAxis(checked) }
+        }
+        root.addView(axisSwitch, LinearLayout.LayoutParams(-1, dp(44)))
+        photos = Button(this).apply {
+            text = "صور بالحركة (يمين/شمال)"; setOnClickListener { openPhotos() }
+        }
+        root.addView(photos, LinearLayout.LayoutParams(-1, dp(46)))
         record = Button(this).apply {
             text = "سجّل حركتك بنفسك"; setOnClickListener { recordMotion() }
         }
@@ -283,6 +298,9 @@ class CameraDemoActivity : Activity() {
         airSwitch.text = if (canAir()) "مؤشر في الهوا (نقر في أي تطبيق)" else "مؤشر في الهوا — محتاج صلاحيتين (اضغط)"
         mirrorSwitch.isEnabled = session?.ready == true
         mirrorSwitch.isChecked = session?.mirrorMode == true
+        axisSwitch.isEnabled = session?.ready == true
+        axisSwitch.isChecked = session?.seekHorizontal == true
+        photos.isEnabled = session?.ready == true
         refreshing = false
         youtube.isEnabled = session?.ready == true && session.armed
         button.text = if (session == null) "تشغيل الكاميرا" else "إيقاف الكاميرا"
@@ -301,6 +319,18 @@ class CameraDemoActivity : Activity() {
             !session.armed -> "الكاميرا شغّالة. فعّل الأوامر لما تكون جاهز."
             else -> "الأوامر شغّالة. أي إيد قدام الكاميرا تقدر تنفّذها."
         }
+    }
+    /** The fist position while the timeline is grabbed, mirrored from the phone to the app. */
+    internal fun renderBar(fraction: Double?) {
+        if (!visible) return
+        timeline.update(fraction)
+    }
+    private fun openPhotos() {
+        val session = MediaTrackingService.current
+        if (session == null || !session.ready) {
+            Toast.makeText(this, "شغّل الكاميرا الأول.", Toast.LENGTH_LONG).show(); return
+        }
+        PhotoStripActivity.open(this)
     }
     internal fun render(hands: List<Hand>, w: Int, h: Int, feedback: String?) {
         if (!visible) return

@@ -9,36 +9,43 @@ internal data class MirrorOut(
     /** Where the grabbed timeline should jump to while a fist drags, or null. */
     val seekMs: Long?,
     /** True on the frame the fist is released, so playback resumes by itself. */
-    val playOnRelease: Boolean
+    val playOnRelease: Boolean,
+    /** 0..1 timeline position while a fist is grabbing, so the phone can draw the same bar as the hand. */
+    val bar: Double? = null
 )
 
+/** Which axis of the hand drives the timeline. */
+internal enum class SeekAxis { VERTICAL, HORIZONTAL }
+
 /**
- * Continuous control, like dragging a slider with the hand: an open palm puts the volume where
- * the hand is (it follows the hand, no swipe), a fist grabs the timeline and drags it, and
- * letting go of the fist resumes playback. Pure Kotlin with frame timestamps, so the feel
- * can be unit tested.
+ * Continuous control, like holding the phone's own progress bar:
+ * an open palm puts the volume where the hand is, a fist puts the timeline exactly where the
+ * hand is (right = later, up = later), the bar keeps following the hand while the fist moves,
+ * and letting go resumes playback. Pure Kotlin so the feel can be unit tested.
  */
 internal class MirrorGate(
     private val level: Int = 3,
     /** Hand positions (0 = top, 1 = bottom) that map to 100% and 0% volume. */
     private val volumeHigh: Double = 0.30,
-    private val volumeLow: Double = 0.70
+    private val volumeLow: Double = 0.70,
+    /** Frame positions that map to the timeline start and end. */
+    private val seekMin: Double = 0.15,
+    private val seekMax: Double = 0.85,
+    var axis: SeekAxis = SeekAxis.VERTICAL
 ) {
     var enabled = false
         private set
     private val tuning = Tuning.of(level)
     private var lastFrame = -1L
-    private var anchorY = 0.0
     private var lastVolume = -1.0
-    private var fistSince = -1L
     private var wasGrabbing = false
-    private var dragging = false
+    private var grabbingAt = -1L
     private var lastSeekAt = -1L
     var grabbing = false
         private set
     var volume: Double? = null
         private set
-    var scrubFraction: Double? = null
+    var bar: Double? = null
         private set
 
     fun enable(value: Boolean) {
@@ -47,9 +54,8 @@ internal class MirrorGate(
     }
 
     fun clear() {
-        lastFrame = -1L; anchorY = 0.0; lastVolume = -1.0; fistSince = -1L
-        wasGrabbing = false; dragging = false; lastSeekAt = -1L
-        grabbing = false; volume = null; scrubFraction = null
+        lastFrame = -1L; lastVolume = -1.0; wasGrabbing = false; grabbingAt = -1L
+        lastSeekAt = -1L; grabbing = false; volume = null; bar = null
     }
 
     /** Where a hand at [y] (0 at the top of the frame) points on the volume scale. */
@@ -59,17 +65,21 @@ internal class MirrorGate(
         return ((volumeLow - y) / span).coerceIn(0.0, 1.0)
     }
 
-    /**
-     * @param positionMs player position now, -1 when unknown.
-     * @param durationMs player duration, 0 when unknown.
-     */
+    /** Where a hand position along the seek axis points on the timeline (0 = start). */
+    fun fractionFor(v: Double): Double {
+        val span = seekMax - seekMin
+        if (abs(span) < 0.01) return 0.5
+        val f = (v - seekMin) / span
+        // Forward is up on the vertical axis and right on the horizontal one.
+        return if (axis == SeekAxis.VERTICAL) (1.0 - f).coerceIn(0.0, 1.0) else f.coerceIn(0.0, 1.0)
+    }
+
     fun update(
         hands: List<Hand>,
         width: Int,
         height: Int,
         frameAt: Long,
         deliveredAt: Long,
-        positionMs: Long,
         durationMs: Long
     ): MirrorOut {
         if (!enabled) return MirrorOut(null, null, false)
@@ -79,36 +89,33 @@ internal class MirrorGate(
         val single = hands.singleOrNull()
         val minSize = minOf(width, height) * .04
         if (single == null || single.size < minSize || !single.size.isFinite()) { clear(); return MirrorOut(null, null, false) }
+        val x = (single.points[0].x + single.points[9].x) / (2.0 * width)
         val y = (single.points[0].y + single.points[9].y) / (2.0 * height)
-        if (!y.isFinite() || y !in 0.0..1.0) { clear(); return MirrorOut(null, null, false) }
+        if (!x.isFinite() || !y.isFinite() || x !in 0.0..1.0 || y !in 0.0..1.0) { clear(); return MirrorOut(null, null, false) }
+        val along = if (axis == SeekAxis.VERTICAL) y else x
         val open = single.fingers and 30 == 30
         val fist = single.fingers and 30 == 0
         if (fist) {
             volume = null
             grabbing = true
-            if (fistSince < 0) { fistSince = frameAt; anchorY = y }
-            if (!dragging && abs(y - anchorY) > .012) {
-                // Deliberate movement inside the fist starts the drag; tiny jitter does not.
-                if (frameAt - fistSince >= 120) dragging = true
-            }
-            if (dragging && durationMs > 0 && frameAt - lastSeekAt >= 90) {
+            if (grabbingAt < 0) grabbingAt = frameAt
+            // A very short grab must not move the bar; after that the bar is exactly under the hand.
+            if (durationMs > 0 && frameAt - grabbingAt >= 120 && frameAt - lastSeekAt >= 70) {
                 lastSeekAt = frameAt
-                val base = if (positionMs >= 0) positionMs else 0L
-                val jump = -((y - anchorY) * tuning.seekScreenMsPerHeight)
-                val target = (base + jump).toLong().coerceIn(0L, durationMs)
-                scrubFraction = (target / durationMs.toDouble()).coerceIn(0.0, 1.0)
+                val target = (fractionFor(along) * durationMs).toLong().coerceIn(0L, durationMs)
+                bar = (target / durationMs.toDouble()).coerceIn(0.0, 1.0)
                 wasGrabbing = true
-                return MirrorOut(null, target, false)
+                return MirrorOut(null, target, false, bar)
             }
             wasGrabbing = true
-            return MirrorOut(null, null, false)
+            bar = if (durationMs > 0) fractionFor(along) else null
+            return MirrorOut(null, null, false, bar)
         }
         val released = wasGrabbing
         wasGrabbing = false
         grabbing = false
-        fistSince = -1
-        dragging = false
-        scrubFraction = null
+        grabbingAt = -1
+        bar = null
         if (open) {
             val target = volumeFor(y)
             volume = target

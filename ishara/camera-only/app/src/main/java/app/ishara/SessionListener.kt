@@ -14,6 +14,8 @@ import android.text.TextUtils
  */
 class SessionListener : NotificationListenerService() {
     companion object {
+        /** False in the lite build, which ships without notification access. */
+        const val AVAILABLE = true
         fun component(context: Context) = ComponentName(context, SessionListener::class.java)
         fun enabled(context: Context): Boolean = TextUtils.equals(
             Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners"),

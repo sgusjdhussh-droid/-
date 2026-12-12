@@ -90,6 +90,7 @@ class CameraDemoActivity : Activity() {
         }
         root.addView(commandSwitch, LinearLayout.LayoutParams(-1, dp(45)))
         mediaAccess = Button(this).apply {
+            visibility = if (SessionListener.AVAILABLE) View.VISIBLE else View.GONE
             text = "منح الوصول لأزرار الميديا (مهم للتقديم/الترجيع)"; setOnClickListener { openMediaAccess() }
         }
         root.addView(mediaAccess, LinearLayout.LayoutParams(-1, dp(46)))

@@ -45,7 +45,8 @@ class MediaTrackingService : Service() {
         }
     }
     private val main = Handler(Looper.getMainLooper())
-    private var gate = MediaGate(Sensitivity.level(this))
+    /** Created in onCreate: reading preferences in a field initialiser runs before attachBaseContext. */
+    private lateinit var gate: MediaGate
     private val seek = SeekStep()
     private var seekController: MediaController? = null
     private var seekRetryAt = 0L
@@ -67,6 +68,10 @@ class MediaTrackingService : Service() {
     }
     private val timeout = Runnable { finish("الكاميرا ما استجابتش. جرّب تشغيلها تاني.") }
 
+    override fun onCreate() {
+        super.onCreate()
+        gate = MediaGate(Sensitivity.level(this))
+    }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {

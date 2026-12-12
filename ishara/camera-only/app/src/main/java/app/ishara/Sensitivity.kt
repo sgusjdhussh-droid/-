@@ -8,7 +8,11 @@ internal object Sensitivity {
     private const val FILE = "ishara_gestures"
     private const val KEY = "level"
     const val DEFAULT = 3
-    fun level(context: Context): Int = prefs(context).getInt(KEY, DEFAULT).coerceIn(Tuning.MIN_LEVEL, Tuning.MAX_LEVEL)
+    fun level(context: Context): Int = try {
+        prefs(context).getInt(KEY, DEFAULT).coerceIn(Tuning.MIN_LEVEL, Tuning.MAX_LEVEL)
+    } catch (_: RuntimeException) {
+        DEFAULT
+    }
     fun save(context: Context, level: Int) {
         prefs(context).edit().putInt(KEY, level.coerceIn(Tuning.MIN_LEVEL, Tuning.MAX_LEVEL)).apply()
     }

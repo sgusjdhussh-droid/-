@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>إشارة | التحكم بحركة الإيد</title>
+  <link rel="icon" href="art/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="icons.js" defer></script>
+  <link rel="manifest" href="app.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="browser.css">
+  <script src="browser.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap bar">
+      <button class="brand" data-page="home" aria-label="إشارة، الرئيسية"><img src="art/mark.svg" width="46" height="46" alt="">إشارة</button>
+      <nav aria-label="القائمة الرئيسية">
+        <button data-page="home" aria-current="page"><i data-icon="home"></i>الرئيسية</button>
+        <button data-page="gestures"><i data-icon="hand"></i>الحركات</button>
+        <button data-page="settings"><i data-icon="settings"></i>الإعدادات</button>
+      </nav>
+      <div class="tools">
+        <button class="question" data-help aria-label="دليل الاستخدام" title="دليل الاستخدام"><i data-icon="help"></i></button>
+        <button id="install" class="install only-web"><i data-icon="install"></i>إضافة للرئيسية</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="home">
+      <div class="heading">
+        <div>
+          <h1>التحكّم بالإشارات</h1>
+          <p class="only-web">شغّل الكاميرا واتحكّم في الصوت والفيديو جوّه الصفحة بإيدك.</p>
+          <p class="only-phone">اتحكّم في موبايلك بحركة إيدك، من غير ما تلمس الشاشة.</p>
+        </div>
+      </div>
+      <div class="workspace">
+        <div class="console panel">
+          <div class="viewer" id="viewer" data-mode="idle">
+            <img class="hero" src="art/hand.webp" alt="" draggable="false">
+            <div class="mesh"></div>
+            <video id="media" class="only-web" playsinline hidden></video>
+            <div class="focus" aria-hidden="true"><b></b><b></b><b></b><b></b></div>
+            <canvas id="landmarks" aria-label="نقاط تتبّع الإيد"></canvas>
+            <div id="status"><span></span><strong>الكاميرا متوقفة</strong></div>
+            <button id="expand" class="glass" aria-label="تكبير المعاينة" title="تكبير المعاينة"><i data-icon="expand"></i></button>
+            <div id="hands" hidden></div>
+            <div id="feedback" hidden>
+              <div id="reading" role="status"></div>
+              <div class="meter"><b id="progress"></b></div>
+            </div>
+            <div id="simulation" hidden>
+              <button class="glass cycle" data-step="-1" aria-label="الحركة السابقة"><i data-icon="right"></i></button>
+              <div class="example">
+                <img id="exampleHand" alt="">
+                <strong id="exampleName"></strong>
+                <p id="exampleAction" role="status"></p>
+                <div class="meter"><b id="exampleProgress"></b></div>
+              </div>
+              <button class="glass cycle" data-step="1" aria-label="الحركة التالية"><i data-icon="left"></i></button>
+            </div>
+          </div>
+          <div class="console-actions">
+            <button id="start" class="btn primary"><i data-icon="video"></i>تشغيل الكاميرا</button>
+            <button id="trial" class="btn secondary"><i data-icon="play"></i>تجربة بدون كاميرا</button>
+          </div>
+          <div class="player only-web" role="group" aria-label="مشغّل الصفحة">
+            <button id="play" aria-label="تشغيل" title="تشغيل"><i data-icon="play"></i></button>
+            <div class="track">
+              <div><strong id="trackName" dir="auto">مقطع تجريبي</strong><time id="elapsed" dir="ltr">0:00</time></div>
+              <input id="seek" type="range" dir="ltr" min="0" max="1" step="0.1" value="0" aria-label="موضع التشغيل">
+            </div>
+            <div class="sound">
+              <button id="mute" aria-label="كتم الصوت" title="كتم الصوت"><i data-icon="LOUDER"></i></button>
+              <input id="volume" type="range" min="0" max="100" value="50" dir="ltr" aria-label="مستوى صوت المشغّل">
+              <output for="volume" id="level" dir="ltr">50%</output>
+            </div>
+            <button id="choose" aria-label="اختار ملف صوت أو فيديو من جهازك" title="اختار ملف صوت أو فيديو من جهازك"><i data-icon="folder"></i><span>اختار ملف</span></button>
+            <input type="file" id="file" accept="audio/*,video/*" hidden>
+          </div>
+          <div class="privacy"><i data-icon="shield"></i><span id="privacyText">المعالجة على جهازك فقط، من غير تسجيل أو رفع صور.</span></div>
+        </div>
+        <button class="access-banner only-phone" id="enableAccess" data-access>
+          <span class="round"><i data-icon="tap"></i></span>
+          <span><strong>فعّل التحكّم في التطبيقات</strong><small>للنقر والتمرير وفتح التطبيقات وقفل الشاشة</small></span><i data-icon="left"></i>
+        </button>
+        <aside class="panel shortcuts">
+          <div class="panel-title">
+            <h2>دليل الحركات</h2>
+            <button class="link" data-page="gestures">عرض الكل<i data-icon="left"></i></button>
+          </div>
+          <div id="quickList"></div>
+        </aside>
+      </div>
+      <button class="guide" id="pointerGuide">
+        <span class="pointer-art"><i data-icon="pointer"></i></span>
+        <span><strong>مؤشّر الإيد</strong><small>حرّك السبابة علشان توجّه المؤشّر، وقرّب الإبهام منها علشان تضغط.</small></span>
+        <span class="link">اعرف أكتر<i data-icon="left"></i></span>
+      </button>
+    </section>
+    <section id="gestures" hidden>
+      <div class="heading"><div><h1>الحركات</h1>
+        <p class="only-phone">اختار حركة علشان تغيّر وظيفتها أو تربطها بتطبيق.</p>
+        <p class="only-web">اختار حركة علشان تغيّر وظيفتها جوّه الصفحة.</p></div>
+        <button class="link" id="reset"><i data-icon="reset"></i>استعادة الافتراضي</button>
+      </div>
+      <div id="customList" class="library"></div>
+      <h2 class="subhead">التحكّم المباشر</h2>
+      <div id="fixedList" class="library"></div>
+    </section>
+    <section id="settings" hidden>
+      <div class="heading"><div><h1>الإعدادات</h1><p>ظبّط استجابة الحركات بالطريقة اللي تناسبك.</p></div></div>
+      <div class="settings-grid">
+        <div class="panel settings-card">
+          <h2>استجابة الحركات</h2>
+          <div class="setting dwell">
+            <div><i data-icon="timer"></i><strong>مدة تثبيت الحركة</strong></div>
+            <small class="only-phone">تثبيت أطول بيقلّل الأوامر بالغلط. قفل الشاشة دايمًا ثانيتين.</small>
+            <small class="only-web">تثبيت أطول بيقلّل الأوامر بالغلط. الكتم وفتح الصوت بياخدوا ثانيتين.</small>
+            <div class="segments" id="speeds"><button data-time="500">سريع</button><button data-time="750">عادي</button><button data-time="1100">متأنّي</button></div>
+          </div>
+          <button class="setting" role="switch" data-option="pointer"><i data-icon="pointer"></i><span><strong>مؤشّر الإيد</strong><small>توجيه بالسبابة وضغط بضمّ الإبهام</small></span><span class="switch"></span></button>
+          <button class="setting" role="switch" data-option="scroll"><i data-icon="swipe"></i><span><strong>التمرير بالكف</strong><small>حرّك كفّك المفتوح لفوق أو لتحت</small></span><span class="switch"></span></button>
+        </div>
+        <div class="panel settings-card">
+          <h2>الخصوصية والأذونات</h2>
+          <div class="only-phone">
+            <button class="setting" data-permissions><i data-icon="video"></i><span><strong>الكاميرا الأمامية</strong><small id="cameraState"></small></span><i data-icon="left"></i></button>
+            <button class="setting" data-permissions><i data-icon="bell"></i><span><strong>إشعار الجلسة</strong><small id="noticeState"></small></span><i data-icon="left"></i></button>
+            <button class="setting" data-access><i data-icon="tap"></i><span><strong>تسهيل الاستخدام</strong><small id="accessState"></small></span><i data-icon="left"></i></button>
+          </div>
+          <div class="only-web">
+            <p>الكاميرا مش بتشتغل غير لما تسمح لها، وبتقف لما تسيب الصفحة. الصور والملفات بتفضل على جهازك. المتصفح بيحفظ إعدادات الحركات وملفات تشغيل إشارة بس.</p>
+            <p>الحركات بتتحكّم في الصفحة والمشغّل هنا، مش في صوت الموبايل أو القفل أو التطبيقات التانية.</p>
+          </div>
+          <button class="setting" data-help><i data-icon="book"></i><span><strong>دليل الاستخدام</strong><small>التشغيل، الأذونات وإيقاف الجلسة</small></span><i data-icon="left"></i></button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div id="backdrop" hidden>
+    <section id="dialog" class="panel" role="dialog" aria-modal="true" aria-labelledby="dialogTitle" tabindex="-1">
+      <button id="dismiss" aria-label="إغلاق"><i data-icon="close"></i></button>
+      <div id="details"></div>
+    </section>
+  </div>
+  <div id="cursor" class="only-web" aria-hidden="true" hidden></div>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

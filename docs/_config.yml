@@ -1,0 +1,4 @@
+# The branch-based Pages site is for Ishara, not the repository's Wesal notes.
+exclude:
+  - Wesal-Product-Vision-2.0.md
+  - Wesal-Product-Vision-2.0.txt

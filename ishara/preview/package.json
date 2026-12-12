@@ -5,6 +5,7 @@
   "scripts": {
     "build": "node compile.mjs && node site.mjs",
     "site": "node site.mjs",
+    "pages": "node compile.mjs && node site.mjs --pages",
     "start": "node server.mjs",
     "test": "node --test browser.test.mjs"
   },

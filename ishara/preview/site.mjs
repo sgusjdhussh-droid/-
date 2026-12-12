@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 // Package just the static app. No APK, signing material, server code or user data.
@@ -44,3 +44,11 @@ const version = hash.update(worker).digest('hex').slice(0,16);
 const header = `const version = '${version}', shell = ${JSON.stringify(shell)}, runtime = ${JSON.stringify(runtime)};`;
 writeFileSync(`${output}/sw.js`,`${header}\n${worker}`);
 console.log(`Ishara web app: ${output}/ (${version})`);
+
+// Deploy-from-branch Pages cannot run npm or Kotlin. Mirror the same static files
+// under an isolated scope. Leave the other documents in the repo untouched.
+if (process.argv.includes('--pages')) {
+  const destination = '../../docs/ishara';
+  cpSync(output,destination,{recursive:true});
+  console.log(`Pages site: ${destination}/`);
+}

@@ -52,6 +52,14 @@ class MediaTrackingService : Service() {
     /** Continuous mode where the volume and the timeline follow the hand. */
     private var mirror: MirrorGate? = null
     private var mirrorOn = false
+    /** Air pointer over other apps (accessibility taps). */
+    private val air = AirGate()
+    private var airOn = false
+    private var overlay: CursorOverlay? = null
+    private var lastTapAt = 0L
+    private var lastDragAt = 0L
+    private var lastDragX = 0f
+    private var lastDragY = 0f
     private val seek = SeekStep()
     private var seekController: MediaController? = null
     private var seekRetryAt = 0L
@@ -163,6 +171,47 @@ class MediaTrackingService : Service() {
         ui?.refresh()
     }
     internal fun learnedCommands(): Set<MediaCommand> = motion.templates.map { it.command }.toSet()
+    internal fun setAir(value: Boolean) {
+        airOn = value
+        air.enable(value)
+        if (value) {
+            overlay = overlay ?: CursorOverlay(this).also { it.show(this) }
+        } else {
+            overlay?.hide(); overlay = null
+            air.reset()
+        }
+        feedback = if (value) "المؤشر شغال: حرّك إيدك، واقرص السبابة والإبهام للنقر" else "المؤشر اتوقف"
+        feedbackUntil = SystemClock.elapsedRealtime() + 2600
+        ui?.refresh()
+    }
+    internal val airMode get() = airOn
+    /** Runs one air-cursor frame: pointer position plus tap/long-press/drag. */
+    private fun airFrame(hands: List<Hand>, w: Int, h: Int, at: Long, now: Long) {
+        val out = air.update(hands.singleOrNull(), w, h, at, now) ?: return
+        overlay?.move(out.x, out.y, out.event == AirEvent.DRAG || out.event == AirEvent.LONG_PRESS)
+        val touch = TouchAccessibility.current
+        val metrics = resources.displayMetrics
+        val px = (out.x * metrics.widthPixels).toFloat()
+        val py = (out.y * metrics.heightPixels).toFloat()
+        when (out.event) {
+            AirEvent.CLICK -> if (touch != null && now - lastTapAt > 350) {
+                lastTapAt = now; touch.tap(px, py)
+                feedback = "نقرة"; feedbackUntil = now + 800
+            }
+            AirEvent.LONG_PRESS -> if (touch != null) {
+                touch.longPress(px, py)
+                feedback = "ضغط طويل"; feedbackUntil = now + 1200
+            }
+            AirEvent.DRAG -> if (touch != null && now - lastDragAt > 120) {
+                lastDragAt = now
+                touch.drag(lastDragX, lastDragY, px, py, lift = false)
+                feedback = "سحب"; feedbackUntil = now + 800
+            }
+            AirEvent.NONE -> Unit
+        }
+        lastDragX = px
+        lastDragY = py
+    }
     internal fun setMirror(value: Boolean) {
         mirrorOn = value
         mirror?.enable(false)
@@ -232,6 +281,11 @@ class MediaTrackingService : Service() {
         }
         if (!ready) { ready = true; ui?.refresh() }
         main.removeCallbacks(timeout); main.postDelayed(timeout, 6000)
+        if (airOn) {
+            airFrame(hands, w, h, at, now)
+            ui?.render(hands, w, h, if (now < feedbackUntil) feedback else null)
+            return
+        }
         if (mirrorOn) {
             val gate = mirror ?: MirrorGate(Sensitivity.level(this), volumeHigh = 0.30, volumeLow = 0.72).also { mirror = it; it.enable(true) }
             val state = controller(now)?.playbackState
@@ -376,6 +430,8 @@ class MediaTrackingService : Service() {
         main.removeCallbacksAndMessages(null)
         gate.enable(false)
         motion.enable(false)
+        air.enable(false)
+        overlay?.hide(); overlay = null
         recording = null
         if (registered) { unregisterReceiver(screenOff); registered = false }
         camera?.close(); camera = null

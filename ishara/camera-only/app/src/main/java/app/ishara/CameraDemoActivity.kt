@@ -2,6 +2,7 @@ package app.ishara
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -41,6 +42,7 @@ class CameraDemoActivity : Activity() {
     private lateinit var customize: Button
     private lateinit var record: Button
     private lateinit var mirrorSwitch: Switch
+    private lateinit var airSwitch: Switch
     private lateinit var diagram: HandDiagram
     private val purple = Color.rgb(105, 70, 232)
 
@@ -94,6 +96,16 @@ class CameraDemoActivity : Activity() {
             }
         }
         root.addView(commandSwitch, LinearLayout.LayoutParams(-1, dp(45)))
+        airSwitch = Switch(this).apply {
+            text = "مؤشر في الهوا (نقر في أي تطبيق)"; textSize = 15f; setTextColor(Color.rgb(35, 33, 54))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setOnCheckedChangeListener { _, checked ->
+                if (refreshing) return@setOnCheckedChangeListener
+                if (checked && !canAir()) { airSwitch.isChecked = false; askAirPermissions() ; return@setOnCheckedChangeListener }
+                MediaTrackingService.current?.setAir(checked)
+            }
+        }
+        root.addView(airSwitch, LinearLayout.LayoutParams(-1, dp(45)))
         mirrorSwitch = Switch(this).apply {
             text = "وضع المتابعة (زي ما تمسك الشريط)"; textSize = 15f; setTextColor(Color.rgb(35, 33, 54))
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -197,6 +209,35 @@ class CameraDemoActivity : Activity() {
         }
         RecordDialog.show(this, session)
     }
+    private fun canAir() = TouchAccessibility.enabled(this) && Settings.canDrawOverlays(this)
+
+    /** Both permissions are user granted settings screens; the switch turns on by itself after that. */
+    private fun askAirPermissions() {
+        if (!TouchAccessibility.enabled(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("صلاحية إمكانية الوصول")
+                .setMessage("عشان المؤشر ينقر جوه التطبيقات، فعّل «إشارة — مؤشر في الهوا» من إعدادات إمكانية الوصول. الخدمة ما بتقراش الشاشة ولا بتحفظ حاجة.")
+                .setPositiveButton("افتح الإعدادات") { _, _ ->
+                    try { startActivity(TouchAccessibility.settings(this)) } catch (_: RuntimeException) {
+                        Toast.makeText(this, "افتح إعدادات إمكانية الوصول يدويًا.", Toast.LENGTH_LONG).show()
+                    }
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+            return
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("الرسم فوق التطبيقات")
+                .setMessage("عشان المؤشر يظهر وانت جوه YouTube أو أي تطبيق تاني، اسمح لإشارة بالرسم فوق التطبيقات.")
+                .setPositiveButton("افتح الإعدادات") { _, _ ->
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+                    catch (_: RuntimeException) { Toast.makeText(this, "افتح إذن الرسم فوق التطبيقات يدويًا.", Toast.LENGTH_LONG).show() }
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
+    }
     private fun editGestures() {
         val session = MediaTrackingService.current
         val current = session?.let { Gesture.entries.fold(CommandMap.default()) { map, gesture -> map.assign(gesture, it.commandFor(gesture)) } }
@@ -236,6 +277,9 @@ class CameraDemoActivity : Activity() {
         refreshing = true
         commandSwitch.isEnabled = session?.ready == true
         commandSwitch.isChecked = session?.armed == true
+        airSwitch.isEnabled = session?.ready == true
+        airSwitch.isChecked = session?.airMode == true
+        airSwitch.text = if (canAir()) "مؤشر في الهوا (نقر في أي تطبيق)" else "مؤشر في الهوا — محتاج صلاحيتين (اضغط)"
         mirrorSwitch.isEnabled = session?.ready == true
         mirrorSwitch.isChecked = session?.mirrorMode == true
         refreshing = false

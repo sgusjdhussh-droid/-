@@ -99,7 +99,7 @@ class CameraDemoActivity : Activity() {
             text = "افتح YouTube"; setOnClickListener { openYoutube() }
         }
         root.addView(youtube, LinearLayout.LayoutParams(-1, dp(48)))
-        root.addView(text("🖐️ لفوق / لتحت: الصوت  •  يمين / شمال: تقديم / ترجيع*\n🖐️ كف ثابت: تشغيل  •  ✊ قبضة: إيقاف مؤقت  •  👐 إيقاف الكاميرا\n*حسب دعم المشغّل. ابدأ الفيديو بلمسة أول مرة. الهزّة القصيرة تأكيد للأمر.", 13f).apply { setPadding(0,dp(6),0,0) })
+        root.addView(text("🖐️ لفوق / لتحت: الصوت (وإنت رافع إيدك الصوت بيكمل)  •  يمين / شمال: تقديم / ترجيع*\n🖐️ كف ثابت: تشغيل  •  ✊ قبضة: إيقاف مؤقت  •  👐 إيقاف الكاميرا\n*حسب دعم المشغّل. ابدأ الفيديو بلمسة أول مرة. الهزّة القصيرة تأكيد للأمر.", 13f).apply { setPadding(0,dp(6),0,0) })
         root.addView(text("الكاميرا تفضل شغالة في الخلفية بإشعار، وتقف بقفل الشاشة أو زر إيقاف الإشعار. مفيش تحكم في الشاشة أو أي نقر.", 12f).apply { setPadding(0,dp(4),0,0) })
         setContentView(root)
         refresh()

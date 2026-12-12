@@ -28,6 +28,10 @@ internal class MediaGate(level: Int = 3) {
     private var cooldownUntil = 0L
     private var lastSwipeAt = -1L
     private var lastSwipe = MediaCommand.VOLUME_UP
+    private var volumeArmed = true
+    private var volumeDir = MediaCommand.VOLUME_UP
+    private var volumeAnchorY = 0.0
+    private var volumeFiredAt = 0L
     private enum class Kind { NONE, OPEN, CLOSED, BOTH }
 
     /** Applies a new sensitivity level. Any change resets the timers so no half gesture fires. */
@@ -42,6 +46,7 @@ internal class MediaGate(level: Int = 3) {
         lastFrame = -1L; kind = Kind.NONE; kindSince = 0; fired = false; palmBlocked = false
         anchor = Point(0.0, 0.0); anchorAt = 0; previous = anchor; previousAt = 0
         still = anchor; stillSince = 0; cooldownUntil = 0; lastSwipeAt = -1
+        volumeArmed = true; volumeAnchorY = 0.0; volumeFiredAt = 0
     }
     fun read(hands: List<Hand>, width: Int, height: Int, frameAt: Long, deliveredAt: Long): MediaCommand? {
         if (!enabled) return null
@@ -78,6 +83,28 @@ internal class MediaGate(level: Int = 3) {
             previous = center; previousAt = frameAt
             return null
         }
+        if (!volumeArmed) {
+            // Volume streaming: keep stepping while the hand stays above/below the neutral line.
+            val up = volumeDir == MediaCommand.VOLUME_UP
+            val beyond = if (up) center.y <= volumeAnchorY - tuning.swipe * .5
+                         else center.y >= volumeAnchorY + tuning.swipe * .5
+            if (!beyond) {
+                // Pulling the hand back is not a swipe: re-arm quietly and wait for a fresh move.
+                volumeArmed = true
+                anchor = center; anchorAt = frameAt; previous = center; previousAt = frameAt
+                still = center; stillSince = frameAt
+                return null
+            } else if (frameAt - volumeFiredAt >= tuning.repeatMs) {
+                volumeFiredAt = frameAt
+                previous = center; previousAt = frameAt
+                anchor = center; anchorAt = frameAt
+                palmBlocked = true
+                return volumeDir
+            } else {
+                previous = center; previousAt = frameAt
+                return null
+            }
+        }
         if (frameAt < cooldownUntil) {
             previous = center; previousAt = frameAt
             anchor = center; anchorAt = frameAt
@@ -92,14 +119,14 @@ internal class MediaGate(level: Int = 3) {
         if (flickAt in 40..180 && maxOf(abs(flickX), abs(flickY)) >= tuning.flick) {
             val flick = direction(flickX, flickY)
             if (flick != null && !(flick == lastSwipe && lastSwipeAt >= 0 && frameAt - lastSwipeAt < tuning.cooldownMs)) {
-                return swipe(flick, center, frameAt)
+                return swipe(flick, center, frameAt, anchor.y)
             }
         }
         if (center.distance(still) > .03) { still = center; stillSince = frameAt }
         if (frameAt - anchorAt > 700) { anchor = center; anchorAt = frameAt }
         if (frameAt - anchorAt >= tuning.minGapMs && maxOf(abs(dx), abs(dy)) >= tuning.swipe) {
             val through = direction(dx, dy)
-            if (through != null) return swipe(through, center, frameAt)
+            if (through != null) return swipe(through, center, frameAt, anchor.y)
         }
         // After a swipe, don't accidentally play while the hand settles. Reopen after a fist/release.
         if (!palmBlocked && frameAt - stillSince >= tuning.holdPlayMs) {
@@ -113,10 +140,14 @@ internal class MediaGate(level: Int = 3) {
         abs(dy) > abs(dx) * 1.15 -> if (dy < 0) MediaCommand.VOLUME_UP else MediaCommand.VOLUME_DOWN
         else -> null
     }
-    private fun swipe(command: MediaCommand, center: Point, frameAt: Long): MediaCommand {
+    private fun swipe(command: MediaCommand, center: Point, frameAt: Long, neutralY: Double): MediaCommand {
         anchor = center; anchorAt = frameAt; previous = center; previousAt = frameAt
         palmBlocked = true; lastSwipe = command; lastSwipeAt = frameAt
         cooldownUntil = frameAt + tuning.cooldownMs
+        if (command == MediaCommand.VOLUME_UP || command == MediaCommand.VOLUME_DOWN) {
+            volumeArmed = false; volumeDir = command; volumeAnchorY = neutralY; volumeFiredAt = frameAt
+            cooldownUntil = frameAt + tuning.repeatMs
+        }
         return command
     }
 }

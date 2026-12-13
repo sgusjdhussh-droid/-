@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The professional crop screen: the picture under a frame that is
      dragged and resized, with the shapes and the circle. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/reschemas/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/cropRoot"
     android:layout_width="match_parent"

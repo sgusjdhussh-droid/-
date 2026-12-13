@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The trimming screen: the video on top, the strip with the two
      handles underneath, and the length of the clip in the middle. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/reschemas/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/trimRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"

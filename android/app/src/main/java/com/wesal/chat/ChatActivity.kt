@@ -5708,31 +5708,49 @@ class ChatActivity : AppCompatActivity() {
     ) { uri ->
         val target = groupPhotoTargetRoom
         if (uri != null && target.isNotBlank()) {
-            lifecycleScope.launch {
-                val b64 = withContext(Dispatchers.IO) { prepareGroupPhoto(uri) }
-                if (b64.isNullOrBlank()) {
-                    Toast.makeText(this@ChatActivity, "تعذر قراءة الصورة", Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
-                when (val res = SupabaseApi.setGroupAvatar(
-                    store.getMyPhoneHash(), store.getAuthTokenHash(), deviceId, target, b64
-                )) {
-                    is ApiResult.Success -> {
-                        store.putAvatarEntry("g:" + target, res.data, b64)
-                        updateHeaderText()
-                        Toast.makeText(this@ChatActivity, "تم تعيين صورة الجروب ✓ والكل هيشوفها", Toast.LENGTH_SHORT).show()
-                    }
-                    is ApiResult.Error -> Toast.makeText(this@ChatActivity, "تعذر رفع الصورة — اتأكد من الإنترنت", Toast.LENGTH_SHORT).show()
-                }
-            }
+            groupPhotoCropLauncher.launch(
+                Intent(this, CropActivity::class.java)
+                    .putExtra(CropActivity.EXTRA_URI, uri.toString())
+                    .putExtra(CropActivity.EXTRA_ASPECT, 1f)
+            )
         }
     }
 
-    /** Samples large gallery images before creating the square JPEG sent as a group avatar. */
-    private fun prepareGroupPhoto(uri: android.net.Uri): String? = try {
-        val jpeg = AvatarImageEncoder.encode(contentResolver, uri) ?: return null
-        android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
-    } catch (_: Throwable) { null }
+    /** Crop completion is encoded and uploaded using the existing account-authenticated group-avatar RPC. */
+    private val groupPhotoCropLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val path = result.data?.getStringExtra(CropActivity.EXTRA_RESULT_PATH)
+        val target = groupPhotoTargetRoom
+        if (result.resultCode != RESULT_OK || path.isNullOrBlank() || target.isBlank()) return@registerForActivityResult
+        lifecycleScope.launch {
+            val file = java.io.File(path)
+            val b64 = withContext(Dispatchers.IO) {
+                try {
+                    val bytes = AvatarImageEncoder.encode(contentResolver, android.net.Uri.fromFile(file))
+                    bytes?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }
+                } catch (_: Throwable) {
+                    null
+                } finally {
+                    file.delete()
+                }
+            }
+            if (b64.isNullOrBlank()) {
+                Toast.makeText(this@ChatActivity, "تعذر تجهيز الصورة المقصوصة", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            when (val res = SupabaseApi.setGroupAvatar(
+                store.getMyPhoneHash(), store.getAuthTokenHash(), deviceId, target, b64
+            )) {
+                is ApiResult.Success -> {
+                    store.putAvatarEntry("g:" + target, res.data, b64)
+                    updateHeaderText()
+                    Toast.makeText(this@ChatActivity, "تم تحديث صورة المجموعة ✓", Toast.LENGTH_SHORT).show()
+                }
+                is ApiResult.Error -> Toast.makeText(this@ChatActivity, "تعذر رفع الصورة — اتأكد من الإنترنت", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     // ------- per-chat theme (wallpaper + bubble colors) -------
 

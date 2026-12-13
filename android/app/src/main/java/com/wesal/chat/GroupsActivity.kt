@@ -6,7 +6,11 @@ import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.lifecycle.lifecycleScope
 import com.wesal.chat.databinding.ActivityGroupsBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** My groups: open any group, or create a new one (you become its admin). */
 class GroupsActivity : AppCompatActivity() {
@@ -14,6 +18,8 @@ class GroupsActivity : AppCompatActivity() {
     private lateinit var b: ActivityGroupsBinding
     private lateinit var store: LocalStore
     private val roomsByHash = HashMap<String, SavedRoom>()
+    private var groupAvatarRefreshAtMs = 0L
+    private var groupAvatarRefreshInFlight = false
 
     private val adapter = PeopleAdapter(
         onAction = {},
@@ -102,6 +108,7 @@ class GroupsActivity : AppCompatActivity() {
                 },
                 seed = room.roomHash,
                 avatarLetter = "👥",
+                avatarB64 = store.getAvatarEntry("g:${room.roomHash}")?.second.orEmpty(),
                 actionLabel = if (isAdmin) "مشرف ⭐" else null,
                 actionEnabled = false,
                 chatLabel = "💬 فتح"
@@ -115,6 +122,44 @@ class GroupsActivity : AppCompatActivity() {
             "إنشاء مجموعة"
         ) { b.btnCreateGroupTop.performClick() }
         b.emptyGroups.root.visibility = if (groups.isEmpty()) View.VISIBLE else View.GONE
+        refreshGroupAvatarCache(groups)
+    }
+
+    /** Load missing/stale group portraits before the user opens a group. */
+    private fun refreshGroupAvatarCache(groups: List<SavedRoom>) {
+        if (groups.isEmpty() || !store.isPhoneRegistered() || groupAvatarRefreshInFlight) return
+        val now = System.currentTimeMillis()
+        if (now - groupAvatarRefreshAtMs < 45_000L) return
+        groupAvatarRefreshAtMs = now
+        groupAvatarRefreshInFlight = true
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    SupabaseApi.getGroupAvatars(
+                        store.getMyPhoneHash(),
+                        store.getAuthTokenHash(),
+                        store.getOrCreateDeviceId(),
+                        groups.map { it.roomHash }
+                    )
+                }
+                if (result is ApiResult.Success) {
+                    var changed = false
+                    for (portrait in result.data) {
+                        val key = "g:${portrait.roomHash}"
+                        val cachedVersion = store.getAvatarEntry(key)?.first ?: -1L
+                        if (portrait.avatarB64.isNotBlank() && portrait.avatarVer > cachedVersion) {
+                            store.putAvatarEntry(key, portrait.avatarVer, portrait.avatarB64)
+                            changed = true
+                        }
+                    }
+                    if (changed) renderGroups()
+                } else {
+                    groupAvatarRefreshAtMs = 0L
+                }
+            } finally {
+                groupAvatarRefreshInFlight = false
+            }
+        }
     }
 
     private fun openGroup(roomHash: String) {

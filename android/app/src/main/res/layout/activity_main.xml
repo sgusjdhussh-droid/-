@@ -157,6 +157,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:fillViewport="true"
+            android:background="@drawable/bg_auth_screen"
             android:visibility="gone">
 
             <LinearLayout
@@ -165,7 +166,144 @@
                 android:gravity="center_horizontal"
                 android:orientation="vertical"
                 android:paddingHorizontal="22dp"
-                android:paddingVertical="24dp">
+                android:paddingVertical="16dp">
+
+                <!-- Welcome/choice screen rebuilt as real native controls. -->
+                <LinearLayout
+                    android:id="@+id/authLanding"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingTop="4dp">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="188dp"
+                        android:contentDescription="شعار وصال"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/wesal_auth_orbit" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="-2dp"
+                        android:fontFamily="@font/ibm_plex_sans_arabic_semibold"
+                        android:text="وصال"
+                        android:textColor="#FFF8FF"
+                        android:textSize="46sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="-8dp"
+                        android:letterSpacing="0.14"
+                        android:text="Wesal"
+                        android:textColor="#B737FF"
+                        android:textSize="28sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="18dp"
+                        android:gravity="center"
+                        android:text="تواصل .. شارك .. وابحث عن من يفهمك"
+                        android:textColor="#F3E8FF"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                    <View
+                        android:layout_width="110dp"
+                        android:layout_height="2dp"
+                        android:layout_marginTop="12dp"
+                        android:background="#9B2EFF" />
+
+                    <LinearLayout
+                        android:id="@+id/btnAuthLogin"
+                        android:layout_width="match_parent"
+                        android:layout_height="70dp"
+                        android:layout_marginTop="24dp"
+                        android:background="@drawable/bg_auth_primary"
+                        android:clickable="true"
+                        android:contentDescription="تسجيل الدخول برقم الهاتف وكلمة المرور"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="26dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="↪" android:textColor="#FFFFFF" android:textSize="35sp" android:textStyle="bold" />
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="تسجيل الدخول" android:textColor="#FFFFFF" android:textSize="25sp" android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/btnAuthSignup"
+                        android:layout_width="match_parent"
+                        android:layout_height="68dp"
+                        android:layout_marginTop="18dp"
+                        android:background="@drawable/bg_auth_outline"
+                        android:clickable="true"
+                        android:contentDescription="إنشاء حساب جديد برقم الهاتف وكلمة المرور"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="26dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="♙+" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
+                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="إنشاء حساب جديد" android:textColor="#FFFFFF" android:textSize="23sp" android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="28dp"
+                        android:text="معاً .. نكون أقرب   ♥"
+                        android:textColor="#F1E6FF"
+                        android:textSize="18sp" />
+
+                    <LinearLayout
+                        android:id="@+id/btnAuthShare"
+                        android:layout_width="match_parent"
+                        android:layout_height="82dp"
+                        android:layout_marginTop="20dp"
+                        android:background="@drawable/bg_auth_outline"
+                        android:clickable="true"
+                        android:contentDescription="مشاركة تطبيق وصال"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="20dp">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📣" android:textSize="34sp" />
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="مشاركة التطبيق" android:textColor="#FFFFFF" android:textSize="21sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="أرسل وصال لأصدقائك" android:textColor="#D7A2FF" android:textSize="14sp" />
+                        </LinearLayout>
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="•" android:textColor="#FFFFFF" android:textSize="38sp" android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/authForm"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingTop="10dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/btnAuthBack"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:clickable="true"
+                        android:contentDescription="رجوع إلى شاشة الترحيب"
+                        android:focusable="true"
+                        android:gravity="center_vertical|start"
+                        android:text="‹  رجوع"
+                        android:textColor="#E7C9FF"
+                        android:textSize="17sp" />
 
                 <FrameLayout
                     android:layout_width="112dp"
@@ -185,6 +323,7 @@
                 </FrameLayout>
 
                 <TextView
+                    android:id="@+id/tvAuthFormTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
@@ -207,10 +346,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="20dp"
-                    android:background="@drawable/bg_login_panel"
-                    android:elevation="10dp"
                     android:orientation="vertical"
-                    android:padding="18dp">
+                    android:padding="4dp">
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -264,6 +401,7 @@
                                 android:maxLength="20"
                                 android:maxLines="1"
                                 android:textDirection="ltr"
+                                android:textColor="#FFF8FF"
                                 android:textSize="16sp" />
                         </com.google.android.material.textfield.TextInputLayout>
                     </LinearLayout>
@@ -288,11 +426,12 @@
                         android:textSize="12.5sp" />
 
                     <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/tilOnboardName"
                         style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:hint="اسمك (اختياري — تقدر تغيّره بعدين)"
+                        android:hint="اسم العرض (لإنشاء الحساب أو الحفاظ على اسمك الحالي)"
                         app:boxCornerRadiusBottomEnd="12dp"
                         app:boxCornerRadiusBottomStart="12dp"
                         app:boxCornerRadiusTopEnd="12dp"
@@ -306,6 +445,7 @@
                             android:inputType="textPersonName"
                             android:maxLength="32"
                             android:maxLines="1"
+                            android:textColor="#FFF8FF"
                             android:textSize="15.5sp" />
                     </com.google.android.material.textfield.TextInputLayout>
 
@@ -327,12 +467,12 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:hint="كلمة سر للحساب (اختياري لاسترجاع حسابك)"
+                        android:hint="كلمة المرور (4 أحرف على الأقل)"
                         app:boxCornerRadiusBottomEnd="12dp"
                         app:boxCornerRadiusBottomStart="12dp"
                         app:boxCornerRadiusTopEnd="12dp"
                         app:boxCornerRadiusTopStart="12dp"
-                        app:helperText="يحفظ رقمك ومحادثاتك لو مسحت التطبيق أو غيرت الموبايل">
+                        app:helperText="لا نرسل رسائل SMS أو رموز تحقق؛ كلمة المرور تحمي استعادة حسابك">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/etOnboardPin"
@@ -343,6 +483,7 @@
                             android:maxLength="32"
                             android:maxLines="1"
                             android:textDirection="ltr"
+                            android:textColor="#FFF8FF"
                             android:textSize="16sp" />
                     </com.google.android.material.textfield.TextInputLayout>
 
@@ -360,7 +501,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="54dp"
                         android:layout_marginTop="14dp"
-                        android:text="دخول برقم الهاتف 💬"
+                        android:text="متابعة آمنة 🔒"
                         android:textColor="@color/brand_on_primary"
                         android:textSize="16sp"
                         android:textStyle="bold"
@@ -395,6 +536,7 @@
                     android:text="أو الربط التلقائي بدون رقم هاتف"
                     android:textColor="@color/text_secondary"
                     android:textSize="12.5sp" />
+                </LinearLayout>
             </LinearLayout>
         </ScrollView>
 

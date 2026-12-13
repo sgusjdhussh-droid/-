@@ -262,6 +262,7 @@ class MainActivity : AppCompatActivity() {
     private var radarAnimJob: Job? = null
 
     private var isInPairMode: Boolean = false
+    private var isSignupMode: Boolean = false
     private var activeHostPin: String? = null
     private var autoKnockEnabled: Boolean = true
     private var currentIncomingPair: PairHeartbeatResult? = null
@@ -687,6 +688,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupOnboarding() {
+        b.btnAuthLogin.setOnClickListener { openPhoneAuthForm(signUp = false) }
+        b.btnAuthSignup.setOnClickListener { openPhoneAuthForm(signUp = true) }
+        b.btnAuthBack.setOnClickListener {
+            b.authForm.visibility = View.GONE
+            b.authLanding.visibility = View.VISIBLE
+            Motion.enterScreen(b.authLanding)
+        }
+        b.btnAuthShare.setOnClickListener {
+            val shareText = "تواصل مع أصحابك على وصال 💜\n${AppConfig.APK_DOWNLOAD_URL}"
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, shareText)
+            }
+            startActivity(Intent.createChooser(sendIntent, "مشاركة تطبيق وصال"))
+        }
+        Motion.pressable(b.btnAuthLogin)
+        Motion.pressable(b.btnAuthSignup)
+        Motion.pressable(b.btnAuthShare)
+        Motion.pressable(b.btnAuthBack)
+
         detectCountryDialIfNeeded()
         updateOnboardCountryButton()
         if (b.etOnboardPhone.text.isNullOrBlank()) {
@@ -695,14 +716,21 @@ class MainActivity : AppCompatActivity() {
         }
         b.btnOnboardStart.setOnClickListener { submitOnboardingPhone() }
         b.etOnboardName.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
-                submitOnboardingPhone()
+            if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_DONE) {
+                b.etOnboardPin.requestFocus()
                 true
             } else false
         }
         b.etOnboardPhone.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_NEXT) {
-                b.etOnboardName.requestFocus()
+                if (b.tilOnboardName.visibility == View.VISIBLE) b.etOnboardName.requestFocus()
+                else b.etOnboardPin.requestFocus()
+                true
+            } else false
+        }
+        b.etOnboardPin.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                submitOnboardingPhone()
                 true
             } else false
         }
@@ -724,7 +752,38 @@ class MainActivity : AppCompatActivity() {
         }
         b.etOnboardPhone.addTextChangedListener(watcher)
         b.etOnboardName.addTextChangedListener(watcher)
+        b.etOnboardPin.addTextChangedListener(watcher)
         updateOnboardingPreview()
+    }
+
+    private fun openPhoneAuthForm(signUp: Boolean) {
+        isSignupMode = signUp
+        b.authLanding.visibility = View.GONE
+        b.authForm.visibility = View.VISIBLE
+        b.tvAuthFormTitle.text = if (signUp) "إنشاء حساب وصال" else "تسجيل الدخول إلى وصال"
+        b.tvAuthFormTitle.contentDescription = b.tvAuthFormTitle.text
+        b.btnOnboardStart.text = if (signUp) "إنشاء الحساب" else "تسجيل الدخول"
+        b.tilOnboardPin.hint = "كلمة المرور (4 أحرف على الأقل)"
+        b.tilOnboardName.hint = if (signUp) {
+            "اسم العرض"
+        } else {
+            "اسم العرض الحالي لحسابك — للحفاظ عليه"
+        }
+        val phone = b.etOnboardPhone.text?.toString().orEmpty()
+        val needsName = signUp || !isPhoneAlreadySavedHere(phone)
+        b.tilOnboardName.visibility = if (needsName) View.VISIBLE else View.GONE
+        if (!signUp && !needsName) b.etOnboardName.setText(store.getDisplayName())
+        b.tvOnboardError.visibility = View.GONE
+        updateOnboardingPreview()
+        Motion.enterScreen(b.authForm)
+    }
+
+    /** The existing RPC requires a display_name on recovery; reuse the cached
+     * name only when the entered number matches this installation's account. */
+    private fun isPhoneAlreadySavedHere(rawPhone: String): Boolean {
+        val e164 = CryptoManager.normalizePhoneE164(rawPhone, store.getDefaultCountryDial()) ?: return false
+        return CryptoManager.derivePhoneHash(e164) == store.getMyPhoneHash() &&
+            store.getDisplayName().isNotBlank()
     }
 
     private fun updateOnboardCountryButton() {
@@ -752,32 +811,33 @@ class MainActivity : AppCompatActivity() {
         if (!::b.isInitialized) return
         val phoneRaw = b.etOnboardPhone.text?.toString()?.trim().orEmpty()
         val name = b.etOnboardName.text?.toString()?.trim().orEmpty()
-        val dial = store.getDefaultCountryDial()
-        when {
-            phoneRaw.isBlank() -> {
-                b.tvPhonePreview.text = "مثال: 01012345678 — وهنحوّله لرقم دولي تلقائياً ✓"
-                b.tvPhonePreview.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
-                b.btnOnboardStart.isEnabled = false
-            }
-            else -> {
-                val e164 = CryptoManager.normalizePhoneE164(phoneRaw, dial)
-                if (e164 == null) {
-                    b.tvPhonePreview.text = "⚠️ لسه الرقم مش كامل — كمّل كتابته (مثال: 01012345678)"
-                    b.tvPhonePreview.setTextColor(ContextCompat.getColor(this, R.color.status_warn))
-                    b.btnOnboardStart.isEnabled = false
-                } else {
-                    // The name is a NICE-TO-HAVE, never a condition: the
-                    // account opens with the number alone.
-                    b.tvPhonePreview.text = if (name.length >= 2) {
-                        "✓ تمام! هيتسجل برقم: ${CryptoManager.formatPhonePretty(e164)}"
-                    } else {
-                        "✓ الرقم جاهز: ${CryptoManager.formatPhonePretty(e164)} — الاسم اختياري"
-                    }
-                    b.tvPhonePreview.setTextColor(ContextCompat.getColor(this, R.color.status_online))
-                    b.btnOnboardStart.isEnabled = true
-                }
-            }
+        val password = b.etOnboardPin.text?.toString()?.trim().orEmpty()
+        val e164 = CryptoManager.normalizePhoneE164(phoneRaw, store.getDefaultCountryDial())
+        val localAccount = e164 != null && isPhoneAlreadySavedHere(phoneRaw)
+        val needsName = isSignupMode || !localAccount
+        if (b.authForm.visibility == View.VISIBLE) {
+            b.tilOnboardName.visibility = if (needsName) View.VISIBLE else View.GONE
         }
+
+        val message = when {
+            phoneRaw.isBlank() -> "اكتب رقم هاتفك للمتابعة"
+            e164 == null -> "رقم الهاتف غير مكتمل أو غير صحيح"
+            !PhoneAuthValidation.validPassword(password) -> "اكتب كلمة مرور من 4 أحرف على الأقل"
+            needsName && !PhoneAuthValidation.validDisplayName(name) -> if (isSignupMode) {
+                "اكتب اسم العرض (حرفان على الأقل)"
+            } else {
+                "اكتب اسم العرض الحالي للحفاظ على اسم حسابك"
+            }
+            else -> "✓ ${CryptoManager.formatPhonePretty(e164)} — لا نرسل SMS أو رموز تحقق"
+        }
+        b.tvPhonePreview.text = message
+        val valid = phoneRaw.isNotBlank() && e164 != null &&
+            PhoneAuthValidation.validPassword(password) &&
+            (!needsName || PhoneAuthValidation.validDisplayName(name))
+        b.tvPhonePreview.setTextColor(
+            ContextCompat.getColor(this, if (valid) R.color.status_online else R.color.text_secondary)
+        )
+        b.btnOnboardStart.isEnabled = valid && b.pbOnboard.visibility != View.VISIBLE
     }
 
     private fun clipboardPhoneCandidate(dial: String): String? {
@@ -809,11 +869,22 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // The account password is the user's own: four characters or
-        // more, and they may be letters, digits, symbols or Arabic —
-        // the server only ever sees the hash of it.
-        if (pinRaw.isNotBlank() && pinRaw.trim().length < 4) {
-            b.etOnboardPin.error = "كلمة السر لازم تكون 4 حروف أو أكتر"
+        // This is the existing account password/PIN verifier; it is hashed
+        // locally and the raw password is never sent to Supabase.
+        if (!PhoneAuthValidation.validPassword(pinRaw)) {
+            b.etOnboardPin.error = "كلمة المرور لازم تكون 4 أحرف على الأقل"
+            return
+        }
+        val sameLocalAccount = isPhoneAlreadySavedHere(phoneRaw)
+        val accountDisplayName = if (!isSignupMode && sameLocalAccount) {
+            store.getDisplayName()
+        } else {
+            name
+        }
+        if (!PhoneAuthValidation.validDisplayName(accountDisplayName)) {
+            b.etOnboardName.error = if (isSignupMode) "اكتب اسم العرض (حرفان على الأقل)" else
+                "اكتب اسم العرض الحالي لحسابك حتى لا يتغير"
+            b.tilOnboardName.visibility = View.VISIBLE
             return
         }
 
@@ -829,20 +900,16 @@ class MainActivity : AppCompatActivity() {
             val authTokenHash = CryptoManager.deriveAuthTokenHash(authToken)
             val ecdhPair = store.getOrCreateIdentityEcdhPair()
 
-            val pinVerifierHash = if (pinRaw.isNotBlank()) {
-                CryptoManager.derivePinVerifierHash(phoneHash, pinRaw)
-            } else null
-
-            val privBackupEnc = if (pinRaw.isNotBlank()) {
-                CryptoManager.encryptPrivBackup(ecdhPair.privatePkcs8B64, pinRaw, phoneHash)
-            } else null
+            val pinVerifierHash = CryptoManager.derivePinVerifierHash(phoneHash, pinRaw)
+            val privBackupEnc = CryptoManager.encryptPrivBackup(ecdhPair.privatePkcs8B64, pinRaw, phoneHash)
 
             val res = SupabaseApi.registerPhoneRaw(
                 phoneHash = phoneHash,
                 phoneDisplay = e164,
-                // No name is fine: the account shows the number, and the
-                // user can add a name later from the settings.
-                displayName = name.ifBlank { "مستخدم" },
+                // The current RPC requires a display name on registration
+                // and recovery. For this device's existing account reuse the
+                // saved name so authentication never overwrites it.
+                displayName = accountDisplayName.trim(),
                 accountId = accountId,
                 authTokenHash = authTokenHash,
                 identityPubSpki = ecdhPair.publicSpkiB64,
@@ -1169,6 +1236,19 @@ class MainActivity : AppCompatActivity() {
         val name = store.getDisplayName()
         val isPhoneRegistered = store.isPhoneRegistered()
         val rooms = store.getRooms()
+        val authLandingVisible = !isPhoneRegistered && !isInPairMode
+        b.topBar.visibility = if (authLandingVisible) View.GONE else View.VISIBLE
+        if (authLandingVisible) {
+            window.statusBarColor = android.graphics.Color.rgb(7, 4, 17)
+            window.navigationBarColor = android.graphics.Color.rgb(7, 4, 17)
+            androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
+                .isAppearanceLightStatusBars = false
+        } else {
+            window.statusBarColor = ContextCompat.getColor(this, R.color.system_bar_bg)
+            window.navigationBarColor = ContextCompat.getColor(this, R.color.bg_app)
+            androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
+                .isAppearanceLightStatusBars = !store.isDarkMode()
+        }
 
         if (isInPairMode) {
             b.onboardingView.visibility = View.GONE

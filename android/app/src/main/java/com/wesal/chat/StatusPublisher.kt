@@ -43,7 +43,6 @@ object StatusPublisher {
         )
         MaterialAlertDialogBuilder(activity)
             .setTitle("👁 مين يشوف الحالة؟")
-            .setMessage("الحالة بتتبعت للأصدقاء بس — أي حد مش صاحبك مش بيشوفها 🔒")
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> {

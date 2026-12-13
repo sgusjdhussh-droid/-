@@ -175,113 +175,102 @@
                     android:layout_height="wrap_content"
                     android:gravity="center_horizontal"
                     android:orientation="vertical"
-                    android:paddingTop="4dp">
+                    android:paddingTop="2dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="184dp"
+                        android:layout_height="110dp"
+                        android:contentDescription="شعار وصال"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_logo_emblem" />
+
+                    <ImageView
+                        android:layout_width="190dp"
+                        android:layout_height="72dp"
+                        android:layout_marginTop="-2dp"
+                        android:contentDescription="وصال"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_wordmark_ar" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:layout_marginTop="-5dp"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+                        <ImageView android:layout_width="56dp" android:layout_height="12dp" android:contentDescription="@null" android:scaleType="fitCenter" android:src="@drawable/auth_divider_left" />
+                        <ImageView android:layout_width="94dp" android:layout_height="26dp" android:layout_marginHorizontal="7dp" android:contentDescription="Wesal" android:scaleType="fitCenter" android:src="@drawable/auth_wordmark_en" />
+                        <ImageView android:layout_width="56dp" android:layout_height="12dp" android:contentDescription="@null" android:scaleType="fitCenter" android:src="@drawable/auth_divider_right" />
+                    </LinearLayout>
 
                     <ImageView
                         android:layout_width="match_parent"
-                        android:layout_height="188dp"
-                        android:contentDescription="شعار وصال"
+                        android:layout_height="31dp"
+                        android:layout_marginTop="17dp"
+                        android:contentDescription="تواصل .. شارك .. وابحث عن من يفهمك"
                         android:scaleType="fitCenter"
-                        android:src="@drawable/wesal_auth_orbit" />
+                        android:src="@drawable/auth_tagline" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="-2dp"
-                        android:fontFamily="@font/ibm_plex_sans_arabic_semibold"
-                        android:text="وصال"
-                        android:textColor="#FFF8FF"
-                        android:textSize="46sp"
-                        android:textStyle="bold" />
+                    <ImageView
+                        android:layout_width="112dp"
+                        android:layout_height="17dp"
+                        android:layout_marginTop="4dp"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_tagline_underline" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="-8dp"
-                        android:letterSpacing="0.14"
-                        android:text="Wesal"
-                        android:textColor="#B737FF"
-                        android:textSize="28sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="18dp"
-                        android:gravity="center"
-                        android:text="تواصل .. شارك .. وابحث عن من يفهمك"
-                        android:textColor="#F3E8FF"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <View
-                        android:layout_width="110dp"
-                        android:layout_height="2dp"
-                        android:layout_marginTop="12dp"
-                        android:background="#9B2EFF" />
-
-                    <LinearLayout
+                    <ImageButton
                         android:id="@+id/btnAuthLogin"
                         android:layout_width="match_parent"
-                        android:layout_height="70dp"
-                        android:layout_marginTop="24dp"
-                        android:background="@drawable/bg_auth_primary"
-                        android:clickable="true"
+                        android:layout_height="52dp"
+                        android:layout_marginTop="15dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="تسجيل الدخول برقم الهاتف وكلمة المرور"
-                        android:focusable="true"
-                        android:foreground="?attr/selectableItemBackground"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="26dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="↪" android:textColor="#FFFFFF" android:textSize="35sp" android:textStyle="bold" />
-                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="تسجيل الدخول" android:textColor="#FFFFFF" android:textSize="25sp" android:textStyle="bold" />
-                    </LinearLayout>
+                        android:padding="0dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_button_login" />
 
-                    <LinearLayout
+                    <ImageButton
                         android:id="@+id/btnAuthSignup"
                         android:layout_width="match_parent"
-                        android:layout_height="68dp"
-                        android:layout_marginTop="18dp"
-                        android:background="@drawable/bg_auth_outline"
-                        android:clickable="true"
+                        android:layout_height="50dp"
+                        android:layout_marginTop="11dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="إنشاء حساب جديد برقم الهاتف وكلمة المرور"
-                        android:focusable="true"
-                        android:foreground="?attr/selectableItemBackground"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="26dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="♙+" android:textColor="#FFFFFF" android:textSize="30sp" android:textStyle="bold" />
-                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="إنشاء حساب جديد" android:textColor="#FFFFFF" android:textSize="23sp" android:textStyle="bold" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="28dp"
-                        android:text="معاً .. نكون أقرب   ♥"
-                        android:textColor="#F1E6FF"
-                        android:textSize="18sp" />
+                        android:padding="0dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_button_signup" />
 
                     <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="32dp"
+                        android:layout_marginTop="15dp"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+                        <ImageView android:layout_width="72dp" android:layout_height="10dp" android:contentDescription="@null" android:scaleType="fitCenter" android:src="@drawable/auth_divider_left" />
+                        <ImageView android:layout_width="146dp" android:layout_height="31dp" android:layout_marginHorizontal="7dp" android:contentDescription="معاً .. نكون أقرب" android:scaleType="fitCenter" android:src="@drawable/auth_together_caption" />
+                        <ImageView android:layout_width="72dp" android:layout_height="10dp" android:contentDescription="@null" android:scaleType="fitCenter" android:src="@drawable/auth_divider_right" />
+                    </LinearLayout>
+
+                    <ImageView
+                        android:layout_width="23dp"
+                        android:layout_height="19dp"
+                        android:layout_marginTop="-1dp"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_heart" />
+
+                    <ImageButton
                         android:id="@+id/btnAuthShare"
                         android:layout_width="match_parent"
-                        android:layout_height="82dp"
-                        android:layout_marginTop="20dp"
-                        android:background="@drawable/bg_auth_outline"
-                        android:clickable="true"
-                        android:contentDescription="مشاركة تطبيق وصال"
-                        android:focusable="true"
-                        android:foreground="?attr/selectableItemBackground"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="20dp">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📣" android:textSize="34sp" />
-                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="مشاركة التطبيق" android:textColor="#FFFFFF" android:textSize="21sp" android:textStyle="bold" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="أرسل وصال لأصدقائك" android:textColor="#D7A2FF" android:textSize="14sp" />
-                        </LinearLayout>
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="•" android:textColor="#FFFFFF" android:textSize="38sp" android:textStyle="bold" />
-                    </LinearLayout>
+                        android:layout_height="62dp"
+                        android:layout_marginTop="9dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="مشاركة تطبيق وصال عبر Android Sharesheet"
+                        android:padding="0dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_button_share" />
                 </LinearLayout>
 
                 <LinearLayout

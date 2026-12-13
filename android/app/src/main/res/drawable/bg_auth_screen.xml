@@ -15,4 +15,35 @@
             <gradient android:type="radial" android:gradientRadius="360dp" android:centerColor="#5B20CB" android:endColor="#005B20CB" />
         </shape>
     </item>
+    <!-- Non-rectangular decor extracted from the supplied source crops. -->
+    <item android:width="118dp" android:height="58dp" android:gravity="top|left">
+        <bitmap android:src="@drawable/auth_wave_top_left" android:gravity="fill" />
+    </item>
+    <item android:width="118dp" android:height="88dp" android:gravity="top|right">
+        <bitmap android:src="@drawable/auth_wave_top_right" android:gravity="fill" />
+    </item>
+    <item android:width="120dp" android:height="18dp" android:gravity="top|center_horizontal">
+        <bitmap android:src="@drawable/auth_top_swash" android:gravity="fill" />
+    </item>
+    <item android:width="58dp" android:height="50dp" android:gravity="top|left">
+        <bitmap android:src="@drawable/auth_glow_top_left" android:gravity="fill" />
+    </item>
+    <item android:width="34dp" android:height="34dp" android:gravity="top|right">
+        <bitmap android:src="@drawable/auth_dot_top_right" android:gravity="fill" />
+    </item>
+    <item android:width="36dp" android:height="50dp" android:gravity="center_vertical|left">
+        <bitmap android:src="@drawable/auth_dot_left_mid" android:gravity="fill" />
+    </item>
+    <item android:width="34dp" android:height="42dp" android:gravity="center_vertical|right">
+        <bitmap android:src="@drawable/auth_dot_right_mid" android:gravity="fill" />
+    </item>
+    <item android:width="55dp" android:height="82dp" android:gravity="bottom|left">
+        <bitmap android:src="@drawable/auth_glow_bottom_left" android:gravity="fill" />
+    </item>
+    <item android:width="38dp" android:height="42dp" android:gravity="bottom|right">
+        <bitmap android:src="@drawable/auth_dot_bottom_right" android:gravity="fill" />
+    </item>
+    <item android:gravity="bottom">
+        <bitmap android:src="@drawable/auth_bottom_wave" android:gravity="bottom|fill_horizontal" />
+    </item>
 </layer-list>

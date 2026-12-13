@@ -429,24 +429,6 @@ data class PhoneUser(
     val isPrivate: Boolean = false
 )
 
-/** One person in the public Wesal directory (Discover). Names/about are the public profile fields. */
-data class DirectoryUser(
-    val phoneHash: String,
-    val displayName: String,
-    val about: String = "",
-    val identityPubSpki: String,
-    val isOnline: Boolean = false,
-    val lastSeenAtMs: Long = 0L,
-    val relation: String = "none", // none | pending_out | pending_in | friends
-    val avatarB64: String = ""
-) {
-    fun toPhoneUser(): PhoneUser = PhoneUser(
-        phoneHash = phoneHash, phoneDisplay = "", displayName = displayName,
-        about = about, identityPubSpki = identityPubSpki,
-        isOnline = isOnline, lastSeenAtMs = lastSeenAtMs
-    )
-}
-
 /** A public profile avatar fetched on demand (versioned, cached locally). */
 data class AvatarInfo(val phoneHash: String, val avatarVer: Long, val avatarB64: String, val avatarUrl: String = "")
 

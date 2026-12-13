@@ -1460,40 +1460,6 @@ object SupabaseApi {
         }
     }
 
-    suspend fun listDirectory(myPhoneHash: String, authTokenHash: String, limit: Int = 100): ApiResult<List<DirectoryUser>> {
-        val body = JSONObject().apply {
-            put("p_phone_hash", myPhoneHash)
-            put("p_auth_token_hash", authTokenHash)
-            put("p_limit", limit)
-        }
-        return when (val res = callRpc("wesal_list_directory", body)) {
-            is ApiResult.Success -> {
-                val arr = res.data.optJSONArray("users") ?: JSONArray()
-                val out = ArrayList<DirectoryUser>(arr.length())
-                for (i in 0 until arr.length()) {
-                    val u = arr.optJSONObject(i) ?: continue
-                    out.add(
-                        DirectoryUser(
-                            phoneHash = u.optString("phone_hash", ""),
-                            displayName = u.optString("display_name", ""),
-                            about = u.optString("about", ""),
-                            identityPubSpki = u.optString("identity_pub_spki", ""),
-                            isOnline = u.optBoolean("is_online", false),
-                            // Strict: a hidden last seen must never look
-                            // like "just now".
-                            lastSeenAtMs = TimeFormatter.parseIsoToMillisOrNull(u.optString("last_seen_at", ""))
-                                ?.takeIf { it > 0L } ?: 0L,
-                            relation = u.optString("relation", "none"),
-                            avatarB64 = u.optString("avatar_b64", "")
-                        )
-                    )
-                }
-                ApiResult.Success(out.filter { it.phoneHash.isNotBlank() })
-            }
-            is ApiResult.Error -> res
-        }
-    }
-
     suspend fun sendFriendRequest(myPhoneHash: String, authTokenHash: String, targetHash: String): ApiResult<Boolean> {
         val body = JSONObject().apply {
             put("p_phone_hash", myPhoneHash)

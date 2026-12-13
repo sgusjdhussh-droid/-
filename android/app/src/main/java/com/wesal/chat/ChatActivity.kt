@@ -3228,7 +3228,7 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    /** Share the message's readable text through Android's system share sheet. */
+    /** Share readable text or decrypted media through Android's system share sheet. */
     private fun shareMessageOutsideApp(message: ChatMessage) {
         if (message.isDeleted || message.decryptFailed || message.systemEvent.isNotBlank()) return
         val text = when {
@@ -3239,20 +3239,85 @@ class ChatActivity : AppCompatActivity() {
             message.text.isNotBlank() -> "${message.summaryPreview()}\n${message.text}"
             else -> message.summaryPreview()
         }.trim()
-        if (text.isBlank()) return
-        try {
-            startActivity(
-                Intent.createChooser(
+        lifecycleScope.launch {
+            val sharedFile = withContext(Dispatchers.IO) { prepareMessageForExternalShare(message) }
+            try {
+                val intent = if (sharedFile != null) {
+                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                        this@ChatActivity, "$packageName.fileprovider", sharedFile.first
+                    )
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = sharedFile.second
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        if (text.isNotBlank()) putExtra(Intent.EXTRA_TEXT, text)
+                        clipData = ClipData.newUri(contentResolver, "رسالة وصال", uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                } else {
+                    if (text.isBlank()) {
+                        Toast.makeText(this@ChatActivity, "الملف غير متاح للمشاركة دون اتصال", Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
                     Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, text)
-                    },
-                    "مشاركة الرسالة"
-                )
-            )
-        } catch (_: Throwable) {
-            Toast.makeText(this, "تعذرت مشاركة الرسالة", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                startActivity(Intent.createChooser(intent, "مشاركة الرسالة"))
+            } catch (_: Throwable) {
+                Toast.makeText(this@ChatActivity, "تعذرت مشاركة الرسالة", Toast.LENGTH_SHORT).show()
+            }
         }
+    }
+
+    /** Writes only a temporary, locally decrypted copy for the share provider. */
+    private fun prepareMessageForExternalShare(message: ChatMessage): Pair<java.io.File, String>? {
+        val shareDir = java.io.File(cacheDir, "message_share").apply {
+            mkdirs()
+            listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 24L * 60 * 60 * 1000 }
+                ?.forEach { it.delete() }
+        }
+        val mime = message.mediaMime.takeIf { it.contains('/') } ?: when (message.msgType) {
+            "image" -> "image/jpeg"
+            "voice" -> "audio/mp4"
+            else -> "application/octet-stream"
+        }
+        val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+            ?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) } ?: "bin"
+        if (message.msgType == "image" || message.msgType == "voice") {
+            val bytes = store.cachedMediaBytes(room.roomHash, message.mediaFile)
+                ?: message.mediaBase64.takeIf { it.isNotBlank() }?.let(CryptoManager::decodeBase64)
+                ?: return null
+            if (bytes.isEmpty()) return null
+            val out = java.io.File.createTempFile("wesal_share_", ".$extension", shareDir)
+            out.writeBytes(bytes)
+            return out to mime
+        }
+        if (message.msgType == "file" && message.localFileUri.isNotBlank()) {
+            runCatching {
+                val out = java.io.File.createTempFile("wesal_share_", ".$extension", shareDir)
+                contentResolver.openInputStream(Uri.parse(message.localFileUri))?.use { input ->
+                    out.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (out.length() > 0L) return out to mime else out.delete()
+            }
+        }
+        if (message.msgType == "file" && message.filePath.isNotBlank()) {
+            val encrypted = java.io.File.createTempFile("wesal_share_enc_", ".bin", shareDir)
+            val plain = java.io.File.createTempFile("wesal_share_", ".$extension", shareDir)
+            val ready = try {
+                FileStorage.downloadEncryptedFile(
+                    message.filePath, encrypted, store.getMyPhoneHash(), store.getAuthTokenHash()
+                ) && FileStorage.decryptToFile(encrypted, plain, getOrDeriveKey())
+            } catch (_: Throwable) {
+                false
+            } finally {
+                encrypted.delete()
+            }
+            if (ready && plain.length() > 0L) return plain to mime
+            plain.delete()
+        }
+        return null
     }
 
     /** Swipe right to reply, left to share the message text via Android. */

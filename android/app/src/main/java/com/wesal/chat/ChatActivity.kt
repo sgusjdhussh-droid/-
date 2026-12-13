@@ -3228,11 +3228,39 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    /** Swipe any message sideways to reply to it, with a reply badge revealed underneath. */
+    /** Share the message's readable text through Android's system share sheet. */
+    private fun shareMessageOutsideApp(message: ChatMessage) {
+        if (message.isDeleted || message.decryptFailed || message.systemEvent.isNotBlank()) return
+        val text = when {
+            message.msgType == "location" && (message.locLat != 0.0 || message.locLng != 0.0) ->
+                "https://maps.google.com/?q=${message.locLat},${message.locLng}" +
+                    message.text.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
+            message.msgType == "text" -> message.text
+            message.text.isNotBlank() -> "${message.summaryPreview()}\n${message.text}"
+            else -> message.summaryPreview()
+        }.trim()
+        if (text.isBlank()) return
+        try {
+            startActivity(
+                Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    },
+                    "مشاركة الرسالة"
+                )
+            )
+        } catch (_: Throwable) {
+            Toast.makeText(this, "تعذرت مشاركة الرسالة", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Swipe right to reply, left to share the message text via Android. */
     private fun attachSwipeToReply() {
         val density = resources.displayMetrics.density
         val triggerPx = 62 * density
         var armedReply: ChatMessage? = null
+        var armedShare: ChatMessage? = null
         var settlingView: View? = null
 
         fun settleBack(view: View, message: ChatMessage?) {
@@ -3253,7 +3281,7 @@ class ChatActivity : AppCompatActivity() {
         // One side only (towards the leading edge), short travel — reply must feel instant.
         val callback = object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
             0,
-            androidx.recyclerview.widget.ItemTouchHelper.RIGHT
+            androidx.recyclerview.widget.ItemTouchHelper.RIGHT or androidx.recyclerview.widget.ItemTouchHelper.LEFT
         ) {
             override fun onMove(
                 recyclerView: androidx.recyclerview.widget.RecyclerView,
@@ -3279,24 +3307,31 @@ class ChatActivity : AppCompatActivity() {
                 // default clear would zero its position and kill the motion.
                 if (viewHolder.itemView == settlingView) return
 
-                val message = armedReply
+                val reply = armedReply
+                val share = armedShare
                 armedReply = null
+                armedShare = null
                 viewHolder.itemView.alpha = 1f
                 // ItemTouchHelper calls this after its recover animation has
                 // already brought the row home, so this final reset is invisible.
                 super.clearView(recyclerView, viewHolder)
-                if (message != null) {
-                    recyclerView.post { startReply(message) }
-                }
+                if (reply != null) recyclerView.post { startReply(reply) }
+                else if (share != null) recyclerView.post { shareMessageOutsideApp(share) }
             }
 
             override fun onSwiped(viewHolder: androidx.recyclerview.widget.RecyclerView.ViewHolder, direction: Int) {
                 // Defensive fallback only: the thresholds above should make
                 // dismissal unreachable. If a device still reports a swipe,
                 // animate home instead of snapping.
-                val message = adapter.messageAt(viewHolder.bindingAdapterPosition) ?: armedReply
+                val message = adapter.messageAt(viewHolder.bindingAdapterPosition) ?: armedReply ?: armedShare
+                val shouldReply = direction == androidx.recyclerview.widget.ItemTouchHelper.RIGHT
                 armedReply = null
-                settleBack(viewHolder.itemView, message)
+                armedShare = null
+                if (shouldReply) settleBack(viewHolder.itemView, message)
+                else {
+                    viewHolder.itemView.animate().translationX(0f).setDuration(220L).start()
+                    if (message != null) shareMessageOutsideApp(message)
+                }
             }
 
             override fun onChildDraw(
@@ -3312,27 +3347,39 @@ class ChatActivity : AppCompatActivity() {
                 // resists gently, so releasing it starts moving home at once
                 // rather than waiting for the hidden overshoot to unwind.
                 val capPx = 76 * density
-                val rawX = dX.coerceAtLeast(0f)
-                val visualX = if (rawX <= capPx) rawX else capPx + (rawX - capPx) * 0.18f
+                val distance = kotlin.math.abs(dX)
+                val magnitude = if (distance <= capPx) distance else capPx + (distance - capPx) * 0.18f
+                val visualX = kotlin.math.sign(dX) * magnitude
                 val message = adapter.messageAt(viewHolder.bindingAdapterPosition)
 
                 if (isCurrentlyActive && message != null) {
                     when {
-                        visualX >= triggerPx && armedReply != message -> {
+                        dX > 0f && magnitude >= triggerPx && armedReply != message -> {
                             armedReply = message
-                            viewHolder.itemView.performHapticFeedback(
-                                android.view.HapticFeedbackConstants.LONG_PRESS
-                            )
+                            armedShare = null
+                            viewHolder.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                         }
-                        visualX < triggerPx * 0.65f -> armedReply = null
+                        dX < 0f && magnitude >= triggerPx && armedShare != message -> {
+                            armedShare = message
+                            armedReply = null
+                            viewHolder.itemView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                        }
+                        magnitude < triggerPx * 0.65f -> {
+                            armedReply = null
+                            armedShare = null
+                        }
                     }
                 }
 
                 if (message != null && visualX != 0f) {
                     val itemView = viewHolder.itemView
-                    val icon = ContextCompat.getDrawable(this@ChatActivity, R.drawable.ic_reply)
+                    val sharing = visualX < 0f
+                    val icon = ContextCompat.getDrawable(
+                        this@ChatActivity,
+                        if (sharing) R.drawable.ic_share else R.drawable.ic_reply
+                    )
                     if (icon != null) {
-                        val progress = (visualX / triggerPx).coerceIn(0f, 1f)
+                        val progress = (magnitude / triggerPx).coerceIn(0f, 1f)
                         val size = ((22 + 5 * progress) * density).toInt()
                         val cy = (itemView.top + itemView.bottom) / 2
                         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -3340,7 +3387,7 @@ class ChatActivity : AppCompatActivity() {
                             style = android.graphics.Paint.Style.FILL
                             alpha = (90 + progress * 165).toInt()
                         }
-                        val cx = itemView.left + 34 * density
+                        val cx = if (sharing) itemView.right - 34 * density else itemView.left + 34 * density
                         c.drawCircle(cx, cy.toFloat(), (17 + 4 * progress) * density, paint)
                         icon.setBounds(
                             (cx - size / 2).toInt(), cy - size / 2,

@@ -94,10 +94,10 @@
         <ImageView
             android:layout_width="25dp"
             android:layout_height="25dp"
-            android:contentDescription="اكتشف"
-            android:src="@drawable/ic_discover" />
+            android:contentDescription="ابدأ برقم الهاتف"
+            android:src="@drawable/ic_phone_device" />
         <TextView
             style="@style/Widget.Wesal.BottomNavLabel"
-            android:text="اكتشف" />
+            android:text="برقم الهاتف" />
     </LinearLayout>
 </LinearLayout>

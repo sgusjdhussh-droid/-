@@ -39,7 +39,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="أصدقاؤك، اكتشاف ناس جديدة، وجهات اتصالك — كلهم هنا"
+                android:text="أصدقاؤك وجهات اتصالك — ابدأ محادثة برقم الهاتف"
                 android:textColor="@color/text_secondary"
                 android:textSize="11.5sp" />
         </LinearLayout>
@@ -73,7 +73,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="🌍 اكتشاف"
+            android:text="📱 برقم الهاتف"
             android:textColor="@color/text_secondary"
             android:textSize="13sp"
             android:textStyle="bold" />

@@ -48,25 +48,6 @@ class PeopleActivity : AppCompatActivity() {
         onRowLongClick = { row -> showFriendActions(row); true }
     )
 
-    // ---- discover tab state ----
-    /** 0 = everyone, 1 = friends only, 2 = non-friends only. */
-    private var discoverFilter = 0
-    private var allUsers: List<DirectoryUser> = emptyList()
-    private val busyHashes = HashSet<String>()
-    private var discoverLoaded = false
-    private val discoverAdapter = PeopleAdapter(
-        onAction = { row ->
-            val user = allUsers.firstOrNull { it.phoneHash == row.id } ?: return@PeopleAdapter
-            when (user.relation) {
-                "pending_in" -> respondDiscover(user, accept = true)
-                "friends" -> Unit
-                else -> sendRequest(user)
-            }
-        },
-        onChat = { row -> allUsers.firstOrNull { it.phoneHash == row.id }?.let { openDm(it.toPhoneUser(), it.displayName) } },
-        onRowClick = { row -> allUsers.firstOrNull { it.phoneHash == row.id }?.let { openDm(it.toPhoneUser(), it.displayName) } }
-    )
-
     // ---- contacts tab state ----
     private var contactsLoaded = false
     private val contactsPermLauncher = registerForActivityResult(
@@ -101,7 +82,6 @@ class PeopleActivity : AppCompatActivity() {
 
         tabs = listOf(
             b.tabFriendsPpl to b.friendsBox,
-            b.tabDiscoverPpl to b.discoverBox,
             b.tabContactsPpl to b.contactsBox
         )
         for ((tab, _) in tabs) {
@@ -111,6 +91,11 @@ class PeopleActivity : AppCompatActivity() {
                 selectTab(tab)
             }
         }
+        // Public people-directory browsing is intentionally removed. A user
+        // must enter a phone number to start a direct conversation.
+        Motion.pressable(b.tabDiscoverPpl)
+        b.tabDiscoverPpl.setOnClickListener { openPhoneLookup() }
+        b.discoverBox.visibility = View.GONE
         Motion.pressable(b.btnHiddenPeople)
         Motion.pressable(b.btnGrantContacts)
         Motion.pressable(b.btnRefreshContactsPpl)
@@ -122,35 +107,6 @@ class PeopleActivity : AppCompatActivity() {
         b.rvPeople.adapter = friendsAdapter
         renderFriends()
         loadRequests()
-
-        // discover tab: everyone / friends / non-friends filter buttons
-        val filterChips = listOf(b.fltAll, b.fltFriends, b.fltOthers)
-        fun selectFilter(idx: Int) {
-            discoverFilter = idx
-            for ((i, chip) in filterChips.withIndex()) {
-                val active = i == idx
-                chip.setBackgroundResource(if (active) R.drawable.bg_nav_active else 0)
-                chip.setTextColor(
-                    ContextCompat.getColor(
-                        this,
-                        if (active) R.color.brand_primary else R.color.text_secondary
-                    )
-                )
-                if (active) Motion.pop(chip)
-            }
-            renderDiscover(b.etDiscoverSearch.text?.toString().orEmpty())
-        }
-        for ((i, chip) in filterChips.withIndex()) {
-            Motion.pressable(chip)
-            chip.setOnClickListener { selectFilter(i) }
-        }
-        b.rvDiscover.layoutManager = LinearLayoutManager(this)
-        b.rvDiscover.adapter = discoverAdapter
-        b.etDiscoverSearch.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) = renderDiscover(s?.toString().orEmpty())
-        })
 
         // contacts tab
         b.btnGrantContacts.setOnClickListener {
@@ -175,7 +131,6 @@ class PeopleActivity : AppCompatActivity() {
 
         val startTab = intent.getStringExtra(EXTRA_TAB)
         when (startTab) {
-            TAB_DISCOVER -> selectTab(b.tabDiscoverPpl)
             TAB_CONTACTS -> selectTab(b.tabContactsPpl)
             else -> selectTab(b.tabFriendsPpl)
         }
@@ -185,8 +140,30 @@ class PeopleActivity : AppCompatActivity() {
         BottomNav.wire(
             activity = this,
             nav = b.bottomNav,
-            current = if (startTab == TAB_DISCOVER) "discover" else "friends"
+            current = "friends"
         )
+        if (startTab == TAB_DISCOVER) {
+            b.root.post { openPhoneLookup() }
+        }
+    }
+
+    /** Launch the existing phone-lookup flow; no directory is fetched or displayed. */
+    private fun openPhoneLookup() {
+        if (!store.isPhoneRegistered()) {
+            Toast.makeText(this, "سجّل رقم هاتفك من الشاشة الرئيسية أولاً", Toast.LENGTH_SHORT).show()
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+            finish()
+            return
+        }
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN_NEW_CHAT, true)
+        )
+        finish()
     }
 
     /** The sheet that starts a new chat with a friend. */
@@ -253,9 +230,9 @@ class PeopleActivity : AppCompatActivity() {
             b.emptyFriends,
             R.drawable.ic_contacts,
             "لسه مفيش أصدقاء",
-            "أول حد يربط رقمه برقمك هيظهر هنا على طول — الربط بيحصل أوتوماتيك من غير ما تعمل حاجة.",
-            "اكتشف أصدقاء"
-        ) { selectTab(b.tabDiscoverPpl) }
+            "ابحث عن شخص بإدخال رقم هاتفه لبدء محادثة مباشرة.",
+            "ابدأ برقم هاتف"
+        ) { openPhoneLookup() }
         b.emptyFriends.root.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
     }
 
@@ -419,150 +396,10 @@ class PeopleActivity : AppCompatActivity() {
                 )
             )
         }
-        when (selected) {
-            b.tabDiscoverPpl -> if (!discoverLoaded) {
-                discoverLoaded = true
-                loadDirectory()
-            }
-            b.tabContactsPpl -> if (!contactsLoaded) {
-                contactsLoaded = true
-                updateContactsPermissionUi()
-                if (hasContactsPermission()) syncContactsTab()
-            }
-        }
-    }
-
-    /** The phone-number sign-up lives on the home screen — send the user there. */
-    private fun openRegistration() {
-        Toast.makeText(this, "سجّل رقمك من الشاشة الرئيسية", Toast.LENGTH_SHORT).show()
-        startActivity(
-            Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        )
-        finish()
-    }
-
-    // ---------------- discover tab ----------------
-
-    private fun loadDirectory() {
-        if (!store.isPhoneRegistered()) {
-            b.pbDiscover.visibility = View.GONE
-            UiKit.bindEmptyState(
-                b.emptyDiscover,
-                R.drawable.ic_discover,
-                "اكتشف ناس وصال",
-                "سجّل برقم هاتفك الأول، وبعدها هتشوف كل اللي على وصال وتبعتلهم طلب صداقة.",
-                "سجّل رقمك"
-            ) { openRegistration() }
-            b.emptyDiscover.root.visibility = View.VISIBLE
-            return
-        }
-        lifecycleScope.launch {
-            when (val res = SupabaseApi.listDirectory(store.getMyPhoneHash(), store.getAuthTokenHash())) {
-                is ApiResult.Success -> {
-                    allUsers = res.data
-                    b.pbDiscover.visibility = View.GONE
-                    renderDiscover(b.etDiscoverSearch.text?.toString().orEmpty())
-                }
-                is ApiResult.Error -> {
-                    b.pbDiscover.visibility = View.GONE
-                    UiKit.bindEmptyState(
-                        b.emptyDiscover,
-                        R.drawable.ic_discover,
-                        "مش قادرين نحمّل القائمة",
-                        "اتأكد من اتصالك بالإنترنت وجرّب تاني.",
-                        "إعادة المحاولة"
-                    ) { loadDirectory() }
-                    b.emptyDiscover.root.visibility = View.VISIBLE
-                }
-            }
-        }
-    }
-
-    private fun renderDiscover(query: String) {
-        val q = query.trim()
-        // The people that were removed are not in the directory any more.
-        val visibleUsers = allUsers.filter { !store.isRemovedFriend(it.phoneHash) }
-        val byRelation = when (discoverFilter) {
-            1 -> visibleUsers.filter { it.relation == "friends" }
-            2 -> visibleUsers.filter { it.relation != "friends" }
-            else -> visibleUsers
-        }
-        val filtered = if (q.isBlank()) byRelation else byRelation.filter {
-            it.displayName.contains(q, ignoreCase = true) || it.about.contains(q, ignoreCase = true)
-        }
-        discoverAdapter.rows = filtered.map { user ->
-            PersonRow(
-                id = user.phoneHash,
-                title = user.displayName.ifBlank { "مستخدم وصال" },
-                subtitle = when {
-                    user.isOnline -> "متصل الآن 🟢"
-                    user.about.isNotBlank() -> user.about
-                    else -> "على وصال ✓"
-                },
-                seed = user.phoneHash,
-                avatarB64 = user.avatarB64,
-                avatarLetter = user.displayName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و",
-                actionLabel = when (user.relation) {
-                    "friends" -> "أصدقاء ✓"
-                    "pending_out" -> "تم الإرسال ⏳"
-                    "pending_in" -> "قبول الطلب"
-                    else -> "➕ طلب صداقة"
-                },
-                actionEnabled = user.relation == "none" || user.relation == "pending_in"
-            )
-        }
-        // A not-yet-registered user keeps the sign-up empty state even if
-        // they type in the search box — otherwise the screen goes blank.
-        if (!store.isPhoneRegistered()) {
-            UiKit.bindEmptyState(
-                b.emptyDiscover,
-                R.drawable.ic_discover,
-                "اكتشف ناس وصال",
-                "سجّل برقم هاتفك الأول، وبعدها هتشوف كل اللي على وصال وتبعتلهم طلب صداقة.",
-                "سجّل رقمك"
-            ) { openRegistration() }
-            b.emptyDiscover.root.visibility = View.VISIBLE
-            return
-        }
-        val discoverEmpty = filtered.isEmpty() && allUsers.isNotEmpty()
-        if (discoverEmpty) {
-            UiKit.bindEmptyState(
-                b.emptyDiscover,
-                R.drawable.ic_search,
-                "مفيش نتائج",
-                "مفيش حد بالاسم ده. جرّب اسم تاني أو الرقم.",
-                "مسح البحث"
-            ) {
-                b.etDiscoverSearch.setText("")
-                renderDiscover("")
-            }
-        }
-        b.emptyDiscover.root.visibility = if (discoverEmpty) View.VISIBLE else View.GONE
-    }
-
-    private fun sendRequest(user: DirectoryUser) {
-        if (!busyHashes.add(user.phoneHash)) return
-        lifecycleScope.launch {
-            val res = SupabaseApi.sendFriendRequest(store.getMyPhoneHash(), store.getAuthTokenHash(), user.phoneHash)
-            busyHashes.remove(user.phoneHash)
-            if (res is ApiResult.Success) {
-                Toast.makeText(this@PeopleActivity, "تم إرسال طلب الصداقة 📩 وتقدر تراسله على طول", Toast.LENGTH_SHORT).show()
-                allUsers = allUsers.map { if (it.phoneHash == user.phoneHash) it.copy(relation = "pending_out") else it }
-                renderDiscover(b.etDiscoverSearch.text?.toString().orEmpty())
-            } else {
-                Toast.makeText(this@PeopleActivity, "تعذر إرسال الطلب — جرّب تاني", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private fun respondDiscover(user: DirectoryUser, accept: Boolean) {
-        lifecycleScope.launch {
-            SupabaseApi.respondFriendRequest(store.getMyPhoneHash(), store.getAuthTokenHash(), user.phoneHash, accept)
-            allUsers = allUsers.map {
-                if (it.phoneHash == user.phoneHash) it.copy(relation = if (accept) "friends" else "none") else it
-            }
-            renderDiscover(b.etDiscoverSearch.text?.toString().orEmpty())
+        if (selected == b.tabContactsPpl && !contactsLoaded) {
+            contactsLoaded = true
+            updateContactsPermissionUi()
+            if (hasContactsPermission()) syncContactsTab()
         }
     }
 
@@ -725,7 +562,6 @@ class PeopleActivity : AppCompatActivity() {
             store.setHiddenContact(phoneHash, true)
             peopleByHash.remove(phoneHash)
             renderFriends()
-            renderDiscover(b.etDiscoverSearch.text?.toString().orEmpty())
             loadRequests()
             Toast.makeText(
                 this@PeopleActivity,

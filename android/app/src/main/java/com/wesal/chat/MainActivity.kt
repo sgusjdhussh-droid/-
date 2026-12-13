@@ -61,6 +61,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var b: ActivityMainBinding
     private lateinit var store: LocalStore
     private lateinit var adapter: RoomsAdapter
+    private lateinit var roomsSearchHeader: RoomsSearchHeaderAdapter
+    private var searchHeaderAtBottom = false
     private var allRooms: List<SavedRoom> = emptyList()
     private var roomQuery: String = ""
 
@@ -1095,7 +1097,24 @@ class MainActivity : AppCompatActivity() {
         }
         adapter.storeProvider = { store }
         b.rvRooms.layoutManager = LinearLayoutManager(this)
-        b.rvRooms.adapter = adapter
+        searchHeaderAtBottom = store.isRoomsSearchAtBottom()
+        roomsSearchHeader = RoomsSearchHeaderAdapter(
+            onSearch = {
+                startActivity(Intent(this, GlobalSearchActivity::class.java))
+                overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+            },
+            onMove = {
+                searchHeaderAtBottom = !searchHeaderAtBottom
+                store.setRoomsSearchAtBottom(searchHeaderAtBottom)
+                attachRoomsListAdapters()
+                Toast.makeText(
+                    this,
+                    if (searchHeaderAtBottom) "نُقل البحث لأسفل القائمة — اضغط ⠿ لإعادته للأعلى" else "عاد البحث لأعلى القائمة",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
+        attachRoomsListAdapters()
 
         showChatsHome()
         // The bottom bar: one in the middle (the chats, the one that is
@@ -1109,25 +1128,10 @@ class MainActivity : AppCompatActivity() {
         b.bottomNav.navChats.setOnClickListener {
             b.rvRooms.scrollToPosition(0)
         }
-        b.etRoomSearch.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) {
-                roomQuery = s?.toString().orEmpty()
-                applyRoomFilter()
-            }
-        })
         b.btnArchivedEntry.setOnClickListener {
             showingArchivedRooms = !showingArchivedRooms
             lastRoomsUiSnapshot = null
             refreshRoomsUi()
-        }
-        // Home search opens the global (rooms + messages) search screen.
-        b.etRoomSearch.keyListener = null
-        b.etRoomSearch.isCursorVisible = false
-        b.etRoomSearch.setOnClickListener {
-            startActivity(Intent(this, GlobalSearchActivity::class.java))
-            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
         b.btnEmptyInvite.setOnClickListener {
             val invite = CryptoManager.buildAppInviteMessage(store.getDisplayName(), store.getMyPhoneE164())
@@ -1909,8 +1913,9 @@ class MainActivity : AppCompatActivity() {
         if (nowArchived && ::adapter.isInitialized) {
             val nowMs = System.currentTimeMillis()
             val pos = adapter.currentList.indexOfFirst { it.roomHash == room.roomHash }
+            val adapterPosition = pos + if (searchHeaderAtBottom) 0 else 1
             val rowView = if (pos >= 0) {
-                b.rvRooms.findViewHolderForAdapterPosition(pos)?.itemView
+                b.rvRooms.findViewHolderForAdapterPosition(adapterPosition)?.itemView
             } else {
                 null
             }
@@ -4064,10 +4069,20 @@ class MainActivity : AppCompatActivity() {
         b.btnEmptyContacts.visibility = if (searchingWithoutMatches) View.GONE else View.VISIBLE
     }
 
+    private fun attachRoomsListAdapters() {
+        val concat = androidx.recyclerview.widget.ConcatAdapter()
+        if (searchHeaderAtBottom) {
+            concat.addAdapter(adapter)
+            concat.addAdapter(roomsSearchHeader)
+        } else {
+            concat.addAdapter(roomsSearchHeader)
+            concat.addAdapter(adapter)
+        }
+        b.rvRooms.adapter = concat
+    }
+
     /** The home shows the private chats; the statuses have their own tab. */
     private fun showChatsHome() {
-        b.tvSectionTitle.visibility = View.VISIBLE
-        b.tvSectionTitle.text = "محادثاتك"
         renderFriendSuggestions(store.getFriendSuggestions())
         lastRoomsUiSnapshot = null
         refreshRoomsUi()

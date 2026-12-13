@@ -33,6 +33,12 @@ class LocalStore(context: Context) {
 
     fun getDisplayName(): String = prefs.getString(KEY_DISPLAY_NAME, "")?.trim().orEmpty()
 
+    fun isRoomsSearchAtBottom(): Boolean = prefs.getBoolean("rooms_search_at_bottom", false)
+
+    fun setRoomsSearchAtBottom(value: Boolean) {
+        prefs.edit().putBoolean("rooms_search_at_bottom", value).apply()
+    }
+
     fun setDisplayName(name: String) {
         prefs.edit().putString(KEY_DISPLAY_NAME, name.trim()).apply()
     }

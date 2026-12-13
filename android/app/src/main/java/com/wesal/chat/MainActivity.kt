@@ -3578,6 +3578,19 @@ class MainActivity : AppCompatActivity() {
         sb.swPressHaptics.setOnCheckedChangeListener { _, checked ->
             store.setPressHapticsEnabled(checked)
         }
+        sb.swMoveUiMode.isChecked = LayoutMoveMode.isEnabled(this)
+        sb.swMoveUiMode.setOnCheckedChangeListener { _, checked ->
+            LayoutMoveMode.setEnabled(this, checked)
+            Toast.makeText(
+                this,
+                if (checked) "وضع تحريك العناصر شغّال — اضغط مطولًا واسحب" else "تم إيقاف وضع تحريك العناصر",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        sb.btnResetUiPositions.setOnClickListener {
+            LayoutMoveMode.resetAll(this)
+            Toast.makeText(this, "عادت مواضع العناصر للوضع الافتراضي", Toast.LENGTH_SHORT).show()
+        }
         sb.btnClearMood.setOnClickListener {
             store.clearMoodData()
             Toast.makeText(this, "اتمسح تاريخ المزاج من الجهاز 🗑️", Toast.LENGTH_SHORT).show()

@@ -603,8 +603,6 @@ class MainActivity : AppCompatActivity() {
         InstantDelivery.refresh(this)
         WesalApp.guardWithLock(this)
         lifecycleScope.launch { SupabaseApi.awayBackServer(store.getOrCreateDeviceId()) }
-        handleUpdateIntent()
-        checkForAppUpdate()
         applyGhostModeIfNeeded()
         flushDueScheduledGlobal()
         refreshStatuses()
@@ -3883,92 +3881,6 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             SupabaseApi.setHiddenMode(store.getMyPhoneHash(), store.getAuthTokenHash(), true)
         }
-    }
-
-    /** Tells the user (dialog + system notification) when a newer Wesal exists. */
-    private fun checkForAppUpdate() {
-        // Was hitting the GitHub API on every single onResume — throttle
-        // the foreground check; the background notifier covers the rest.
-        val nowMs = System.currentTimeMillis()
-        if (nowMs - store.getLastUpdateCheckAt() < 30 * 60_000L) return
-        store.setLastUpdateCheckAt(nowMs)
-        val current = try {
-            packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
-        } catch (_: Throwable) {
-            ""
-        }
-        if (current.isBlank()) return
-        lifecycleScope.launch {
-            val info = UpdateChecker.check(current) ?: return@launch
-            if (isFinishing || isDestroyed) return@launch
-            // The notification is posted every time; the dialog also
-            // re-appears on every launch until the update is installed —
-            // a single «لاحقًا» must not bury the update for 24 hours (it
-            // made updates feel fake/broken).
-            notifyUpdateAvailable(info)
-            showUpdateNotice(info)
-        }
-    }
-
-    /**
-     * Tells the user that a new version exists — and nothing else.
-     *
-     * There is no download button here on purpose: the app does not
-     * download updates any more. It used to fetch a whole APK in the
-     * background and install itself over the current build, which is a
-     * lot of data the user never asked for on a connection that is often
-     * a metered one. The one action opens the release page, where the
-     * user decides what happens.
-     */
-    private fun showUpdateNotice(info: UpdateChecker.UpdateInfo) {
-        if (isFinishing || isDestroyed) return
-        val sizeText = if (info.expectedSize > 0L) {
-            " (${FileStorage.formatSize(info.expectedSize)})"
-        } else {
-            ""
-        }
-        val url = info.downloadUrl.ifBlank { AppConfig.APK_DOWNLOAD_URL }
-        MaterialAlertDialogBuilder(this@MainActivity)
-            .setTitle("🎉 في تحديث جديد لوصال v${info.version}")
-            .setMessage(
-                "في إصدار أجمد وأسرع$sizeText.\n" +
-                    "وصال نفسه مش بينزّل أي ملف لوحده — دوس «فتح صفحة الإصدارات» " +
-                    "وهتلاقي النسخة هناك، وأنت اللي بتقرر."
-            )
-            .setPositiveButton("فتح صفحة الإصدارات") { _, _ ->
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-                } catch (_: Throwable) {
-                }
-            }
-            .setNegativeButton("لاحقًا", null)
-            .show()
-    }
-
-    private fun handleUpdateIntent() {
-        if (intent?.getBooleanExtra("wesal_open_update", false) != true) return
-        val url = intent.getStringExtra("wesal_update_url").orEmpty()
-        val ver = intent.getStringExtra("wesal_update_ver").orEmpty()
-        intent.removeExtra("wesal_open_update")
-        intent.removeExtra("wesal_update_url")
-        intent.removeExtra("wesal_update_ver")
-        lifecycleScope.launch {
-            // Re-fetch the full release info so the notice can show the
-            // real size of what is waiting on the release page.
-            val current = try {
-                packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
-            } catch (_: Throwable) {
-                ""
-            }
-            val full = if (current.isNotBlank()) UpdateChecker.check(current) else null
-            val info = full ?: UpdateChecker.UpdateInfo(ver, url, "")
-            if (info.version.isBlank() && info.downloadUrl.isBlank()) return@launch
-            showUpdateNotice(info)
-        }
-    }
-
-    private fun notifyUpdateAvailable(info: UpdateChecker.UpdateInfo) {
-        UpdateNotifier.notify(this, info)
     }
 
     /** Uploads the pre-encrypted away text for every 1-1 chat so the SERVER

@@ -101,8 +101,6 @@ class NotificationsActivity : AppCompatActivity() {
         b.notifContainer.removeViews(1, (b.notifContainer.childCount - 1).coerceAtLeast(0))
         anyContent = false
         lifecycleScope.launch {
-            // 0) latest app update lives in the bell too
-            renderUpdateSection()
             if (myHash.isBlank() || auth.isBlank()) {
                 b.emptyNotif.root.visibility = if (anyContent) View.GONE else View.VISIBLE
                 return@launch
@@ -199,49 +197,6 @@ class NotificationsActivity : AppCompatActivity() {
             }
 
             b.emptyNotif.root.visibility = if (anyContent) View.GONE else View.VISIBLE
-        }
-    }
-
-    /**
-     * Bell entry for the newest Wesal release.
-     *
-     * There is no download button here — the app does not download
-     * updates any more. It says a new version exists and opens the
-     * release page, where the user decides what to do.
-     */
-    private suspend fun renderUpdateSection() {
-        val current = try {
-            packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
-        } catch (_: Throwable) {
-            ""
-        }
-        if (current.isBlank()) return
-        val info = UpdateChecker.check(current)
-        sectionTitle("🆕 تحديثات وصال")
-        if (info != null) {
-            rowCard {
-                addView(line("🎉 تحديث وصال v${info.version} متاح", bold = true))
-                addView(subLine("وصال مش بينزّل أي ملف لوحده — دوس «فتح صفحة الإصدارات» وهتلاقي النسخة هناك"))
-                val btn = MaterialButton(this@NotificationsActivity).apply {
-                    text = "🔗 فتح صفحة الإصدارات"
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = dp(8) }
-                    setOnClickListener {
-                        val url = info.downloadUrl.ifBlank { AppConfig.APK_DOWNLOAD_URL }
-                        try {
-                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-                        } catch (_: Throwable) {
-                        }
-                    }
-                }
-                addView(btn)
-            }
-        } else {
-            rowCard {
-                addView(line("✅ تطبيقك محدّث (v$current)", bold = true))
-                addView(subLine("ده أحدث إصدار متاح دلوقتي"))
-            }
         }
     }
 

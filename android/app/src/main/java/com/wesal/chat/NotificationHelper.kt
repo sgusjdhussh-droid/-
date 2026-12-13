@@ -271,9 +271,6 @@ object NotificationHelper {
     ) = withContext(Dispatchers.IO) {
         try {
             pollUnreadInternal(context, store, roomHash, forceFull)
-            // Also surface app updates in notifications (throttled inside),
-            // so a new Wesal version reaches the user even before they open it.
-            runCatching { UpdateNotifier.checkAndNotify(context) }
             // new arrivals should show on the home-screen widget too
             runCatching { WesalWidgetProvider.refresh(context) }
             // ... and on the launcher icon — but only while the app is

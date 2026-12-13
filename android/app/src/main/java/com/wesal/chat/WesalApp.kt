@@ -32,6 +32,8 @@ class WesalApp : Application() {
         // down silently.
         CrashGuard.install(this)
         NotificationHelper.ensureChannels(this)
+        // App-release notices are disabled by user request; clear any old one.
+        androidx.core.app.NotificationManagerCompat.from(this).cancel(UpdateNotifier.NOTIFICATION_ID)
         // The push channel goes first: when it is there, the last-resort
         // sweep is not needed at all.
         PushManager.start(this)

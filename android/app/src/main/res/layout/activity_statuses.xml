@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The statuses of my people.
+
+  This used to be a thin strip at the very bottom of the home screen,
+  under the chat list — which is exactly why nobody could find it and
+  nobody could see their own status. It is a screen of its own now, and
+  the bottom bar has a tab for it.
+
+  The first row is always «حالتك»: your own status, with a «+» when you
+  have not posted one yet. After it come the friends who posted
+  something, the ones you have not watched first.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_app"
+    android:layoutDirection="rtl"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="62dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="8dp">
+
+        <ImageButton
+            android:id="@+id/btnStatusesBack"
+            style="@style/Widget.Wesal.IconButton"
+            android:contentDescription="رجوع"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="الحالات"
+            android:textColor="@color/text_primary"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnStatusRingColors"
+            style="@style/Widget.Wesal.Button.Quiet"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:text="🎨" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnStatusArchive"
+            style="@style/Widget.Wesal.Button.Quiet"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginEnd="6dp"
+            android:text="📦" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAddStatusTop"
+            style="@style/Widget.Wesal.Button.Quiet"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:text="＋ حالتك" />
+    </LinearLayout>
+
+    <include
+        android:id="@+id/emptyStatuses"
+        layout="@layout/view_empty_state"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvStatuses"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingBottom="16dp" />
+
+    <!-- The same bottom bar of the home screen: one button in the
+         middle, three on the right and three on the left. -->
+    <include
+        android:id="@+id/bottomNav"
+        layout="@layout/view_bottom_nav"
+        android:layout_width="match_parent"
+        android:layout_height="78dp" />
+</LinearLayout>

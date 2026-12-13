@@ -5,9 +5,10 @@
         android:startColor="@color/bubble_out_start"
         android:endColor="@color/bubble_out_end"
         android:type="linear" />
+    <!-- Paper corner: three soft folds, one sharp crease (outer-bottom). -->
     <corners
-        android:topLeftRadius="22dp"
-        android:topRightRadius="10dp"
-        android:bottomLeftRadius="22dp"
-        android:bottomRightRadius="22dp" />
+        android:topLeftRadius="18dp"
+        android:topRightRadius="18dp"
+        android:bottomLeftRadius="18dp"
+        android:bottomRightRadius="3dp" />
 </shape>

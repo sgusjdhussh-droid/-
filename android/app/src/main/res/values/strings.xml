@@ -3,4 +3,5 @@
     <string name="app_name">وصال</string>
     <string name="app_tagline">محادثات ثنائية خاصة ومشفّرة</string>
     <string name="e2e_banner">الرسائل والصور والصوتيات مشفّرة بالكامل بينكما فقط (جهازين فقط)</string>
+    <string name="widget_desc">أحدث محادثات وصال ورسائلك غير المقروءة</string>
 </resources>

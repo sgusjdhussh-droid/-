@@ -38,6 +38,9 @@
 
     <color name="status_online">#2BD97B</color>
     <color name="status_typing">#A78BFA</color>
+    <color name="pulse_typing">#E8893B</color>
+    <color name="pulse_away">#6E6780</color>
+    <color name="ink_blue">#93A7CC</color>
     <color name="status_read">#53BDEB</color>
     <color name="status_warn">#F59E0B</color>
     <color name="bg_warn">#451A03</color>

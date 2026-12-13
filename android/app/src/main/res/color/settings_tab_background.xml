@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The tab strip of the settings sheet: the chosen tab is filled with
+     the brand colour, the others stay quiet. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/brand_primary" android:state_checked="true" />
+    <item android:color="@color/bg_surface_elevated" />
+</selector>

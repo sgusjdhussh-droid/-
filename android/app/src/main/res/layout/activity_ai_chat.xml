@@ -148,6 +148,16 @@
                 android:textSize="12.5sp" />
 
             <TextView
+                android:id="@+id/btnAiEditImage"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:padding="8dp"
+                android:text="🎨 تعديل"
+                android:textColor="@color/brand_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
                 android:id="@+id/btnAiImageRemove"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

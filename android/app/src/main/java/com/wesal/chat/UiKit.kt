@@ -9,6 +9,7 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.TextView
+import com.wesal.chat.databinding.ViewEmptyStateBinding
 
 /**
  * Premium UI helpers: motion (respecting system reduced-motion) and avatar gradients.
@@ -16,13 +17,58 @@ import android.widget.TextView
  */
 object UiKit {
 
+    /**
+     * Fill the unified empty-state block (view_empty_state.xml).
+     * Every empty screen in Wesal uses this one component, so the look
+     * (icon circle + headline + one line + optional action) never drifts.
+     */
+    fun bindEmptyState(
+        b: ViewEmptyStateBinding,
+        icon: Int,
+        title: String,
+        sub: String = "",
+        actionLabel: String = "",
+        onAction: (() -> Unit)? = null
+    ) {
+        b.emptyIcon.setImageResource(icon)
+        b.emptyTitle.text = title
+        b.emptySub.text = sub
+        b.emptySub.visibility = if (sub.isBlank()) View.GONE else View.VISIBLE
+        if (actionLabel.isBlank() || onAction == null) {
+            b.emptyAction.visibility = View.GONE
+        } else {
+            b.emptyAction.visibility = View.VISIBLE
+            b.emptyAction.text = actionLabel
+            b.emptyAction.setOnClickListener { onAction() }
+            // The action may be bound after the screen-wide motion sweep,
+            // so give it the press feedback explicitly.
+            Motion.pressable(b.emptyAction)
+        }
+    }
+
     /** True when the user/system allows animations (animator duration scale > 0). */
-    fun animationsEnabled(context: Context): Boolean = try {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f
-        ) > 0f
+    fun animationsEnabled(context: Context): Boolean {
+        val systemOk = try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) > 0f
+        } catch (_: Throwable) {
+            true
+        }
+        if (!systemOk) return false
+        // In-app «تقليل الحركة» (settings) wins over everything else.
+        return try {
+            !LocalStore(context).isReducedMotion()
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    /** Tactile press feedback toggle (settings; default on). */
+    fun pressHapticsEnabled(context: Context): Boolean = try {
+        LocalStore(context).isPressHapticsEnabled()
     } catch (_: Throwable) {
         true
     }

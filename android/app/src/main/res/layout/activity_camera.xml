@@ -5,10 +5,26 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
+    <!-- The compatible (TextureView) mode keeps the preview visible on
+         devices where the SurfaceView mode stays black. -->
     <androidx.camera.view.PreviewView
         android:id="@+id/cameraPreview"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        android:background="#100B18"
+        android:clipToOutline="true"
+        android:outlineProvider="background"
+        app:implementationMode="compatible"
+        app:scaleType="fillCenter" />
+
+    <TextView
+        android:id="@+id/tvCamLoading"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:text="جاري تشغيل الكاميرا… 📸"
+        android:textColor="#FFFFFF"
+        android:textSize="15sp" />
 
     <ImageView
         android:id="@+id/imgCaptured"
@@ -18,21 +34,41 @@
         android:scaleType="centerCrop"
         android:visibility="gone" />
 
+    <!-- Bright full-screen flash for the front camera (Snapchat-style). -->
+    <View
+        android:id="@+id/viewScreenFlash"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#FFFFFF"
+        android:clickable="false"
+        android:visibility="gone" />
+
+    <!-- Violet frame stays visible in live view and in the captured-photo preview. -->
+    <View
+        android:id="@+id/camNeonFrame"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_margin="8dp"
+        android:background="@drawable/bg_camera_frame_outline"
+        android:clickable="false" />
+
     <!-- top controls -->
     <LinearLayout
+        android:id="@+id/camTopRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="10dp"
-        android:paddingTop="36dp">
+        android:paddingTop="10dp"
+        android:background="@drawable/bg_camera_top_scrim">
 
         <ImageButton
             android:id="@+id/btnCamClose"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="@drawable/bg_camera_control_circle"
             android:contentDescription="إغلاق"
             android:padding="10dp"
             android:src="@drawable/ic_close" />
@@ -44,20 +80,25 @@
 
         <TextView
             android:id="@+id/btnCamFlash"
-            android:layout_width="wrap_content"
+            android:layout_width="46dp"
             android:layout_height="46dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_camera_control_circle"
+            android:contentDescription="فلاش أمامي أو كشاف خلفي"
             android:gravity="center"
-            android:paddingHorizontal="12dp"
             android:text="⚡"
+            android:textColor="#FFE27B"
             android:textSize="20sp" />
 
         <TextView
             android:id="@+id/btnCamFlip"
-            android:layout_width="wrap_content"
+            android:layout_width="46dp"
             android:layout_height="46dp"
+            android:background="@drawable/bg_camera_control_circle"
+            android:contentDescription="تبديل الكاميرا"
             android:gravity="center"
-            android:paddingHorizontal="12dp"
             android:text="🔄"
+            android:textColor="#E9D8FF"
             android:textSize="20sp" />
     </LinearLayout>
 
@@ -69,7 +110,9 @@
         android:layout_gravity="bottom"
         android:gravity="center"
         android:orientation="vertical"
-        android:paddingBottom="34dp">
+        android:paddingTop="18dp"
+        android:paddingBottom="12dp"
+        android:background="@drawable/bg_camera_bottom_panel">
 
         <View
             android:id="@+id/btnCapture"
@@ -93,8 +136,9 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:orientation="horizontal"
+        android:background="@drawable/bg_camera_bottom_panel"
         android:paddingHorizontal="20dp"
-        android:paddingBottom="34dp"
+        android:paddingBottom="12dp"
         android:visibility="gone">
 
         <com.google.android.material.button.MaterialButton
@@ -105,14 +149,19 @@
             android:layout_marginEnd="10dp"
             android:layout_weight="1"
             android:text="↩️ صوّر تاني"
-            android:textColor="#FFFFFF"
-            app:strokeColor="#FFFFFF" />
+            android:textColor="#E9D4FF"
+            app:backgroundTint="#241A39"
+            app:strokeColor="#A855F7" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCamUse"
             android:layout_width="0dp"
             android:layout_height="54dp"
             android:layout_weight="1"
-            android:text="✓ استخدام الصورة" />
+            android:text="✓ استخدام الصورة"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            app:backgroundTint="#8B35E8"
+            app:cornerRadius="18dp" />
     </LinearLayout>
 </FrameLayout>

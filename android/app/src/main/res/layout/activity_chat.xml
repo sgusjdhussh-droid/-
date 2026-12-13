@@ -31,28 +31,29 @@
             android:padding="9dp"
             android:src="@drawable/ic_back" />
 
-        <!-- Avatar with online dot -->
+        <!-- Avatar with online dot (the frame is exactly as big as the
+             picture inside it, so nothing overlaps the back button) -->
         <FrameLayout
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:layout_marginStart="2dp">
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="4dp">
 
             <TextView
                 android:id="@+id/tvPartnerAvatar"
-                android:layout_width="52dp"
-                android:layout_height="52dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:layout_gravity="center"
                 android:background="@drawable/bg_avatar_circle"
                 android:gravity="center"
                 android:text="و"
                 android:textColor="#FFFFFF"
-                android:textSize="22sp"
+                android:textSize="19sp"
                 android:textStyle="bold" />
 
             <com.google.android.material.imageview.ShapeableImageView
                 android:id="@+id/imgPartnerAvatar"
-                android:layout_width="52dp"
-                android:layout_height="52dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:layout_gravity="center"
                 android:contentDescription="الصورة الشخصية"
                 android:scaleType="centerCrop"
@@ -61,8 +62,8 @@
 
             <View
                 android:id="@+id/viewOnlineDot"
-                android:layout_width="13dp"
-                android:layout_height="13dp"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
                 android:layout_gravity="bottom|end"
                 android:background="@drawable/bg_online_dot"
                 android:visibility="gone" />
@@ -96,9 +97,26 @@
                 android:text="جاري الاتصال..."
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
+
+            <!-- The states of this person, as little clouds rising
+                 out of their picture under their name. -->
+            <com.wesal.chat.StatusBubbleView
+                android:id="@+id/partnerStatusBubbles"
+                android:layout_width="match_parent"
+                android:layout_height="24dp"
+                android:visibility="gone" />
         </LinearLayout>
 
         <!-- Search stays visible; share/info lives in the menu and on the title tap. -->
+        <ImageButton
+            android:id="@+id/btnCall"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="مكالمة صوتية"
+            android:padding="8dp"
+            android:src="@drawable/ic_call" />
+
         <ImageButton
             android:id="@+id/btnSearch"
             android:layout_width="48dp"
@@ -225,6 +243,20 @@
             app:cornerRadius="10dp" />
     </LinearLayout>
 
+    <!-- "This person blocked you" strip -->
+    <TextView
+        android:id="@+id/tvBlockedMeBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#8A2A2A"
+        android:gravity="center"
+        android:paddingVertical="6dp"
+        android:text="🚫 الشخص ده حظرك — مش هيقدر يبعتلك ولا يرد عليك"
+        android:textColor="#FFFFFF"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <!-- Offline/Error strip -->
     <TextView
         android:id="@+id/tvOfflineBar"
@@ -238,6 +270,42 @@
         android:textSize="12sp"
         android:textStyle="bold"
         android:visibility="gone" />
+
+    <!-- Pinned message bar -->
+    <LinearLayout
+        android:id="@+id/pinnedBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/bg_banner"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="📌"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/tvPinnedText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
+        <ImageButton
+            android:id="@+id/btnUnpin"
+            style="@style/Widget.Wesal.IconButton"
+            android:contentDescription="إلغاء التثبيت"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
 
     <!-- Messages Area -->
     <FrameLayout
@@ -358,6 +426,19 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- «رد مطوّل» (FocusReply) pinned context strip -->
+    <TextView
+        android:id="@+id/tvFocusContext"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/bg_surface"
+        android:maxLines="2"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="6dp"
+        android:textColor="@color/text_secondary"
+        android:textSize="12.5sp"
+        android:visibility="gone" />
+
     <!-- Reply Preview Bar -->
     <LinearLayout
         android:id="@+id/replyBar"
@@ -420,42 +501,6 @@
         android:textSize="14sp"
         android:visibility="gone" />
 
-    <!-- Pinned message bar -->
-    <LinearLayout
-        android:id="@+id/pinnedBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/bg_banner"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="8dp"
-        android:visibility="gone">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="📌"
-            android:textSize="15sp" />
-
-        <TextView
-            android:id="@+id/tvPinnedText"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp" />
-
-        <ImageButton
-            android:id="@+id/btnUnpin"
-            style="@style/Widget.Wesal.IconButton"
-            android:contentDescription="إلغاء التثبيت"
-            android:src="@drawable/ic_close" />
-    </LinearLayout>
-
     <!-- Persistent AI companion state -->
     <LinearLayout
         android:id="@+id/aiCompanionBar"
@@ -505,6 +550,23 @@
         android:textStyle="bold"
         android:visibility="gone" />
 
+    <!-- Reply suggestions: built on the device, nothing leaves the phone -->
+    <HorizontalScrollView
+        android:id="@+id/suggestionScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="10dp"
+        android:paddingBottom="5dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/suggestionRow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
     <!-- Composer Container (Normal + Voice Recording Bar) -->
     <FrameLayout
         android:id="@+id/composerWrapper"
@@ -533,7 +595,7 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_composer_input"
                 android:gravity="bottom"
-                android:minHeight="48dp"
+                android:minHeight="56dp"
                 android:orientation="horizontal"
                 android:paddingHorizontal="8dp"
                 android:paddingVertical="4dp">
@@ -549,23 +611,14 @@
                     android:hint="اكتب رسالة..."
                     android:inputType="textMultiLine|textCapSentences"
                     android:maxLength="4000"
-                    android:maxLines="5"
-                    android:minHeight="38dp"
+                    android:maxLines="6"
+                    android:minHeight="42dp"
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="6dp"
                     android:textAlignment="viewStart"
                     android:textColor="@color/text_primary"
                     android:textColorHint="@color/text_secondary"
                     android:textSize="15.5sp" />
-
-                <ImageButton
-                    android:id="@+id/btnSticker"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="استيكرات"
-                    android:padding="8dp"
-                    android:src="@drawable/ic_sticker" />
 
                 <ImageButton
                     android:id="@+id/btnAttachImage"
@@ -577,6 +630,8 @@
                     android:src="@drawable/ic_attach" />
             </LinearLayout>
 
+            <!-- AI is a group-only affordance: a private chat has no
+                 AI button next to the send/pin controls. -->
             <ImageButton
                 android:id="@+id/btnComposerAi"
                 android:layout_width="48dp"
@@ -585,7 +640,8 @@
                 android:background="@drawable/bg_icon_circle"
                 android:contentDescription="اسأل وصال AI"
                 android:padding="9dp"
-                android:src="@drawable/ic_ai" />
+                android:src="@drawable/ic_ai"
+                android:visibility="gone" />
 
             <ImageButton
                 android:id="@+id/btnSendOrMic"

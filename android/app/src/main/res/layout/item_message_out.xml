@@ -11,7 +11,7 @@
     android:orientation="vertical"
     android:paddingStart="2dp"
     android:paddingEnd="54dp"
-    android:paddingVertical="2.5dp">
+    android:paddingVertical="5dp">
 
     <LinearLayout
         android:id="@+id/bubble"
@@ -69,18 +69,39 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Image attachment -->
-        <com.google.android.material.imageview.ShapeableImageView
-            android:id="@+id/ivPhoto"
+        <!-- Image attachment (with the sending bar on top of it) -->
+        <FrameLayout
+            android:id="@+id/photoBox"
             android:layout_width="230dp"
             android:layout_height="wrap_content"
             android:layout_marginBottom="4dp"
-            android:adjustViewBounds="true"
-            android:contentDescription="صورة"
-            android:maxHeight="290dp"
-            android:scaleType="centerCrop"
-            android:visibility="gone"
-            app:shapeAppearanceOverlay="@style/Shape.Wesal.ChatImage" />
+            android:visibility="gone">
+
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/ivPhoto"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:adjustViewBounds="true"
+                android:contentDescription="صورة"
+                android:maxHeight="290dp"
+                android:scaleType="centerCrop"
+                android:visibility="gone"
+                app:shapeAppearanceOverlay="@style/Shape.Wesal.ChatImage" />
+
+            <!-- The little play mark on a video. -->
+            <TextView
+                android:id="@+id/tvVideoMark"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_circle_brand"
+                android:gravity="center"
+                android:text="▶"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:visibility="gone" />
+        </FrameLayout>
+
 
         <!-- Voice note player -->
         <LinearLayout
@@ -210,6 +231,13 @@
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
+            <SeekBar
+                android:id="@+id/sbMusic"
+                android:layout_width="250dp"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:visibility="gone" />
+
 
         <!-- Poll card -->
         <LinearLayout
@@ -225,12 +253,24 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:autoLink="web"
-            android:lineSpacingExtra="2dp"
+            android:lineSpacingExtra="3dp"
             android:linksClickable="true"
             android:textAlignment="viewStart"
             android:textColor="@color/text_on_bubble_out"
             android:textColorLink="@color/status_read"
             android:textSize="15.5sp" />
+
+        <!-- Read-more toggle for long messages -->
+        <TextView
+            android:id="@+id/tvExpand"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:text="المزيد ▼"
+            android:textColor="@color/status_read"
+            android:textSize="12.5sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <!-- Time + Status row -->
         <LinearLayout
@@ -258,6 +298,17 @@
                 android:textColor="@color/text_on_bubble_out_meta"
                 android:textSize="11.5sp"
                 android:textStyle="bold" />
+
+            <!-- 👁 how many people opened this message (server truth) -->
+            <TextView
+                android:id="@+id/tvViews"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:text="👁 0"
+                android:textColor="@color/text_on_bubble_out_meta"
+                android:textSize="10.5sp"
+                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 
@@ -287,5 +338,19 @@
         android:paddingVertical="2dp"
         android:textColor="@color/text_primary"
         android:textSize="13sp"
+        android:visibility="gone" />
+    <!-- Thread badge («الخيط»): root reply count / in-thread search hit -->
+    <TextView
+        android:id="@+id/tvThread"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:layout_marginStart="10dp"
+        android:background="@drawable/bg_reaction_pill"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="3dp"
+        android:textColor="@color/brand_primary"
+        android:textSize="12sp"
+        android:textStyle="bold"
         android:visibility="gone" />
 </LinearLayout>

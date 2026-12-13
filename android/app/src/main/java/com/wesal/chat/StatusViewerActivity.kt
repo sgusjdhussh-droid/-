@@ -12,11 +12,18 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.view.updateLayoutParams
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.wesal.chat.databinding.ActivityStatusViewerBinding
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -27,10 +34,12 @@ class StatusViewerActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityStatusViewerBinding
     private lateinit var store: LocalStore
+    private lateinit var musicPanel: StatusMusicPanelController
     private var owner: OwnerStatuses? = null
     private var index: Int = 0
     private val handler = Handler(Looper.getMainLooper())
     private var progressAnimator: ValueAnimator? = null
+    private var statusVideoPlayer: ExoPlayer? = null
     private var segmentFills: List<View> = emptyList()
 
     private val advanceRunnable = Runnable { next() }
@@ -41,22 +50,84 @@ class StatusViewerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setTheme(WesalTheme.themeRes(this))
         b = ActivityStatusViewerBinding.inflate(layoutInflater)
+        // The status itself stays edge to edge (it is a photo or a
+        // video): only the controls move away from the system bars.
+        MediaInsets.edgeToEdge(this, canvas = 0xFF0B0814.toInt())
         setContentView(b.root)
+        applyControlInsets()
+        Motion.pressAll(b.root)
         store = LocalStore(this)
 
         val ownerHash = intent.getStringExtra(EXTRA_OWNER_HASH).orEmpty()
         owner = StatusRepository.ownerByHash(ownerHash)
         val current = owner
         if (current == null || current.items.isEmpty()) {
-            finish()
+            // The list of statuses can be empty when the screen was
+            // opened straight from a chat (or after the cache was
+            // dropped) — then we fetch it once before giving up.
+            if (ownerHash.isNotBlank()) {
+                lifecycleScope.launch {
+                    val refreshed = StatusRepository.refresh(store)
+                    val again = StatusRepository.ownerByHash(ownerHash)
+                        ?: refreshed.owners.firstOrNull { it.ownerHash == ownerHash }
+                    if (again == null || again.items.isEmpty()) {
+                        finish()
+                    } else {
+                        owner = again
+                        startWatching(again)
+                    }
+                }
+            } else {
+                finish()
+            }
             return
+        }
+        startWatching(current)
+    }
+
+    /** The common part: the segments, the name and the first status. */
+    private fun startWatching(current: OwnerStatuses) {
+        AudioPlayerEngine.init(this)
+        AudioPlayerEngine.onPlaybackError = { reason ->
+            Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+        }
+
+        musicPanel = StatusMusicPanelController(
+            host = this,
+            panel = b.statusMusicPanel,
+            badge = b.statusMusicBadge,
+            badgeLabel = b.tvMusicBadgeLabel,
+            btnPlay = b.btnMusicPlay,
+            titleView = b.tvMusicTitle,
+            artistView = b.tvMusicArtist,
+            artworkView = b.ivMusicArt,
+            barsView = b.musicBars,
+            progressView = b.musicProgress,
+            btnHide = b.btnMusicHide
+        )
+        // Tapping the ♪ badge opens the player from the top; tapping it
+        // again puts it away and stops the song. The badge can also be
+        // dragged out of the way, and the ✕ hides it for good.
+        b.statusMusicBadge.setOnClickListener { musicPanel.toggle() }
+        musicPanel.installMovableBadge()
+        b.btnMusicHide.setOnClickListener { musicPanel.hideBadge() }
+        b.btnMusicPlay.setOnClickListener { musicPanel.togglePlayback() }
+        musicPanel.onPanelStateChanged = { expanded ->
+            // While the player is open the status waits: the song, not
+            // the timer, decides how long it stays on screen.
+            if (expanded) pauseAutoAdvance() else resumeAutoAdvance()
+        }
+
+        AudioPlayerEngine.listener = object : AudioPlayerEngine.Listener {
+            override fun onPlaybackChanged() {
+                musicPanel.syncPlayback()
+            }
         }
 
         if (!current.mine) store.markStatusOwnerSeen(current.ownerHash)
         buildSegments(current.items.size)
-        b.tvViewerName.text = if (current.mine) "حالتك" else current.ownerName
-        UiKit.avatarGradient(b.tvViewerAvatar, current.ownerHash)
-        b.tvViewerAvatar.text = current.ownerName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
+        b.tvViewerName.text = if (current.mine) "حالتك" else store.getCustomName(current.ownerHash).trim().ifBlank { current.ownerName }
+        bindOwnerAvatar(current)
         b.zoneNext.setOnClickListener { next() }
         b.zonePrev.setOnClickListener { prev() }
         b.btnStatusMenu.setOnClickListener { showStatusMenu() }
@@ -66,6 +137,81 @@ class StatusViewerActivity : AppCompatActivity() {
 
         loadSocial(current)
         showAt(0)
+    }
+
+    /** Shows the real profile photo in the status header when available. */
+    private fun bindOwnerAvatar(current: OwnerStatuses) {
+        val name = current.ownerName.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "و"
+        val bitmap = if (current.mine && store.hasProfilePhoto()) {
+            runCatching { android.graphics.BitmapFactory.decodeFile(store.profilePhotoFile().absolutePath) }.getOrNull()
+        } else {
+            store.avatarBitmap(current.ownerHash)
+        }
+        if (bitmap == null) {
+            b.tvViewerAvatar.text = name
+            UiKit.avatarGradient(b.tvViewerAvatar, current.ownerHash)
+            return
+        }
+        b.tvViewerAvatar.text = ""
+        b.tvViewerAvatar.background = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
+            .create(resources, bitmap).apply { isCircular = true }
+    }
+
+    /**
+     * The media fills the screen; the buttons around it must not hide
+     * under the status bar or the gesture bar.
+     */
+    private fun applyControlInsets() {
+        val captionMargin =
+            (b.tvStatusCaption.layoutParams as? FrameLayout.LayoutParams)?.bottomMargin ?: 0
+        val playMargin =
+            (b.btnVoicePlay.layoutParams as? FrameLayout.LayoutParams)?.bottomMargin ?: 0
+        val badgeMargin =
+            (b.statusMusicBadge.layoutParams as? FrameLayout.LayoutParams)?.bottomMargin ?: 0
+        val musicMargin =
+            (b.statusMusicPanel.layoutParams as? FrameLayout.LayoutParams)?.topMargin ?: 0
+        val topPad = b.statusTopBar.paddingTop
+        val topPadStart = b.statusTopBar.paddingLeft
+        val topPadEnd = b.statusTopBar.paddingRight
+        val actionsPadBottom = b.statusActionsBar.paddingBottom
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(b.statusRoot) { _, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            val cutout =
+                insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            val top = MediaInsets.topOffset(bars.top, cutout.top)
+            val bottom = MediaInsets.bottomOffset(bars.bottom, cutout.bottom)
+            // In landscape the notch sits on a side: the bar steps
+            // aside from it as well.
+            val side = MediaInsets.sideOffset(cutout.left, cutout.right)
+            b.statusTopBar.setPadding(
+                topPadStart + side,
+                topPad + top,
+                topPadEnd + side,
+                b.statusTopBar.paddingBottom
+            )
+            b.statusMusicPanel.updateLayoutParams<FrameLayout.LayoutParams> {
+                topMargin = MediaInsets.controlMargin(musicMargin, top)
+            }
+            // The bottom bar keeps its background down to the edge of
+            // the screen, and only its buttons move up.
+            b.statusActionsBar.setPadding(
+                b.statusActionsBar.paddingLeft,
+                b.statusActionsBar.paddingTop,
+                b.statusActionsBar.paddingRight,
+                actionsPadBottom + bottom
+            )
+            b.tvStatusCaption.updateLayoutParams<FrameLayout.LayoutParams> {
+                bottomMargin = MediaInsets.controlMargin(captionMargin, bottom)
+            }
+            b.btnVoicePlay.updateLayoutParams<FrameLayout.LayoutParams> {
+                bottomMargin = MediaInsets.controlMargin(playMargin, bottom)
+            }
+            b.statusMusicBadge.updateLayoutParams<FrameLayout.LayoutParams> {
+                bottomMargin = MediaInsets.controlMargin(badgeMargin, bottom)
+            }
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(b.statusRoot)
     }
 
     private fun buildSegments(count: Int) {
@@ -97,12 +243,15 @@ class StatusViewerActivity : AppCompatActivity() {
             return
         }
         index = i
+        AudioPlayerEngine.stopAll()
         val bundle = current.items[i]
         val content = bundle.content
 
         handler.removeCallbacks(advanceRunnable)
         progressAnimator?.cancel()
-        b.vvStatus.stopPlayback()
+        statusVideoPlayer?.release()
+        statusVideoPlayer = null
+        b.vvStatus.player = null
 
         for ((idx, fill) in segmentFills.withIndex()) {
             fill.layoutParams = fill.layoutParams.apply {
@@ -117,20 +266,21 @@ class StatusViewerActivity : AppCompatActivity() {
         b.vvStatus.visibility = View.GONE
         b.tvStatusText.visibility = View.GONE
         b.bgStatusGradient.visibility = View.GONE
-        b.btnMusic.visibility = View.GONE
         b.tvStatusCaption.visibility = View.GONE
+        b.btnVoicePlay.visibility = View.GONE
 
         applySocial(bundle)
         recordView(bundle)
 
-        b.tvViewerTime.text = "⏳ بتنتهي ${TimeFormatter.formatRoomListTime(bundle.post.expiresAtMs)} • ${TimeFormatter.formatRoomListTime(bundle.post.createdAtMs)}"
-        b.btnMusic.setOnClickListener {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content.musicUrl)))
-            } catch (_: Throwable) {
-                Toast.makeText(this, "تعذر فتح الرابط", Toast.LENGTH_SHORT).show()
-            }
-        }
+        // Only WHEN it was posted — the lifetime is the server's
+        // business, the user does not need a countdown.
+        b.tvViewerTime.text = "📅 ${TimeFormatter.formatRoomListTime(bundle.post.createdAtMs)}"
+        // The song of this status (if any) rides with the media.
+        musicPanel.bind(content, "status_" + bundle.post.id)
+        // A status that carries a song IS a music clip: it starts
+        // playing by itself. The player panel stays closed — the badge
+        // is there for the user who wants the controls.
+        musicPanel.autoPlay()
 
         when (content.kind) {
             "photo" -> {
@@ -143,7 +293,21 @@ class StatusViewerActivity : AppCompatActivity() {
                     b.ivStatusMedia.setImageBitmap(bmp)
                     b.ivStatusMedia.visibility = View.VISIBLE
                 }
-                startProgress(5_000L)
+                // Tapping the picture opens it full screen, where it can
+                // be zoomed and dragged with two fingers — a face or a
+                // number in a small status photo is unreadable otherwise.
+                b.ivStatusMedia.setOnClickListener { openZoomedPhoto(content) }
+                b.ivStatusMedia.isClickable = true
+                // A photo without a soundtrack lasts four seconds. When a
+                // track is attached, keep this same photo/status active for
+                // the whole rights-holder preview instead of advancing away
+                // while its audio is still playing.
+                val photoDuration = if (StatusMusic.trackOf(content) != null) {
+                    StatusMusic.dwellMs(content)
+                } else {
+                    4_000L
+                }
+                startProgress(photoDuration)
             }
             "video" -> {
                 if (content.text.isNotBlank()) {
@@ -155,27 +319,49 @@ class StatusViewerActivity : AppCompatActivity() {
                     val tmp = File.createTempFile("wesal_status", ".mp4", cacheDir)
                     tmp.writeBytes(bytes)
                     b.vvStatus.visibility = View.VISIBLE
-                    b.vvStatus.setVideoPath(tmp.absolutePath)
-                    b.vvStatus.setOnCompletionListener { next() }
-                    b.vvStatus.setOnPreparedListener { mp ->
-                        startProgress((mp.duration).toLong().coerceIn(1_000L, 120_000L))
-                        b.vvStatus.start()
-                    }
-                    b.vvStatus.setOnErrorListener { _, _, _ ->
-                        Toast.makeText(this, "تعذر تشغيل الفيديو", Toast.LENGTH_SHORT).show()
-                        next()
-                        true
-                    }
+                    b.vvStatus.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    val player = ExoPlayer.Builder(this).build()
+                    statusVideoPlayer = player
+                    b.vvStatus.player = player
+                    player.addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_READY) {
+                                val duration = player.duration
+                                if (duration > 0L) {
+                                    // Both the segment and auto-advance use the exact
+                                    // duration reported by the decoded media.
+                                    startProgress(duration, exactDuration = true)
+                                    player.play()
+                                }
+                            }
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            Toast.makeText(this@StatusViewerActivity, "تعذر تشغيل الفيديو", Toast.LENGTH_SHORT).show()
+                            next()
+                        }
+                    })
+                    player.setMediaItem(MediaItem.fromUri(Uri.fromFile(tmp)))
+                    player.prepare()
                 } catch (_: Throwable) {
                     next()
                 }
+            }
+            "voice" -> {
+                b.bgStatusGradient.visibility = View.VISIBLE
+                b.tvStatusText.visibility = View.VISIBLE
+                b.tvStatusText.text = content.text.ifBlank { "🎤" }
+                b.btnVoicePlay.visibility = View.VISIBLE
+                b.btnVoicePlay.setOnClickListener { playVoice(bundle) }
+                // The clip decides how long the status stays.
+                val seconds = content.durationSec.coerceIn(3, AppConfig.MAX_VOICE_SECONDS)
+                startProgress(seconds * 1000L)
             }
             "music" -> {
                 b.bgStatusGradient.visibility = View.VISIBLE
                 b.tvStatusText.visibility = View.VISIBLE
                 b.tvStatusText.text = content.text.ifBlank { "🎵" }
-                b.btnMusic.visibility = if (content.musicUrl.isNotBlank()) View.VISIBLE else View.GONE
-                startProgress(8_000L)
+                startProgress(StatusMusic.dwellMs(content))
             }
             else -> {
                 b.bgStatusGradient.visibility = View.VISIBLE
@@ -186,7 +372,26 @@ class StatusViewerActivity : AppCompatActivity() {
         }
     }
 
-    private fun startProgress(durationMs: Long) {
+    /** Plays the clip of a voice status inside the viewer. */
+    private fun playVoice(bundle: StatusBundle) {
+        val content = bundle.content
+        if (content.mediaBase64.isBlank()) {
+            Toast.makeText(this, "مفيش تسجيل في الحالة", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val bytes = try {
+            Base64.decode(content.mediaBase64, Base64.DEFAULT)
+        } catch (_: Throwable) {
+            null
+        }
+        if (bytes == null || bytes.isEmpty()) {
+            Toast.makeText(this, "تعذر تشغيل التسجيل", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AudioPlayerEngine.playBytes("voice_" + bundle.post.id, bytes, "m4a")
+    }
+
+    private fun startProgress(durationMs: Long, exactDuration: Boolean = false) {
         val fill = segmentFills.getOrNull(index) ?: return
         val segWidth = (fill.parent as? View)?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
         progressAnimator?.cancel()
@@ -200,7 +405,7 @@ class StatusViewerActivity : AppCompatActivity() {
             start()
         }
         handler.removeCallbacks(advanceRunnable)
-        if (!UiKit.animationsEnabled(this)) {
+        if (!exactDuration && !UiKit.animationsEnabled(this)) {
             // Reduced motion: no auto-advance pressure, longer dwell
             handler.postDelayed(advanceRunnable, durationMs + 4_000L)
         } else {
@@ -211,6 +416,23 @@ class StatusViewerActivity : AppCompatActivity() {
     private fun next() {
         val current = owner ?: return
         if (index + 1 >= current.items.size) finish() else showAt(index + 1)
+    }
+
+    /** The music player is open: the status waits for the user. */
+    private fun pauseAutoAdvance() {
+        handler.removeCallbacks(advanceRunnable)
+        progressAnimator?.pause()
+    }
+
+    /** The player closed: the status carries on from where it stopped. */
+    private fun resumeAutoAdvance() {
+        val anim = progressAnimator ?: return
+        val total = anim.duration
+        val elapsed = anim.currentPlayTime
+        try { anim.resume() } catch (_: Throwable) {
+        }
+        handler.removeCallbacks(advanceRunnable)
+        handler.postDelayed(advanceRunnable, (total - elapsed).coerceAtLeast(800L))
     }
 
     private fun prev() {
@@ -245,6 +467,49 @@ class StatusViewerActivity : AppCompatActivity() {
         b.btnStatusReply.text = if (current.mine) "💬 الردود" else "💬 رد"
     }
 
+    /**
+     * Opens the picture of the status full screen, where it can be
+     * zoomed in and dragged around.
+     *
+     * The status itself is small on the phone: a face, a number or a
+     * line of text in a photo is not readable there. The zoom viewer
+     * (the same one the chats use) is already written and already
+     * knows how to pinch, double-tap and fit the picture to the
+     * screen.
+     */
+    private fun openZoomedPhoto(content: StatusContent) {
+        if (content.mediaBase64.isBlank()) return
+        // The status waits while the picture is being looked at.
+        pauseAutoAdvance()
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                try {
+                    val bytes = Base64.decode(content.mediaBase64, Base64.DEFAULT)
+                    if (bytes.isEmpty()) {
+                        null
+                    } else {
+                        val out = File(cacheDir, "status_zoom_${content.mediaBase64.length}.jpg")
+                        out.writeBytes(bytes)
+                        out
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (file == null) {
+                Toast.makeText(this@StatusViewerActivity, "تعذر فتح الصورة", Toast.LENGTH_SHORT).show()
+                resumeAutoAdvance()
+                return@launch
+            }
+            val meta = content.text.takeIf { it.isNotBlank() } ?: "حالة"
+            startActivity(
+                Intent(this@StatusViewerActivity, ImageViewerActivity::class.java)
+                    .putExtra(ImageViewerActivity.EXTRA_IMAGE_PATH, file.absolutePath)
+                    .putExtra(ImageViewerActivity.EXTRA_META, meta)
+            )
+        }
+    }
+
     private fun recordView(bundle: StatusBundle) {
         val current = owner ?: return
         if (current.mine || !store.isPhoneRegistered()) return
@@ -265,6 +530,12 @@ class StatusViewerActivity : AppCompatActivity() {
             Toast.makeText(this, "سجّل برقم هاتفك الأول", Toast.LENGTH_SHORT).show()
             return
         }
+        // Your own status is not one of your fans: the server refuses
+        // it too (`own_status`), and here the heart simply never pops.
+        if (current.mine) {
+            Toast.makeText(this, "لايع على حالتك بنفسك 🙂", Toast.LENGTH_SHORT).show()
+            return
+        }
         // optimistic heart pop + floating hearts (the pamper moment)
         UiKit.pop(b.btnStatusLike)
         spawnFloatingHearts()
@@ -276,6 +547,8 @@ class StatusViewerActivity : AppCompatActivity() {
                     likedByMe = res.data.likedByMe, likes = res.data.likes, views = res.data.views
                 )
                 applySocial(bundle)
+            } else if (res is ApiResult.Error && res.code == "own_status") {
+                Toast.makeText(this@StatusViewerActivity, "لايع على حالتك بنفسك 🙂", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -332,6 +605,43 @@ class StatusViewerActivity : AppCompatActivity() {
                 finish()
             } else {
                 Toast.makeText(this@StatusViewerActivity, "تعذر فتح المحادثة — اتأكد من الإنترنت", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /**
+     * Hands the status (with its song) over to a person: it lands in
+     * the chat as the message it really is.
+     */
+    private fun shareStatusToPerson() {
+        val current = owner ?: return
+        val bundle = current.items.getOrNull(index) ?: return
+        val content = bundle.content
+        StatusShare.pickPerson(this) { user ->
+            lifecycleScope.launch {
+                val file = StatusShare.writePayload(this@StatusViewerActivity, content)
+                if (file == null) {
+                    Toast.makeText(
+                        this@StatusViewerActivity,
+                        "تعذر تجهيز الحالة للإرسال",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@launch
+                }
+                val roomHash = DmLauncher.ensureDmRoom(store, user, user.displayName)
+                if (roomHash == null) {
+                    Toast.makeText(
+                        this@StatusViewerActivity,
+                        "تعذر فتح المحادثة — اتأكد من الإنترنت",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                startActivity(
+                    Intent(this@StatusViewerActivity, ChatActivity::class.java)
+                        .putExtra(ChatActivity.EXTRA_ROOM_HASH, roomHash)
+                        .putExtra(ChatActivity.EXTRA_SHARE_STATUS_PATH, file.absolutePath)
+                )
             }
         }
     }
@@ -429,10 +739,12 @@ class StatusViewerActivity : AppCompatActivity() {
         val popup = android.widget.PopupMenu(this, b.btnStatusMenu)
         if (current.mine) {
             popup.menu.add(0, 1, 0, "👁 مين شاف حالتي واللايكات")
-            popup.menu.add(0, 2, 1, "🗑 حذف الحالة")
+            popup.menu.add(0, 5, 1, "📤 ابعت الحالة لصاحب")
+            popup.menu.add(0, 2, 2, "🗑 حذف الحالة")
         } else {
             popup.menu.add(0, 3, 0, "❤️ لايك")
             popup.menu.add(0, 4, 1, "💬 رد على الحالة")
+            popup.menu.add(0, 5, 2, "📤 ابعت الحالة لصاحب")
         }
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -440,6 +752,7 @@ class StatusViewerActivity : AppCompatActivity() {
                 2 -> deleteCurrent()
                 3 -> toggleLike()
                 4 -> replyToStatus()
+                5 -> shareStatusToPerson()
             }
             true
         }
@@ -471,17 +784,32 @@ class StatusViewerActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Coming back from the zoom viewer: the status carries on from
+        // where it stopped. The player being open is the one reason to
+        // stay paused.
+        if (::musicPanel.isInitialized && musicPanel.expanded) return
+        if (statusVideoPlayer?.playbackState == Player.STATE_READY) statusVideoPlayer?.play()
+        resumeAutoAdvance()
+    }
+
     override fun onPause() {
         handler.removeCallbacks(advanceRunnable)
         progressAnimator?.pause()
-        try { if (b.vvStatus.isPlaying) b.vvStatus.pause() } catch (_: Throwable) {
-        }
+        statusVideoPlayer?.pause()
+        // Leaving the status puts the player away and stops the song.
+        if (::musicPanel.isInitialized) musicPanel.collapse()
         super.onPause()
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(advanceRunnable)
         progressAnimator?.cancel()
+        if (::musicPanel.isInitialized) musicPanel.collapse()
+        b.vvStatus.player = null
+        statusVideoPlayer?.release()
+        statusVideoPlayer = null
         super.onDestroy()
     }
 

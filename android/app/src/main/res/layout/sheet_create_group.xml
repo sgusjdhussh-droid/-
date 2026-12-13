@@ -23,6 +23,19 @@
         android:textColor="@color/text_secondary"
         android:textSize="12.5sp" />
 
+    <TextView
+        android:id="@+id/tvGroupSelectedCount"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_date_pill"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="7dp"
+        android:text="تم اختيار 0"
+        android:textColor="@color/brand_primary"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
     <com.google.android.material.textfield.TextInputLayout
         style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
         android:layout_width="match_parent"

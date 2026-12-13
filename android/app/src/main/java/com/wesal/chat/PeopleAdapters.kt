@@ -16,14 +16,25 @@ data class PersonRow(
     val avatarB64: String = "",
     val actionLabel: String? = null,
     val actionEnabled: Boolean = true,
-    val chatLabel: String? = "✉️ ابعت رسالة"
+    val chatLabel: String? = "✉️ ابعت رسالة",
+    /** A short extra line under the subtitle (the relationship score). */
+    val extra: String? = null
 )
 
 class PeopleAdapter(
     private val onAction: (PersonRow) -> Unit,
     private val onChat: (PersonRow) -> Unit,
-    private val onRowClick: (PersonRow) -> Unit = {}
+    private val onRowClick: (PersonRow) -> Unit = {},
+    /** A long press on the row — the place of the deeper actions. */
+    private val onRowLongClick: (PersonRow) -> Boolean = { false }
 ) : RecyclerView.Adapter<PeopleAdapter.VH>() {
+
+    companion object {
+        // Shared decoded-avatar cache (keyed by row id + image fingerprint):
+        // rows rebind on every data change, and decoding Base64 + JPEG per
+        // bind on the main thread was a real scroll-jank source.
+        private val avatarCache = android.util.LruCache<String, android.graphics.Bitmap>(96)
+    }
 
     var rows: List<PersonRow> = emptyList()
         set(value) {
@@ -43,12 +54,20 @@ class PeopleAdapter(
         val b = holder.b
         b.tvPersonName.text = row.title
         b.tvPersonSub.text = row.subtitle
+        if (row.extra.isNullOrBlank()) {
+            b.tvPersonExtra.visibility = View.GONE
+        } else {
+            b.tvPersonExtra.visibility = View.VISIBLE
+            b.tvPersonExtra.text = row.extra
+        }
         b.tvPersonAvatar.text = row.avatarLetter
         UiKit.avatarGradient(b.tvPersonAvatar, row.seed)
         val bmp = if (row.avatarB64.isNotBlank()) {
-            try {
+            val cacheKey = row.id + ":" + row.avatarB64.hashCode()
+            avatarCache.get(cacheKey) ?: try {
                 val bytes = android.util.Base64.decode(row.avatarB64, android.util.Base64.DEFAULT)
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?.also { avatarCache.put(cacheKey, it) }
             } catch (_: Throwable) {
                 null
             }
@@ -75,6 +94,13 @@ class PeopleAdapter(
             b.btnPersonChat.text = row.chatLabel
             b.btnPersonChat.setOnClickListener { onChat(row) }
         }
+        Motion.pressable(b.btnPersonAction)
+        Motion.pressable(b.btnPersonChat)
         b.root.setOnClickListener { onRowClick(row) }
+        b.root.setOnLongClickListener {
+            val handled = onRowLongClick(row)
+            if (handled) Motion.pop(b.root)
+            handled
+        }
     }
 }

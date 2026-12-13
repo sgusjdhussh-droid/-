@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Presence: typing/recording = burnt-orange disc with a pale core. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/pulse_typing" />
+            <stroke android:width="2dp" android:color="@color/bg_surface" />
+        </shape>
+    </item>
+    <item
+        android:width="5dp"
+        android:height="5dp"
+        android:gravity="center">
+        <shape android:shape="oval">
+            <solid android:color="#FFF6EC" />
+        </shape>
+    </item>
+</layer-list>

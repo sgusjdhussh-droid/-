@@ -1,0 +1,358 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The status editor: a photo (or video) + optional song + optional
+  caption + audience + send. The tool row sits at the TOP-RIGHT like
+  the reference screenshots (music, text, draw) and the caption and
+  send button sit at the bottom.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/editorRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0B0814">
+
+    <ImageView
+        android:id="@+id/ivEditorMedia"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="الحالة"
+        android:scaleType="centerCrop" />
+
+    <VideoView
+        android:id="@+id/vvEditorMedia"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="center"
+        android:visibility="gone" />
+
+    <!-- the shade that keeps the clock and the tools readable -->
+    <View
+        android:id="@+id/editorTopScrim"
+        android:layout_width="match_parent"
+        android:layout_height="150dp"
+        android:layout_gravity="top"
+        android:background="@drawable/bg_status_top_scrim" />
+
+    <!-- text overlays live here -->
+    <FrameLayout
+        android:id="@+id/overlayLayer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <LinearLayout
+        android:id="@+id/editorTopBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:paddingTop="14dp">
+
+        <ImageButton
+            android:id="@+id/btnEditorClose"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_icon_circle_dark"
+            android:contentDescription="إغلاق"
+            android:padding="10dp"
+            android:src="@drawable/ic_close_white" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/btnEditorMusic"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_icon_circle_dark"
+            android:contentDescription="أضف أغنية"
+            android:padding="11dp"
+            android:src="@drawable/ic_music_note" />
+
+        <TextView
+            android:id="@+id/btnEditorText"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_icon_circle_dark"
+            android:contentDescription="أضف نص"
+            android:gravity="center"
+            android:text="Aa"
+            android:textColor="#FFFFFF"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnEditorDraw"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_icon_circle_dark"
+            android:contentDescription="تعديل الصورة"
+            android:padding="11dp"
+            android:src="@drawable/ic_draw_white" />
+    </LinearLayout>
+
+    <!-- the song that will ride along with the status -->
+    <LinearLayout
+        android:id="@+id/musicChip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="14dp"
+        android:layout_marginBottom="196dp"
+        android:background="@drawable/bg_status_music_chip"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingTop="5dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="5dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/chipArtwork"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:contentDescription="صورة الأغنية"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ic_music_note" />
+
+        <TextView
+            android:id="@+id/chipText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="4dp"
+            android:maxWidth="190dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#FFFFFF"
+            android:textSize="12.5sp" />
+
+        <ImageButton
+            android:id="@+id/chipPlay"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="معاينة الأغنية"
+            android:padding="6dp"
+            android:src="@drawable/ic_play" />
+
+        <ImageButton
+            android:id="@+id/chipRemove"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="إزالة الأغنية"
+            android:padding="7dp"
+            android:src="@drawable/ic_close_white" />
+    </LinearLayout>
+
+    <!-- "edit with AI", right under the media like the reference -->
+    <LinearLayout
+        android:id="@+id/aiRow"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="136dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <ImageView
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:contentDescription=">"
+            android:rotation="180"
+            android:src="@drawable/ic_chevron_down_white" />
+
+        <TextView
+            android:id="@+id/btnEditAi"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_status_music_chip"
+            android:drawablePadding="8dp"
+            android:gravity="center_vertical"
+            android:minHeight="44dp"
+            android:paddingHorizontal="18dp"
+            android:text="✨ عدّل بالذكاء الاصطناعي"
+            android:textColor="#FFFFFF"
+            android:textSize="13.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- caption -->
+    <LinearLayout
+        android:id="@+id/captionBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginHorizontal="14dp"
+        android:layout_marginBottom="74dp"
+        android:background="@drawable/bg_editor_caption"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp">
+
+        <ImageView
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:contentDescription="صورة"
+            android:src="@drawable/ic_image_white" />
+
+        <EditText
+            android:id="@+id/etEditorCaption"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:background="@null"
+            android:hint="اكتب كلام على الحالة..."
+            android:importantForAutofill="no"
+            android:inputType="textCapSentences|textMultiLine"
+            android:maxLines="3"
+            android:minHeight="44dp"
+            android:paddingVertical="10dp"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#B3FFFFFF"
+            android:textSize="14.5sp" />
+
+        <TextView
+            android:id="@+id/btnCaptionSmaller"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_icon_circle_dark"
+            android:contentDescription="تصغير نص الحالة"
+            android:gravity="center"
+            android:text="A−"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnCaptionBigger"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_icon_circle_dark"
+            android:contentDescription="تكبير نص الحالة"
+            android:gravity="center"
+            android:text="A+"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- audience + send -->
+    <LinearLayout
+        android:id="@+id/editorBottomBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:paddingBottom="16dp">
+
+        <TextView
+            android:id="@+id/tvEditorAudience"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_editor_audience"
+            android:drawablePadding="6dp"
+            android:gravity="center_vertical"
+            android:minHeight="40dp"
+            android:paddingHorizontal="14dp"
+            android:text="🌍 كل الأصدقاء"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/btnEditorSend"
+            android:layout_width="58dp"
+            android:layout_height="58dp"
+            android:background="@drawable/bg_send_3d"
+            android:contentDescription="نشر الحالة"
+            android:padding="15dp"
+            android:src="@drawable/ic_send_white" />
+    </LinearLayout>
+
+    <!--
+      The publish state, over the picture:
+        - the bar is the REAL progress of the upload,
+        - "فشل" says so and offers a retry,
+        - "تم" says so and the screen closes.
+      Nothing here is a guess: the number comes from the bytes that
+      actually went out.
+    -->
+    <LinearLayout
+        android:id="@+id/publishOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#B3000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingHorizontal="32dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvPublishState"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="جاري النشر…"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <ProgressBar
+            android:id="@+id/pbPublish"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:max="100"
+            android:progress="0"
+            android:progressTint="#FFFFFF"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvPublishPercent"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="0%"
+            android:textColor="#E0FFFFFF"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnPublishRetry"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="46dp"
+            android:layout_marginTop="18dp"
+            android:text="↻ إعادة المحاولة"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:visibility="gone"
+            app:cornerRadius="14dp"
+            app:strokeColor="#FFFFFF"
+            app:strokeWidth="1.5dp" />
+    </LinearLayout>
+
+</FrameLayout>

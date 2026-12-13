@@ -40,6 +40,11 @@
 
     <color name="status_online">#22B573</color>
     <color name="status_typing">#7C3AED</color>
+    <!-- Paper & Ink presence: typing pulse is burnt orange, never ink. -->
+    <color name="pulse_typing">#CC6B1E</color>
+    <color name="pulse_away">#9A93A8</color>
+    <!-- The ink blot itself: deep ink blue. -->
+    <color name="ink_blue">#26324B</color>
     <color name="status_read">#53BDEB</color>
     <color name="status_warn">#D97706</color>
     <color name="bg_warn">#FEF3C7</color>

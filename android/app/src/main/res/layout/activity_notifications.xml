@@ -44,16 +44,12 @@
             android:orientation="vertical"
             android:padding="14dp">
 
-            <TextView
-                android:id="@+id/tvNotifEmpty"
+            <include
+                android:id="@+id/emptyNotif"
+                layout="@layout/view_empty_state"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="48dp"
-                android:gravity="center"
-                android:text="مفيش إشعارات جديدة 🔕\nطلبات الصداقة وتفاعلات حالتك هتظهر هنا"
-                android:textColor="@color/text_secondary"
-                android:textSize="14sp"
-                android:visibility="gone" />
+                />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

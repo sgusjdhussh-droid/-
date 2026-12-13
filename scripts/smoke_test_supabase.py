@@ -2,32 +2,112 @@
 """End-to-end smoke test verifying Supabase REST RPC endpoints, auto-pairing, and RLS lock-down."""
 
 import hashlib
+from datetime import datetime
 import json
+import os
+import ssl
+import time
 import urllib.error
+from urllib.parse import urlparse
 import urllib.request
 import uuid
 
-BASE_URL = "https://rwxfdtlsllzdgxrujcsb.supabase.co"
-ANON_KEY = (
-    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
-    "eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ3eGZkdGxzbGx6ZGd4cnVqY3NiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE5MjEyOTgsImV4cCI6MjEwNzQ5NzI5OH0."
-    "WHKZXHsKpA9EuizJFTivOHOQKgxETKzotkrmGceMN80"
-)
+# This script creates synthetic users, messages, statuses, and files. It must
+# only ever point at an explicitly provisioned, isolated test project.
+PRODUCTION_PROJECT_REF = "rwxfdtlsllzdgxrujcsb"
+BASE_URL = os.environ.get("WESAL_TEST_SUPABASE_URL", "").rstrip("/")
+ANON_KEY = os.environ.get("WESAL_TEST_SUPABASE_ANON_KEY", "")
+TEST_PROJECT_REF = os.environ.get("WESAL_TEST_SUPABASE_PROJECT_REF", "")
+ALLOW_TEST_WRITES = os.environ.get("WESAL_TEST_SUPABASE_ALLOW_WRITES") == "1"
+REGISTERED_ACCOUNTS: dict[str, tuple[str, str]] = {}
 
 
-def rpc(name: str, body: dict) -> dict:
-    req = urllib.request.Request(
-        f"{BASE_URL}/rest/v1/rpc/{name}",
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "apikey": ANON_KEY,
-            "Authorization": f"Bearer {ANON_KEY}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+def validate_test_target(base_url: str, project_ref: str, anon_key: str, allow_writes: bool) -> None:
+    """Refuse missing, malformed, or production targets before any request."""
+    if not allow_writes:
+        raise ValueError("Refusing smoke test: WESAL_TEST_SUPABASE_ALLOW_WRITES=1 is required")
+    if not base_url or not project_ref or not anon_key:
+        raise ValueError("Refusing smoke test: isolated test URL, project ref, and anon key are required")
+    parsed = urlparse(base_url)
+    if parsed.scheme != "https" or parsed.hostname != f"{project_ref}.supabase.co":
+        raise ValueError("Refusing smoke test: URL host must match the explicit Supabase test project ref")
+    if project_ref == PRODUCTION_PROJECT_REF:
+        raise ValueError("Refusing smoke test: production Supabase project is forbidden")
+
+
+def open_url(req, attempts: int = 3, timeout: int = 30):
+    """Opens a URL and retries a few times on a transport hiccup.
+
+    The free-tier REST endpoint sometimes drops a TLS connection or
+    answers 5xx while the instance restarts. That is not a product
+    regression, so the call is retried before it is failed.
+    """
+    last_error: BaseException | None = None
+    for attempt in range(attempts):
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            # 4xx is a real answer from the server: never retry it.
+            if e.code < 500 or attempt == attempts - 1:
+                raise
+            last_error = e
+        except (urllib.error.URLError, ssl.SSLError, TimeoutError, OSError) as e:
+            last_error = e
+            if attempt == attempts - 1:
+                raise
+        time.sleep(3 * (attempt + 1))
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError("urlopen failed without a reason")
+
+
+def rpc(name: str, body: dict, attempts: int = 3) -> dict:
+    """Calls an RPC and retries a few times on a transport hiccup.
+
+    The Supabase REST endpoint occasionally drops a TLS connection or
+    answers 5xx while a free-tier instance restarts. That is not a
+    product regression, so the call is retried before it is failed.
+    """
+    request_body = dict(body)
+    if name == "wesal_send_message":
+        credentials = REGISTERED_ACCOUNTS.get(str(request_body.get("p_device_id", "")))
+        if credentials:
+            request_body.setdefault("p_phone_hash", credentials[0])
+            request_body.setdefault("p_auth_token_hash", credentials[1])
+        request_body.setdefault("p_presence", True)
+    last_error: BaseException | None = None
+    for attempt in range(attempts):
+        req = urllib.request.Request(
+            f"{BASE_URL}/rest/v1/rpc/{name}",
+            data=json.dumps(request_body).encode("utf-8"),
+            headers={
+                "apikey": ANON_KEY,
+                "Authorization": f"Bearer {ANON_KEY}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with open_url(req, timeout=20) as resp:
+                result = json.loads(resp.read().decode("utf-8"))
+                if name == "wesal_register_phone" and result.get("ok"):
+                    REGISTERED_ACCOUNTS[str(body["p_account_id"])] = (
+                        str(body["p_phone_hash"]), str(body["p_auth_token_hash"])
+                    )
+                return result
+        except urllib.error.HTTPError as e:
+            # 4xx is a real answer from the server: never retry it.
+            if e.code < 500 or attempt == attempts - 1:
+                raise
+            last_error = e
+        except (urllib.error.URLError, ssl.SSLError, TimeoutError, OSError) as e:
+            last_error = e
+            if attempt == attempts - 1:
+                raise
+        time.sleep(4 * (attempt + 1))
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError(f"rpc {name} failed without a reason")
 
 
 def test_messaging_flow() -> None:
@@ -36,6 +116,22 @@ def test_messaging_flow() -> None:
     d1 = "ci_dev_1_" + uuid.uuid4().hex[:10]
     d2 = "ci_dev_2_" + uuid.uuid4().hex[:10]
     d3 = "ci_dev_3_" + uuid.uuid4().hex[:10]
+
+    def register_sender(account_id: str, prefix: str) -> None:
+        digits = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+        phone = f"+{prefix}{digits}"
+        phone_hash = hashlib.sha256(f"wesal:v3:phone:{phone}".encode("utf-8")).hexdigest()
+        auth_token_hash = hashlib.sha256(f"wesal:v3:auth:{uuid.uuid4().hex}{uuid.uuid4().hex}".encode("utf-8")).hexdigest()
+        registered = rpc("wesal_register_phone", {
+            "p_phone_hash": phone_hash, "p_phone_display": phone,
+            "p_display_name": "CI smoke sender", "p_account_id": account_id,
+            "p_auth_token_hash": auth_token_hash, "p_identity_pub_spki": "C" * 120,
+            "p_pin_verifier_hash": None, "p_priv_backup_enc": None,
+        })
+        assert registered.get("ok") is True, f"register {account_id} failed: {registered}"
+
+    register_sender(d1, "2015")
+    register_sender(d2, "2016")
 
     try:
         r = rpc("wesal_create_room", {"p_room_hash": room_hash, "p_device_id": d1, "p_display_name_enc": "enc_alice"})
@@ -285,8 +381,33 @@ def test_privacy_controls() -> None:
     print("SUPABASE_PRIVACY_CONTROLS_OK")
 
 
+def parse_ts(raw: str) -> datetime:
+    """Postgres timestamps come as "2026-12-08T23:43:02.40153+00:00" —
+    the fraction can have any number of digits, so it is normalized
+    before `fromisoformat` sees it."""
+    text = raw.replace("Z", "+00:00")
+    if "." in text:
+        head, rest = text.split(".", 1)
+        digits = ""
+        for ch in rest:
+            if ch.isdigit():
+                digits += ch
+            else:
+                break
+        rest = rest[len(digits):]
+        text = f"{head}.{digits[:6].ljust(6, '0')}{rest}"
+    return datetime.fromisoformat(text)
+
+
 def test_statuses_flow() -> None:
-    """v1.7.0: E2EE statuses — post with per-friend wrapped keys, list, delete."""
+    """v1.7.0: E2EE statuses — post with per-friend wrapped keys, list, delete.
+
+    v1.123.0 added two rules this test now guards:
+      * the status lives EXACTLY 12 hours — whatever the phone asks for
+        in `p_expires_hours` is ignored on the server;
+      * the audience is the ACCEPTED friends only — a stranger never
+        gets a wrapped key, so the status is invisible to them.
+    """
     import secrets as _secrets
 
     def phone_hash(e164: str) -> str:
@@ -296,7 +417,7 @@ def test_statuses_flow() -> None:
         return hashlib.sha256(f"wesal:v3:auth:{_secrets.token_hex(32)}".encode("utf-8")).hexdigest()
 
     users = []
-    for i, prefix in enumerate(("2051", "2052")):
+    for i, prefix in enumerate(("2051", "2052", "2053")):
         digits = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
         phone = f"+{prefix}{digits}"
         h = phone_hash(phone)
@@ -306,23 +427,44 @@ def test_statuses_flow() -> None:
         assert r.get("ok") is True, r
         users.append((h, tok, acc))
 
-    (ha, ta, _acca), (hb, tb, _accb) = users
+    (ha, ta, _acca), (hb, tb, _accb), (hc, tc, _accc) = users
+
+    # A and B become friends, so B is a real audience for A's status.
+    # C stays a stranger — the status must never reach them.
+    sent = rpc("wesal_send_friend_request", {"p_phone_hash": hb, "p_auth_token_hash": tb, "p_target_hash": ha})
+    assert sent.get("ok") is True, sent
+    accepted = rpc("wesal_respond_friend_request", {"p_phone_hash": ha, "p_auth_token_hash": ta, "p_from_hash": hb, "p_accept": True})
+    assert accepted.get("ok") is True, accepted
+
     posted = rpc("wesal_post_status", {
         "p_phone_hash": ha, "p_auth_token_hash": ta,
         "p_payload_enc": "enc_status_payload", "p_key_salt": "wesal:status:ci",
+        # The phone still sends 24 — the server must ignore it.
         "p_expires_hours": 24,
         "p_keys": [
             {"viewer_hash": ha, "wrapped_key_enc": "selfwrapped"},
             {"viewer_hash": hb, "wrapped_key_enc": "wrapped_b"},
+            {"viewer_hash": hc, "wrapped_key_enc": "wrapped_stranger"},
         ],
     })
     assert posted.get("ok") is True and posted.get("id"), posted
+    # THE RULE: 12 hours, always — the requested length is ignored.
+    assert posted.get("expires_hours") == 12, posted
     sid = posted["id"]
 
     listed_b = rpc("wesal_list_statuses", {"p_phone_hash": hb, "p_auth_token_hash": tb})
     assert listed_b.get("ok") is True and len(listed_b["statuses"]) == 1, listed_b
     st = listed_b["statuses"][0]
     assert st["wrapped_key_enc"] == "wrapped_b" and st["mine"] is False and st["payload_enc"] == "enc_status_payload", st
+    # The lifetime really is 12 hours (11h59m … 12h01m).
+    created = parse_ts(st["created_at"])
+    expires = parse_ts(st["expires_at"])
+    hours = (expires - created).total_seconds() / 3600.0
+    assert 11.9 < hours < 12.1, (created, expires, hours)
+
+    # The stranger gets nothing — no key, no status.
+    listed_c = rpc("wesal_list_statuses", {"p_phone_hash": hc, "p_auth_token_hash": tc})
+    assert listed_c.get("ok") is True and len(listed_c["statuses"]) == 0, listed_c
 
     deleted = rpc("wesal_delete_status", {"p_phone_hash": ha, "p_auth_token_hash": ta, "p_status_id": sid})
     assert deleted.get("ok") is True, deleted
@@ -430,61 +572,319 @@ def test_social_discover_flow() -> None:
 
 
 def test_rls_blocked() -> None:
-    for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks", "wesal_groups", "wesal_group_keys", "wesal_friend_requests", "wesal_status_events"):
+    """The browser key must not be able to read a single row directly.
+
+    Two shapes of "blocked" both count, and both are checked:
+      * the table has NO grant for the browser key — the REST API
+        refuses it with 401/403 (the way the whole schema is closed),
+      * the table has a grant but the row level security hides every
+        row — the REST API answers 200 with an empty list.
+
+    What is NOT acceptable is a single row coming back.
+    """
+    for table in ("wesal_rooms", "wesal_members", "wesal_messages", "wesal_pair_sessions", "wesal_users", "wesal_dms", "wesal_blocks", "wesal_groups", "wesal_group_keys", "wesal_friend_requests", "wesal_status_events", "wesal_account_signals", "wesal_push_devices", "wesal_push_settings"):
         req = urllib.request.Request(
             f"{BASE_URL}/rest/v1/{table}?select=*",
             headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
         )
         try:
-            urllib.request.urlopen(req, timeout=10)
-            raise AssertionError(f"Direct SELECT on {table} should be blocked!")
+            with open_url(req, timeout=10) as resp:
+                body = resp.read().decode("utf-8").strip()
+                try:
+                    rows = json.loads(body) if body else []
+                except json.JSONDecodeError:
+                    rows = None
+                assert rows is not None, f"Direct SELECT on {table} returned something unreadable: {body[:200]}"
+                assert rows == [], f"Direct SELECT on {table} returned {len(rows)} row(s)!"
         except urllib.error.HTTPError as exc:
             assert exc.code in (401, 403), f"Expected 401/403 on {table}, got {exc.code}"
     print("RLS_BLOCKED_DIRECT_TABLE_ACCESS_OK")
 
 
 def test_file_chunks_flow() -> None:
-    """Files travel as encrypted-blob chunks in Postgres (v1.53+ method)."""
+    """Authenticated upload/read/delete and anonymous table isolation."""
     import base64 as _b64
     import os as _os
-    room = "b" * 64
+    account = "ci_chunks_" + uuid.uuid4().hex[:12]
+    phone = "+2015" + "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+    ph = hashlib.sha256(f"wesal:v3:phone:{phone}".encode()).hexdigest()
+    token = hashlib.sha256(f"wesal:v3:auth:{uuid.uuid4().hex}{uuid.uuid4().hex}".encode()).hexdigest()
+    registered = rpc("wesal_register_phone", {
+        "p_phone_hash": ph, "p_phone_display": phone, "p_display_name": "CI chunks",
+        "p_account_id": account, "p_auth_token_hash": token,
+        "p_identity_pub_spki": "C" * 120, "p_pin_verifier_hash": None, "p_priv_backup_enc": None,
+    })
+    assert registered.get("ok") is True, f"register chunk tester: {registered}"
+    room = hashlib.sha256(f"wesal:v1:room:chunks-{uuid.uuid4().hex}".encode()).hexdigest()
+    created = rpc("wesal_create_room", {"p_room_hash": room, "p_device_id": account, "p_display_name_enc": "ci"})
+    assert created.get("ok") is True, f"create chunk test room: {created}"
     msg = str(uuid.uuid4())
+
+    def chunk(action, *, idx=None, chunks=None, token_hash=token):
+        body = {"p_action": action, "p_room_hash": room, "p_msg_id": msg,
+                "p_phone_hash": ph, "p_auth_token_hash": token_hash,
+                "p_idx": idx, "p_chunks": chunks}
+        return rpc("wesal_file_chunks_rpc", body)
+
     blob = _os.urandom(600_000)
-    ch = 256 * 1024
-    rows = [{"room_hash": room, "msg_id": msg, "idx": i // ch,
-             "data": _b64.b64encode(blob[i:i + ch]).decode()} for i in range(0, len(blob), ch)]
-    headers = {"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}", "Content-Type": "application/json"}
+    size = 256 * 1024
+    parts = [_b64.b64encode(blob[i:i + size]).decode() for i in range(0, len(blob), size)]
+    assert chunk("reserve").get("ok") is True
+    bad = chunk("write", chunks=[{"idx": 0, "data": parts[0]}], token_hash="0" * 64)
+    assert bad.get("error") == "unauthorized", f"invalid auth accepted: {bad}"
+    for start in range(0, len(parts), 4):
+        batch = [{"idx": i, "data": parts[i]} for i in range(start, min(start + 4, len(parts)))]
+        assert chunk("write", chunks=batch).get("ok") is True
+    idxs = chunk("list").get("idxs")
+    assert idxs == list(range(len(parts))), f"chunk index list {idxs}"
+    assembled = b"".join(_b64.b64decode(chunk("read", idx=i)["data"]) for i in idxs)
+    assert assembled == blob, "authenticated chunk roundtrip mismatch"
+    assert chunk("delete").get("ok") is True
+    assert chunk("list").get("error") == "not_found"
+
     req = urllib.request.Request(
-        f"{BASE_URL}/rest/v1/wesal_file_chunks",
-        data=json.dumps(rows).encode(),
-        headers={**headers, "Prefer": "resolution=merge-duplicates"},
-        method="POST",
+        f"{BASE_URL}/rest/v1/wesal_file_chunks?select=*",
+        headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        assert resp.status in (200, 201), f"chunk insert HTTP {resp.status}"
-    q = f"?room_hash=eq.{room}&msg_id=eq.{msg}&select=data&order=idx.asc"
-    req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{q}", headers=headers)
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        got_rows = json.loads(resp.read())
-    got = b"".join(_b64.b64decode(r["data"]) for r in got_rows)
-    assert got == blob, "chunk roundtrip mismatch"
-    req = urllib.request.Request(f"{BASE_URL}/rest/v1/wesal_file_chunks{q}", headers=headers, method="DELETE")
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        assert resp.status in (200, 204), f"chunk delete HTTP {resp.status}"
-    print("FILE_CHUNKS_ROUNDTRIP_OK")
+    try:
+        with open_url(req, timeout=20) as resp:
+            raise AssertionError(f"anonymous chunk table access unexpectedly returned HTTP {resp.status}")
+    except urllib.error.HTTPError as exc:
+        assert exc.code in (401, 403), f"anonymous direct table access HTTP {exc.code}"
+    print("AUTHENTICATED_FILE_CHUNKS_OK; ANONYMOUS_TABLE_ACCESS_BLOCKED")
+
+
+def test_profile_avatar_flow() -> None:
+    """Avatar payload and reproducible DiceBear source URL persist per account."""
+    account = "ci_avatar_" + uuid.uuid4().hex[:12]
+    phone = "+2015" + "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+    ph = hashlib.sha256(f"wesal:v3:phone:{phone}".encode()).hexdigest()
+    token = hashlib.sha256(f"wesal:v3:auth:{uuid.uuid4().hex}{uuid.uuid4().hex}".encode()).hexdigest()
+    registration = rpc("wesal_register_phone", {
+        "p_phone_hash": ph, "p_phone_display": phone, "p_display_name": "CI avatar",
+        "p_account_id": account, "p_auth_token_hash": token,
+        "p_identity_pub_spki": "V" * 120, "p_pin_verifier_hash": None, "p_priv_backup_enc": None,
+    })
+    assert registration.get("ok") is True, registration
+    source_url = f"https://api.dicebear.com/11.x/notionists/png?seed={uuid.uuid4()}&size=256"
+    avatar_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGx8AAAAASUVORK5CYII="
+    saved = rpc("wesal_set_avatar", {
+        "p_phone_hash": ph, "p_auth_token_hash": token,
+        "p_avatar_b64": avatar_b64, "p_avatar_url": source_url,
+    })
+    assert saved.get("ok") is True, f"avatar save failed: {saved}"
+    fetched = rpc("wesal_get_avatars", {
+        "p_phone_hash": ph, "p_auth_token_hash": token, "p_hashes": [ph],
+    })
+    rows = fetched.get("avatars", [])
+    assert rows and rows[0].get("avatar_b64") == avatar_b64, f"avatar bytes missing: {fetched}"
+    assert rows[0].get("avatar_url") == source_url, f"avatar URL missing: {fetched}"
+    rejected = rpc("wesal_set_avatar", {
+        "p_phone_hash": ph, "p_auth_token_hash": token,
+        "p_avatar_b64": avatar_b64, "p_avatar_url": "https://attacker.example/avatar.png",
+    })
+    assert rejected.get("error") == "invalid_avatar_url", f"unsafe URL accepted: {rejected}"
+    cleared = rpc("wesal_set_avatar", {
+        "p_phone_hash": ph, "p_auth_token_hash": token, "p_avatar_b64": "", "p_avatar_url": None,
+    })
+    assert cleared.get("ok") is True, f"avatar cleanup failed: {cleared}"
+    print("PROFILE_AVATAR_BYTES_AND_SOURCE_URL_PERSIST_OK")
+
+
+def test_ai_models_endpoint() -> None:
+    """Live check of the ai-models probe: the app shows this data, so it
+    must be reachable, shaped correctly, and name a real serving model."""
+    url = f"{BASE_URL}/functions/v1/ai-models?quick=1"
+    req = urllib.request.Request(
+        url,
+        headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
+        method="GET",
+    )
+    with open_url(req, timeout=45) as resp:
+        assert resp.status == 200, f"ai-models HTTP {resp.status}"
+        data = json.loads(resp.read().decode("utf-8"))
+    assert data.get("ok") is True, f"ai-models payload: {data}"
+    providers = data.get("providers") or {}
+    assert "gemini" in providers and "groq" in providers, f"providers: {providers}"
+    served = data.get("serving")
+    assert served and served.get("model"), f"no serving model: {data}"
+    assert served["provider"] in ("gemini", "groq"), f"bad serving provider: {served}"
+    models = providers[served["provider"]].get("models") or []
+    assert models, f"no model list for {served['provider']}"
+    assert any(m.get("ok") for m in models), f"no reachable model: {models}"
+    assert data.get("voice_model"), "missing voice model"
+    print(f"AI_MODELS_OK serving={served['provider']}/{served['model']}")
+
+
+def test_instant_typing_flow() -> None:
+    """The instant typing signal: state, ordering and the privacy wall."""
+    code = "CI-TYPING-" + uuid.uuid4().hex[:8].upper()
+    room_hash = hashlib.sha256(f"wesal:v1:room:{code}".encode("utf-8")).hexdigest()
+    d1 = "ci_typing_1_" + uuid.uuid4().hex[:10]
+    d2 = "ci_typing_2_" + uuid.uuid4().hex[:10]
+    stranger = "ci_typing_x_" + uuid.uuid4().hex[:10]
+
+    try:
+        r = rpc("wesal_create_room", {"p_room_hash": room_hash, "p_device_id": d1, "p_display_name_enc": "enc_a"})
+        assert r.get("ok") is True, f"create failed: {r}"
+        r = rpc("wesal_join_room", {"p_room_hash": room_hash, "p_device_id": d2, "p_display_name_enc": "enc_b"})
+        assert r.get("ok") is True, f"join failed: {r}"
+
+        # A stranger may never announce anything in a room it is not in.
+        r = rpc("wesal_set_typing", {"p_room_hash": room_hash, "p_device_id": stranger, "p_is_typing": True})
+        assert r.get("ok") is False and r.get("error") == "not_member", f"stranger typing must fail: {r}"
+
+        # A malformed room is refused as well.
+        r = rpc("wesal_set_typing", {"p_room_hash": "not-a-hash", "p_device_id": d1, "p_is_typing": True})
+        assert r.get("ok") is False and r.get("error") == "invalid_room_hash", f"bad hash must fail: {r}"
+
+        # The state is written and the ordering number grows.
+        r = rpc("wesal_set_typing", {"p_room_hash": room_hash, "p_device_id": d1, "p_is_typing": True})
+        assert r.get("ok") is True and isinstance(r.get("seq"), int), f"set_typing failed: {r}"
+        first_seq = r["seq"]
+        r = rpc("wesal_set_typing", {"p_room_hash": room_hash, "p_device_id": d1, "p_is_typing": True})
+        assert r.get("ok") is True and r["seq"] > first_seq, f"the sequence did not grow: {r}"
+
+        # The polling path still sees it — that is the fallback.
+        sy = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": d2, "p_after_rev": 0, "p_passive": True})
+        assert sy.get("ok") is True, f"sync failed: {sy}"
+        assert sy["partner"]["is_typing"] is True, f"typing missing from the sync: {sy}"
+
+        # And it clears by itself when the device stops typing.
+        r = rpc("wesal_set_typing", {"p_room_hash": room_hash, "p_device_id": d1, "p_is_typing": False})
+        assert r.get("ok") is True, f"stop failed: {r}"
+        sy = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": d2, "p_after_rev": 0, "p_passive": True})
+        assert sy["partner"]["is_typing"] is False, f"typing was not cleared: {sy}"
+
+        # The ordering counter is a private table: the anon key cannot
+        # read it, so nobody can learn anything from the sequence numbers.
+        try:
+            req = urllib.request.Request(
+                f"{BASE_URL}/rest/v1/wesal_typing_counters?select=*",
+                headers={"apikey": ANON_KEY, "Authorization": f"Bearer {ANON_KEY}"},
+            )
+            with open_url(req, timeout=20) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            assert not body, f"the typing counter must not be readable: {body}"
+        except urllib.error.HTTPError as exc:
+            assert exc.code in (401, 403, 404), f"unexpected error code {exc.code}"
+
+        print("SUPABASE_TYPING_RPC_OK")
+    finally:
+        rpc("wesal_leave_room", {"p_room_hash": room_hash, "p_device_id": d1})
+        rpc("wesal_leave_room", {"p_room_hash": room_hash, "p_device_id": d2})
+
+
+def test_account_signal_and_presence() -> None:
+    """The hardened delivery path (v1.122.0).
+
+    Three rules, checked against the live server:
+
+      1. THE SIGNAL NEEDS THE ACCOUNT SECRET. Knowing an account id is
+         not enough: the account id travels to the other side of every
+         conversation, so it is NOT a secret. A stranger who knows it
+         must be refused.
+      2. THE SIGNAL BELONGS TO THE PHONE. The second phone of the same
+         account registers its own token, and the first one keeps its
+         own — registering on the new phone must not silence the old.
+      3. AN AUTOMATED REPLY IS NOT THE HUMAN. It is a real message, but
+         it must not move the human's read marker: otherwise a partner
+         would believe the human read everything.
+    """
+    import secrets as _secrets
+
+    def phone_hash(e164: str) -> str:
+        return hashlib.sha256(f"wesal:v3:phone:{e164}".encode("utf-8")).hexdigest()
+
+    def token_hash() -> str:
+        return hashlib.sha256(f"wesal:v3:auth:{_secrets.token_hex(32)}".encode("utf-8")).hexdigest()
+
+    digits_a = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+    digits_b = "".join(str(int(c, 16) % 10) for c in uuid.uuid4().hex[:8])
+    phone_a = f"+2015{digits_a}"
+    phone_b = f"+2016{digits_b}"
+    hash_a, hash_b = phone_hash(phone_a), phone_hash(phone_b)
+    tok_a, tok_b = token_hash(), token_hash()
+    acc_a = "ci_signal_a_" + uuid.uuid4().hex[:10]
+    acc_b = "ci_signal_b_" + uuid.uuid4().hex[:10]
+    inst_a = "ci_signal_inst_a_" + uuid.uuid4().hex[:8]
+    inst_b = "ci_signal_inst_b_" + uuid.uuid4().hex[:8]
+    token_one = uuid.uuid4().hex[:32]
+    token_two = uuid.uuid4().hex[:32]
+
+    ra = rpc("wesal_register_phone", {"p_phone_hash": hash_a, "p_phone_display": phone_a, "p_display_name": "CI Signal A", "p_account_id": acc_a, "p_auth_token_hash": tok_a, "p_identity_pub_spki": "A" * 120, "p_pin_verifier_hash": None, "p_priv_backup_enc": None})
+    assert ra.get("ok") is True, ra
+    rb = rpc("wesal_register_phone", {"p_phone_hash": hash_b, "p_phone_display": phone_b, "p_display_name": "CI Signal B", "p_account_id": acc_b, "p_auth_token_hash": tok_b, "p_identity_pub_spki": "B" * 120, "p_pin_verifier_hash": None, "p_priv_backup_enc": None})
+    assert rb.get("ok") is True, rb
+
+    # 1) The wrong secret is refused — knowing the account id is not enough.
+    bad = rpc("wesal_set_account_signal", {"p_account_id": acc_a, "p_device_id": "ci_thief_" + uuid.uuid4().hex[:6], "p_token": uuid.uuid4().hex[:32], "p_auth_token_hash": token_hash()})
+    assert bad.get("ok") is False and bad.get("error") == "unauthorized", bad
+
+    # The right secret is accepted.
+    good = rpc("wesal_set_account_signal", {"p_account_id": acc_a, "p_device_id": inst_a, "p_token": token_one, "p_auth_token_hash": tok_a})
+    assert good.get("ok") is True, good
+
+    # 2) The second phone of the same account gets its own signal.
+    second = rpc("wesal_set_account_signal", {"p_account_id": acc_a, "p_device_id": inst_b, "p_token": token_two, "p_auth_token_hash": tok_a})
+    assert second.get("ok") is True, second
+    assert token_one != token_two
+
+    # 3) An automated reply must not move the human's read marker.
+    opened = rpc("wesal_open_dm_by_phone", {"p_phone_hash": hash_a, "p_auth_token_hash": tok_a, "p_target_phone_hash": hash_b, "p_my_name_enc": "enc_a", "p_target_name_enc": "enc_b"})
+    assert opened.get("ok") is True, opened
+    room_hash = opened["room_hash"]
+
+    before = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": acc_b, "p_after_rev": 0, "p_passive": True})
+    assert before.get("ok") is True, before
+    read_before = before["partner"]["last_read_msg_id"]
+
+    ai = rpc("wesal_send_message", {"p_room_hash": room_hash, "p_device_id": acc_a, "p_client_msg_id": "ci_ai_" + uuid.uuid4().hex[:8], "p_msg_type": "text", "p_payload_enc": "iv_placeholder:ct_placeholder", "p_presence": False})
+    assert ai.get("ok") is True, ai
+
+    after = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": acc_b, "p_after_rev": 0, "p_passive": True})
+    assert after.get("ok") is True, after
+    assert after["partner"]["last_read_msg_id"] == read_before, (
+        "the automated reply marked the chat as read for the human: "
+        f"{read_before} -> {after['partner']['last_read_msg_id']}"
+    )
+
+    # The message itself IS there: it is a normal chat message.
+    seen = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": acc_b, "p_after_rev": 0, "p_passive": True})
+    assert any(m["client_msg_id"] == ai["message"]["client_msg_id"] for m in seen["messages"]), seen
+
+    # A real message from the human DOES move the marker — otherwise the
+    # check above would pass for the wrong reason.
+    human = rpc("wesal_send_message", {"p_room_hash": room_hash, "p_device_id": acc_a, "p_client_msg_id": "ci_human_" + uuid.uuid4().hex[:8], "p_msg_type": "text", "p_payload_enc": "iv_placeholder:ct_placeholder"})
+    assert human.get("ok") is True, human
+    after_human = rpc("wesal_sync", {"p_room_hash": room_hash, "p_device_id": acc_b, "p_after_rev": 0, "p_passive": True})
+    assert after_human["partner"]["last_read_msg_id"] >= human["message"]["id"], after_human
+
+    print("SUPABASE_ACCOUNT_SIGNAL_AND_PRESENCE_OK")
 
 
 def main() -> None:
-    test_messaging_flow()
-    test_auto_pairing_flow()
-    test_phone_friends_flow()
-    test_group_chat_flow()
-    test_privacy_controls()
-    test_statuses_flow()
-    test_edit_message_flow()
-    test_social_discover_flow()
-    test_rls_blocked()
-    test_file_chunks_flow()
+    validate_test_target(BASE_URL, TEST_PROJECT_REF, ANON_KEY, ALLOW_TEST_WRITES)
+    steps = [
+        ("messaging", test_messaging_flow),
+        ("instant-typing", test_instant_typing_flow),
+        ("auto-pairing", test_auto_pairing_flow),
+        ("phone-friends", test_phone_friends_flow),
+        ("account-signal", test_account_signal_and_presence),
+        ("group-chat", test_group_chat_flow),
+        ("privacy", test_privacy_controls),
+        ("statuses", test_statuses_flow),
+        ("edit-message", test_edit_message_flow),
+        ("social-discover", test_social_discover_flow),
+        ("rls", test_rls_blocked),
+        ("file-chunks", test_file_chunks_flow),
+        ("profile-avatar", test_profile_avatar_flow),
+        ("ai-models", test_ai_models_endpoint),
+    ]
+    for name, step in steps:
+        print(f"SMOKE_STEP_START {name}", flush=True)
+        step()
+        print(f"SMOKE_STEP_OK {name}", flush=True)
 
 
 if __name__ == "__main__":

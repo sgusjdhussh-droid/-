@@ -18,8 +18,24 @@ object TimeFormatter {
         "yyyy-MM-dd'T'HH:mm:ss'Z'"
     )
 
-    fun parseIsoToMillis(iso: String?): Long {
-        if (iso.isNullOrBlank()) return System.currentTimeMillis()
+    fun parseIsoToMillis(iso: String?): Long = parseIsoToMillisOrNull(iso) ?: System.currentTimeMillis()
+
+    /**
+     * The strict variant: null when the timestamp is missing or malformed.
+     *
+     * [parseIsoToMillis] falls back to the local clock, which is fine for
+     * a "last seen" label but wrong for a signal that has to tell "the
+     * server said nothing" from "the server said now". The instant typing
+     * event needs that difference, so it uses this one.
+     */
+    fun parseIsoToMillisOrNull(iso: String?): Long? {
+        if (iso.isNullOrBlank()) return null
+        // Android's `optString` turns a JSON null into the literal
+        // string "null" — and the lenient parser then made a made-up
+        // "just now" out of it. The strict parser says: no timestamp.
+        val trimmed = iso.trim()
+        if (trimmed.equals("null", ignoreCase = true)) return null
+        if (trimmed.equals("undefined", ignoreCase = true)) return null
         // Normalize microsecond fractional digits to milliseconds for SimpleDateFormat compatibility on API 24
         val normalized = normalizeIsoFraction(iso.trim())
         for (pattern in isoPatterns) {
@@ -30,7 +46,7 @@ object TimeFormatter {
             } catch (_: Throwable) {
             }
         }
-        return System.currentTimeMillis()
+        return null
     }
 
     fun parseIsoMs(iso: String?): Long = parseIsoToMillis(iso)

@@ -50,8 +50,13 @@ def nodes_with(root: ET.Element, needle: str) -> list[ET.Element]:
                    for key in ("text", "content-desc", "hint"))]
 
 
-def tap_node(root: ET.Element, needle: str, occurrence: int = 0) -> None:
+def tap_node(root: ET.Element, needle: str, occurrence: int = 0, exact: bool = False) -> None:
     matches = nodes_with(root, needle)
+    if exact:
+        folded = needle.casefold()
+        matches = [node for node in matches
+                   if any(node.attrib.get(key, "").casefold() == folded
+                          for key in ("text", "content-desc", "hint"))]
     if len(matches) <= occurrence:
         dump = " | ".join("/".join(n.attrib.get(k, "") for k in ("text", "content-desc", "hint"))
                           for n in root.iter("node"))
@@ -145,7 +150,7 @@ time.sleep(.5)
 
 # Invalid phone is rejected on-device; do not invoke the existing Supabase RPC.
 root = ui_tree()
-tap_node(root, "Sign in", occurrence=0)
+tap_node(root, "Sign in", exact=True)
 root = ui_tree()
 require(root, "Enter a valid phone number")
 

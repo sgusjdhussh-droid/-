@@ -3,6 +3,7 @@ package com.wesal.chat
 import android.content.Context
 import android.provider.Settings
 import android.animation.ValueAnimator
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
@@ -117,6 +118,8 @@ fun WesalAuthScreen(
     var appeared by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf("") }
     val reducedMotion = !animationsEnabled
+
+    BackHandler(enabled = signup) { signup = false }
 
     LaunchedEffect(Unit) {
         if (!reducedMotion) delay(90)

@@ -1,4 +1,4 @@
-name: Android Debug APK
+name: Android Debug APK and auth UI smoke test
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
     paths:
       - 'android/**'
       - 'scripts/test_android_backup_policy.py'
+      - 'scripts/smoke_test_auth_emulator.py'
       - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
@@ -19,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  android:
+  build:
     name: Unit tests and Debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -75,6 +76,7 @@ jobs:
           exit "$result"
 
       - name: Build Debug APK
+        id: assemble_apk
         working-directory: android
         shell: bash
         run: |
@@ -91,37 +93,18 @@ jobs:
           fi
           exit "$result"
 
-      - name: Emulator smoke test and login screenshot
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 30
-          target: default
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -camera-back none -camera-front none
-          script: |
-            python3 scripts/smoke_test_auth_emulator.py
-            adb shell settings put global animator_duration_scale 0
-            adb shell am force-stop com.wesal.chat.debug
-            adb shell am start -n com.wesal.chat.debug/com.wesal.chat.MainActivity
-            sleep 3
-            adb shell uiautomator dump /sdcard/wesal-reduced-motion.xml
-            adb pull /sdcard/wesal-reduced-motion.xml artifacts/auth-emulator/reduced-motion-ui.xml
-            grep -q 'تسجيل الدخول' artifacts/auth-emulator/reduced-motion-ui.xml
-            adb shell settings put global animator_duration_scale 1
-
-      - name: Upload auth emulator screenshots
-        if: always()
+      # Upload immediately after Gradle succeeds. A downstream emulator timeout
+      # cannot suppress or delete this installable artifact.
+      - name: Upload installable Debug APK
+        if: steps.assemble_apk.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: Wesal-auth-screenshot-${{ github.run_id }}
-          path: |
-            artifacts/auth-emulator/wesal-login-ar.png
-            artifacts/auth-emulator/reduced-motion-ui.xml
-          if-no-files-found: warn
+          name: Wesal-debug-apk-${{ github.run_id }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
           retention-days: 30
 
-      - name: Collect unit-test reports
+      - name: Collect unit-test and build reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -133,11 +116,58 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Upload installable Debug APK
-        if: success()
-        uses: actions/upload-artifact@v4
+  auth-emulator:
+    name: Auth screen emulator checks and screenshots
+    needs: build
+    if: needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Download built APK
+        uses: actions/download-artifact@v4
         with:
           name: Wesal-debug-apk-${{ github.run_id }}
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+          path: android/app/build/outputs/apk/debug
+
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+          ls -l /dev/kvm
+
+      - name: Boot Android emulator and test auth UI
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          target: default
+          arch: x86
+          profile: pixel_2
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            python3 scripts/smoke_test_auth_emulator.py
+            adb shell settings put global animator_duration_scale 0
+            adb shell am force-stop com.wesal.chat.debug
+            adb shell am start -n com.wesal.chat.debug/com.wesal.chat.MainActivity
+            sleep 3
+            adb shell uiautomator dump /sdcard/wesal-reduced-motion.xml
+            mkdir -p artifacts/auth-emulator
+            adb pull /sdcard/wesal-reduced-motion.xml artifacts/auth-emulator/reduced-motion-ui.xml
+            grep -q 'تسجيل الدخول' artifacts/auth-emulator/reduced-motion-ui.xml
+            adb shell settings put global animator_duration_scale 1
+
+      - name: Upload auth screenshots and UI dump
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wesal-auth-screenshots-${{ github.run_id }}
+          path: |
+            artifacts/auth-emulator/wesal-login-ar.png
+            artifacts/auth-emulator/reduced-motion-ui.xml
+          if-no-files-found: warn
           retention-days: 30

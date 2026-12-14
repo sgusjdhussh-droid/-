@@ -245,7 +245,7 @@ fun WesalAuthScreen(
                             OutlinedTextField(
                                 value = phone,
                                 onValueChange = { phone = it.filter { ch -> ch.isDigit() || ch == '+' || ch == ' ' || ch == '-' || ch == '(' || ch == ')' }.take(20) },
-                                modifier = Modifier.weight(1f).semantics { contentDescription = if (arabic) "رقم الهاتف" else "Phone number" },
+                                modifier = Modifier.weight(1f),
                                 singleLine = true,
                                 placeholder = { Text(if (arabic) "رقم الهاتف" else "Phone number", color = Muted.copy(alpha = .75f)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -279,7 +279,7 @@ fun WesalAuthScreen(
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it.take(32) },
-                            modifier = Modifier.fillMaxWidth().padding(top = 11.dp).semantics { contentDescription = if (arabic) "كلمة المرور" else "Password" },
+                            modifier = Modifier.fillMaxWidth().padding(top = 11.dp),
                             singleLine = true,
                             placeholder = { Text(if (arabic) "كلمة المرور" else "Password", color = Muted.copy(alpha = .75f)) },
                             visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),

@@ -154,4 +154,13 @@ tap_node(root, "Sign in", exact=True)
 root = ui_tree()
 require(root, "Enter a valid phone number")
 
+# Leave the persisted UI preference in Arabic for the workflow's reduced-motion
+# follow-up check, which intentionally asserts the default Arabic login label.
+root = ui_tree()
+tap_node(root, "Choose language")
+root = ui_tree()
+tap_node(root, "العربية")
+root = ui_tree()
+require(root, "تسجيل الدخول")
+
 print(f"Auth emulator UI smoke test passed; screenshot: {OUT / 'wesal-login-ar.png'}")

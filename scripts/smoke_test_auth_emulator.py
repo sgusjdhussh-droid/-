@@ -138,8 +138,13 @@ require(root, "Hide password")
 tap_node(root, "Hide password")
 root = ui_tree()
 require(root, "Show password")
+# Dismiss the software keyboard before locating/tapping the form action. Without
+# this, a stale accessibility tree may point at a button hidden behind the IME.
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+time.sleep(.5)
 
 # Invalid phone is rejected on-device; do not invoke the existing Supabase RPC.
+root = ui_tree()
 tap_node(root, "Sign in", occurrence=0)
 root = ui_tree()
 require(root, "Enter a valid phone number")

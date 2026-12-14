@@ -169,11 +169,15 @@ object NotificationHelper {
             .build()
 
         val subtitle = if (unreadCount > 1) "$senderTitle ($unreadCount رسائل جديدة)" else senderTitle
+        val senderAvatar = if (!room.isGroup && room.partnerPhoneHash.isNotBlank()) {
+            runCatching { LocalStore(context).avatarBitmap(room.partnerPhoneHash) }.getOrNull()
+        } else null
         val notif = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ContextCompat.getColor(context, R.color.brand_primary))
             .setContentTitle(subtitle)
             .setContentText(bodyPreview)
+            .setLargeIcon(senderAvatar)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bodyPreview))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -331,6 +335,18 @@ object NotificationHelper {
                 full = full
             )
             if (dmRes is ApiResult.Success) {
+                // Resolve any already-known newer avatars before we post
+                // notifications, so the first alert can carry the sender photo.
+                val staleAvatars = dmRes.data.filter { dm ->
+                    dm.partnerAvatarVer > 0L &&
+                        dm.partnerAvatarVer > (store.getAvatarEntry(dm.partnerPhoneHash)?.first ?: 0L)
+                }.map { it.partnerPhoneHash }.distinct()
+                if (staleAvatars.isNotEmpty()) {
+                    val avatars = SupabaseApi.getAvatars(myHash, authHash, staleAvatars)
+                    if (avatars is ApiResult.Success) {
+                        avatars.data.forEach { store.putAvatarEntry(it.phoneHash, it.avatarVer, it.avatarB64) }
+                    }
+                }
                 val myIdentity = store.getOrCreateIdentityEcdhPair()
                 val contactNames = store.getContactNamesMap()
                 // The room that just moved goes first: its notification is
@@ -455,17 +471,6 @@ object NotificationHelper {
                     }
                 }
 
-                // Fetch changed public avatars once (versioned — not on every poll)
-                val stale = dmRes.data.filter { dm ->
-                    dm.partnerAvatarVer > 0L &&
-                        dm.partnerAvatarVer > (store.getAvatarEntry(dm.partnerPhoneHash)?.first ?: 0L)
-                }.map { it.partnerPhoneHash }
-                if (stale.isNotEmpty()) {
-                    val av = SupabaseApi.getAvatars(myHash, authHash, stale)
-                    if (av is ApiResult.Success) {
-                        for (info in av.data) store.putAvatarEntry(info.phoneHash, info.avatarVer, info.avatarB64)
-                    }
-                }
             }
         }
 

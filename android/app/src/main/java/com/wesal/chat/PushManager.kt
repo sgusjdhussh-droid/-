@@ -69,30 +69,21 @@ object PushManager {
     fun start(context: Context) {
         if (started) return
         started = true
+        refreshRegistration(context)
+    }
+
+    /** Recheck after account sign-in: startup can happen before registration exists. */
+    fun refreshRegistration(context: Context) {
         val app = context.applicationContext
-        // No Firebase project attached: there is no push channel, and
-        // the app keeps working exactly as before.
         if (!isAvailable(app)) return
-        // Build the app (from the project's own file) before the SDK is
-        // asked for a token: the messaging SDK only talks to the default
-        // app, and this is the call that makes it the default one.
-        val ready = try {
-            firebaseApp(app) != null
-        } catch (_: Throwable) {
-            false
-        }
+        val ready = try { firebaseApp(app) != null } catch (_: Throwable) { false }
         if (!ready) return
         try {
-            // The messaging SDK always talks to the default app, and the
-            // app we just made IS the default one.
             FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
-                if (!task.isSuccessful) return@addOnCompleteListener
-                val token = task.result ?: return@addOnCompleteListener
-                register(app, token)
+                if (task.isSuccessful) task.result?.let { register(app, it) }
             }
         } catch (_: Throwable) {
-            // No Firebase project, no push. The rest of the app does not
-            // care: it never depended on this.
+            // No Firebase project: foreground sync still works, but no wake-up push is possible.
         }
     }
 

@@ -325,7 +325,9 @@ class MainActivity : AppCompatActivity() {
 
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { _ ->
+    ) { granted ->
+        store.markPermissionAsked(Manifest.permission.POST_NOTIFICATIONS)
+        if (!granted) Toast.makeText(this, "فعّل إشعارات وصال من إعدادات التطبيق عشان توصلك الرسائل", Toast.LENGTH_LONG).show()
         WesalApp.refreshDelivery(this)
         updateHeaderMeta()
     }
@@ -612,6 +614,13 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch { SupabaseApi.awayBackServer(store.getOrCreateDeviceId()) }
         applyGhostModeIfNeeded()
         flushDueScheduledGlobal()
+        if (store.isPhoneRegistered()) {
+            PushManager.refreshRegistration(this)
+            if (store.isLiveBgEnabled() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !store.wasPermissionAsked(Manifest.permission.POST_NOTIFICATIONS) &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) requestNotifPermissionIfNeeded()
+        }
         refreshStatuses()
         // The badge on the «الحالة» tab is drawn from what we already
         // know — it must not wait for the network.
@@ -1442,7 +1451,11 @@ class MainActivity : AppCompatActivity() {
     private fun updateHeaderMeta() {
         val name = store.getDisplayName()
         b.tvGreeting.text = if (name.isNotBlank()) "أهلاً، $name" else ""
-        b.tvBgStatus.text = if (store.isLiveBgEnabled()) "🔔 الإشعارات: مفعّلة" else "🔕 الإشعارات: متوقفة"
+        b.tvBgStatus.text = when {
+            !store.isLiveBgEnabled() -> "🔕 الإشعارات: متوقفة"
+            !PushManager.isAvailable(this) -> "🔔 الإشعارات تعمل، لكن قد تتأخر عند إغلاق التطبيق — إعداد Push غير مضاف"
+            else -> "🔔 الإشعارات الفورية: مفعّلة"
+        }
     }
 
     // --- Pulsing radar animation ---

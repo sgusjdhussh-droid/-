@@ -2923,7 +2923,8 @@ class ChatActivity : AppCompatActivity() {
                             rev = saved.rev,
                             createdAtMs = saved.createdAtMs,
                             sendState = SendState.SENT,
-                            sendProgress = 100
+                            sendProgress = 100,
+                            deliveredAtSend = partnerStatus?.isOnline == true
                         )
                     }
                     if (!prepared.isAi && isAiCompanionActive()) {
@@ -3643,10 +3644,10 @@ class ChatActivity : AppCompatActivity() {
                     isVoicePlaying = isPlaying,
                     voiceProgress = if (isPlaying) playingProgress else 0,
                     voicePositionSec = if (isPlaying) playingSec else 0,
-                    // ✓✓ grey once the partner's device is online/alive;
-                    // groups keep the classic delivered look.
-                    isDeliveredToPartner = isRead ||
-                        partnerStatus?.isOnline == true || room.isGroup,
+                    // Snapshot delivery per message: today's presence must not
+                    // retroactively change old messages' ticks. Read receipts
+                    // remain authoritative; groups keep the existing behavior.
+                    isDeliveredToPartner = isRead || m.deliveredAtSend || room.isGroup,
                     // 👁 the server's count of the people who opened it.
                     viewCount = myMessageViews[m.id] ?: 0
                 )

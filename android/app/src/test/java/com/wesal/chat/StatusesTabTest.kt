@@ -17,12 +17,12 @@ import org.junit.Test
  */
 class StatusesTabTest {
 
-    private fun owner(hash: String, mine: Boolean = false, items: Int = 1, name: String = "صديق") =
+    private fun owner(hash: String, mine: Boolean = false, items: Int = 1, name: String = "صديق", statusId: Long = 1L) =
         OwnerStatuses(
             ownerHash = hash,
             ownerName = name,
             mine = mine,
-            items = List(items) { StatusBundle(post(), content()) }
+            items = List(items) { StatusBundle(post().copy(id = statusId), content()) }
         )
 
     private fun post() = StatusPost(
@@ -46,7 +46,7 @@ class StatusesTabTest {
         val rows = StatusFeed.rows(
             myHash = "me",
             owners = listOf(owner("a"), owner("me", mine = true)),
-            isSeen = { false }
+            isSeen = { _, _ -> false }
         )
         assertEquals("me", rows.first().ownerHash)
         assertTrue("the first row is yours", rows.first().mine)
@@ -58,7 +58,7 @@ class StatusesTabTest {
         val rows = StatusFeed.rows(
             myHash = "me",
             owners = listOf(owner("a")),
-            isSeen = { false }
+            isSeen = { _, _ -> false }
         )
         assertEquals(2, rows.size)
         assertEquals("me", rows[0].ownerHash)
@@ -71,7 +71,7 @@ class StatusesTabTest {
         val rows = StatusFeed.rows(
             myHash = "me",
             owners = listOf(owner("seen"), owner("fresh")),
-            isSeen = { it == "seen" }
+            isSeen = { hash, _ -> hash == "seen" }
         )
         assertEquals("me", rows[0].ownerHash)
         assertEquals("fresh", rows[1].ownerHash)
@@ -81,9 +81,18 @@ class StatusesTabTest {
     }
 
     @Test
+    fun aNewStatusAfterViewingThePreviousOneIsUnseenAgain() {
+        val owners = listOf(owner("friend", statusId = 8L))
+        val rows = StatusFeed.rows("me", owners) { _, newestId -> newestId <= 7L }
+        assertTrue("new post must restore the colored ring", !rows.last().seen)
+        val alreadyViewed = StatusFeed.rows("me", owners) { _, newestId -> newestId <= 8L }
+        assertTrue("viewed post uses the grey ring", alreadyViewed.last().seen)
+    }
+
+    @Test
     fun theTabBadgeCountsOnlyWhatYouDidNotWatch() {
         val owners = listOf(owner("me", mine = true), owner("a"), owner("b"), owner("c"))
-        val unseen = StatusFeed.unseenCount("me", owners) { it == "a" }
+        val unseen = StatusFeed.unseenCount("me", owners) { hash, _ -> hash == "a" }
         // "b" and "c" were never watched; your own status never counts.
         assertEquals(2, unseen)
     }

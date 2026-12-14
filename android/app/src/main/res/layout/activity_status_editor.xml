@@ -91,10 +91,20 @@
             android:id="@+id/btnEditorDraw"
             android:layout_width="46dp"
             android:layout_height="46dp"
+            android:layout_marginEnd="8dp"
             android:background="@drawable/bg_icon_circle_dark"
-            android:contentDescription="تعديل الصورة"
+            android:contentDescription="ارسم على الصورة"
             android:padding="11dp"
             android:src="@drawable/ic_draw_white" />
+
+        <ImageButton
+            android:id="@+id/btnEditorCrop"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="@drawable/bg_icon_circle_dark"
+            android:contentDescription="قص الصورة"
+            android:padding="11dp"
+            android:src="@drawable/ic_edit" />
     </LinearLayout>
 
     <!-- the song that will ride along with the status -->

@@ -55,11 +55,18 @@ object StatusRepository {
     suspend fun refresh(store: LocalStore): Refresh {
         if (!store.isPhoneRegistered()) return Refresh(owners, emptyList())
         val res = SupabaseApi.listStatuses(store.getMyPhoneHash(), store.getAuthTokenHash())
-        if (res !is ApiResult.Success) return Refresh(owners, emptyList())
+        val posts = when (res) {
+            is ApiResult.Success -> {
+                store.cacheStatusPostsJson(encodePosts(res.data))
+                res.data
+            }
+            is ApiResult.Error -> decodePosts(store.getCachedStatusPostsJson())
+        }
+        if (posts.isEmpty()) return Refresh(owners, emptyList())
         val grouped = LinkedHashMap<String, MutableList<StatusBundle>>()
         val names = HashMap<String, String>()
         val nowMs = System.currentTimeMillis()
-        for (post in res.data) {
+        for (post in posts) {
             if (post.expiresAtMs in 1..nowMs) continue
             val content = decrypt(store, post) ?: continue
             grouped.getOrPut(post.ownerHash) { ArrayList() }.add(StatusBundle(post, content))
@@ -84,6 +91,34 @@ object StatusRepository {
             compareByDescending<OwnerStatuses> { it.mine }
                 .thenByDescending { it.items.maxOfOrNull { b -> b.post.createdAtMs } ?: 0L }
         )
-        return Refresh(groupedOwners, res.data)
+        return Refresh(groupedOwners, posts)
     }
+
+    private fun encodePosts(posts: List<StatusPost>): String {
+        val arr = org.json.JSONArray()
+        posts.takeLast(100).forEach { p ->
+            arr.put(org.json.JSONObject().apply {
+                put("id", p.id); put("ownerHash", p.ownerHash); put("ownerName", p.ownerName)
+                put("ownerPhoneDisplay", p.ownerPhoneDisplay); put("ownerPubSpki", p.ownerPubSpki)
+                put("payloadEnc", p.payloadEnc); put("wrappedKeyEnc", p.wrappedKeyEnc); put("keySalt", p.keySalt)
+                put("mine", p.mine); put("createdAtMs", p.createdAtMs); put("expiresAtMs", p.expiresAtMs)
+                put("ownerAvatarVer", p.ownerAvatarVer)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun decodePosts(raw: String?): List<StatusPost> = runCatching {
+        val arr = org.json.JSONArray(raw ?: return emptyList())
+        (0 until arr.length()).mapNotNull { index ->
+            val o = arr.optJSONObject(index) ?: return@mapNotNull null
+            StatusPost(
+                id = o.optLong("id"), ownerHash = o.optString("ownerHash"), ownerName = o.optString("ownerName"),
+                ownerPhoneDisplay = o.optString("ownerPhoneDisplay"), ownerPubSpki = o.optString("ownerPubSpki"),
+                payloadEnc = o.optString("payloadEnc"), wrappedKeyEnc = o.optString("wrappedKeyEnc"), keySalt = o.optString("keySalt"),
+                mine = o.optBoolean("mine"), createdAtMs = o.optLong("createdAtMs"), expiresAtMs = o.optLong("expiresAtMs"),
+                ownerAvatarVer = o.optLong("ownerAvatarVer")
+            )
+        }
+    }.getOrDefault(emptyList())
 }

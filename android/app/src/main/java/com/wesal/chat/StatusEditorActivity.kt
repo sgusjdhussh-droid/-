@@ -74,6 +74,19 @@ class StatusEditorActivity : AppCompatActivity() {
         0xFF8E24AA.toInt(), 0xFFEC407A.toInt()
     )
 
+    private val cropLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val path = result.data?.getStringExtra(CropActivity.EXTRA_RESULT_PATH)
+            if (!path.isNullOrBlank()) {
+                photoUri = Uri.fromFile(File(path)).toString()
+                loadPhoto()
+                toast("اتقصّت الصورة ✓")
+            }
+        }
+    }
+
     private val drawLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -133,6 +146,7 @@ class StatusEditorActivity : AppCompatActivity() {
         b.btnCaptionBigger.setOnClickListener { bumpCaptionSize(1f) }
         b.btnCaptionSmaller.setOnClickListener { bumpCaptionSize(-1f) }
         b.btnEditorDraw.setOnClickListener { openDrawEditor() }
+        b.btnEditorCrop.setOnClickListener { openCropEditor() }
         // A long press on the picture looks at it up close before it is
         // published.
         b.ivEditorMedia.setOnLongClickListener {
@@ -285,6 +299,23 @@ class StatusEditorActivity : AppCompatActivity() {
                     .putExtra(ImageViewerActivity.EXTRA_IMAGE_PATH, file.absolutePath)
                     .putExtra(ImageViewerActivity.EXTRA_META, "معاينة الحالة")
                     .putExtra(ImageViewerActivity.EXTRA_HIDE_SAVE, true)
+            )
+        }
+    }
+
+    private fun openCropEditor() {
+        if (mediaKind != "photo" || photoUri.isBlank()) return
+        lifecycleScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                MediaHelper.copyUriToCacheFile(this@StatusEditorActivity, Uri.parse(photoUri), "wesal_status_crop")
+            }
+            if (file == null) {
+                toast("تعذر تجهيز الصورة للقص")
+                return@launch
+            }
+            cropLauncher.launch(
+                Intent(this@StatusEditorActivity, CropActivity::class.java)
+                    .putExtra(CropActivity.EXTRA_URI, Uri.fromFile(file).toString())
             )
         }
     }

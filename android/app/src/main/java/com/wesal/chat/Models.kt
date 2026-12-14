@@ -201,7 +201,9 @@ data class ChatMessage(
      * every time it was opened. The bytes live in their own file and
      * are read only when the picture is really shown.
      */
-    val mediaFile: String = ""
+    val mediaFile: String = "",
+    /** Local receipt snapshot: partner presence at the moment this message was accepted. */
+    val deliveredAtSend: Boolean = false
 ) {
     fun summaryPreview(): String = when {
         callJson.isNotBlank() -> "📞 مكالمة صوتية"
@@ -294,6 +296,7 @@ data class ChatMessage(
         put("sendState", sendState.name)
         put("decryptFailed", decryptFailed)
         if (mediaFile.isNotBlank()) put("mediaFile", mediaFile)
+        put("deliveredAtSend", deliveredAtSend)
     }
 
     companion object {
@@ -348,7 +351,8 @@ data class ChatMessage(
                 createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
                 sendState = state,
                 decryptFailed = o.optBoolean("decryptFailed", false),
-                mediaFile = o.optString("mediaFile", "")
+                mediaFile = o.optString("mediaFile", ""),
+                deliveredAtSend = o.optBoolean("deliveredAtSend", false)
             )
         }
     }

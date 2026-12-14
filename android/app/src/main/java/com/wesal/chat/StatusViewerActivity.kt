@@ -124,7 +124,10 @@ class StatusViewerActivity : AppCompatActivity() {
             }
         }
 
-        if (!current.mine) store.markStatusOwnerSeen(current.ownerHash)
+        if (!current.mine) {
+            val latestVisibleStatusId = current.items.maxOfOrNull { it.post.id } ?: 0L
+            store.markStatusOwnerSeen(current.ownerHash, latestVisibleStatusId)
+        }
         buildSegments(current.items.size)
         b.tvViewerName.text = if (current.mine) "حالتك" else store.getCustomName(current.ownerHash).trim().ifBlank { current.ownerName }
         bindOwnerAvatar(current)

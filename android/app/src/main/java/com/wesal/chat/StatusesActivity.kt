@@ -99,7 +99,11 @@ class StatusesActivity : AppCompatActivity() {
         rows = StatusFeed.rows(
             myHash = store.getMyPhoneHash(),
             owners = StatusRepository.owners,
-            isSeen = { store.isStatusOwnerSeen(it) }
+            isSeen = { ownerHash, newestId ->
+                val seenThrough = store.statusSeenThroughId(ownerHash)
+                if (seenThrough > 0L && newestId > 0L) newestId <= seenThrough
+                else store.isStatusOwnerSeen(ownerHash)
+            }
         )
         adapter.notifyDataSetChanged()
 

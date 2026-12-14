@@ -43,7 +43,7 @@ object StatusFeed {
     fun rows(
         myHash: String,
         owners: List<OwnerStatuses>,
-        isSeen: (String) -> Boolean
+        isSeen: (String, Long) -> Boolean
     ): List<Row> {
         val mine = owners.firstOrNull { it.mine }
         val out = ArrayList<Row>(owners.size + 1)
@@ -58,8 +58,12 @@ object StatusFeed {
             )
         )
         // 2) the friends — the ones you have not watched yet first.
+        fun seen(owner: OwnerStatuses): Boolean {
+            val newestId = owner.items.maxOfOrNull { it.post.id } ?: 0L
+            return isSeen(owner.ownerHash, newestId)
+        }
         val others = owners.filter { !it.mine }
-            .sortedBy { if (isSeen(it.ownerHash)) 1 else 0 }
+            .sortedBy { if (seen(it)) 1 else 0 }
         for (owner in others) {
             out.add(
                 Row(
@@ -67,7 +71,7 @@ object StatusFeed {
                     ownerName = owner.ownerName.ifBlank { "صديق" },
                     mine = false,
                     itemCount = owner.items.size,
-                    seen = isSeen(owner.ownerHash)
+                    seen = seen(owner)
                 )
             )
         }
@@ -78,6 +82,9 @@ object StatusFeed {
      * How many statuses of your friends you have not watched yet —
      * the little red number on the «الحالة» tab.
      */
-    fun unseenCount(myHash: String, owners: List<OwnerStatuses>, isSeen: (String) -> Boolean): Int =
-        owners.count { !it.mine && it.ownerHash != myHash && !isSeen(it.ownerHash) }
+    fun unseenCount(myHash: String, owners: List<OwnerStatuses>, isSeen: (String, Long) -> Boolean): Int =
+        owners.count { owner ->
+            !owner.mine && owner.ownerHash != myHash &&
+                !isSeen(owner.ownerHash, owner.items.maxOfOrNull { it.post.id } ?: 0L)
+        }
 }

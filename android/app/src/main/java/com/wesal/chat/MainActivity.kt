@@ -2510,7 +2510,11 @@ class MainActivity : AppCompatActivity() {
         val unseen = StatusFeed.unseenCount(
             myHash = store.getMyPhoneHash(),
             owners = statusOwners,
-            isSeen = { store.isStatusOwnerSeen(it) }
+            isSeen = { ownerHash, newestId ->
+                val seenThrough = store.statusSeenThroughId(ownerHash)
+                if (seenThrough > 0L && newestId > 0L) newestId <= seenThrough
+                else store.isStatusOwnerSeen(ownerHash)
+            }
         )
         if (unseen > 0) {
             b.bottomNav.tvStatusBadge.text = if (unseen > 99) "99+" else unseen.toString()

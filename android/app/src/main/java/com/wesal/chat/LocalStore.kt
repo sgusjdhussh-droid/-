@@ -600,6 +600,28 @@ class LocalStore(context: Context) {
         prefs.edit().putStringSet(KEY_SEEN_STATUS_OWNERS, set).apply()
     }
 
+    /** Highest status id actually opened for this owner. Newer posts glow again. */
+    fun statusSeenThroughId(ownerHash: String): Long =
+        prefs.getLong("status_seen_through_$ownerHash", 0L)
+
+    fun markStatusOwnerSeen(ownerHash: String, throughId: Long) {
+        if (ownerHash.isBlank() || throughId <= 0L) return
+        prefs.edit().putLong("status_seen_through_$ownerHash", maxOf(statusSeenThroughId(ownerHash), throughId)).apply()
+        markStatusOwnerSeen(ownerHash)
+    }
+
+    /** Encrypted server status payloads only; private app storage keeps the offline feed. */
+    fun cacheStatusPostsJson(json: String) {
+        runCatching {
+            File(appContext.filesDir, "status_feed_cache.json").writeText(json.take(8_000_000), Charsets.UTF_8)
+        }
+    }
+
+    fun getCachedStatusPostsJson(): String? = runCatching {
+        File(appContext.filesDir, "status_feed_cache.json").takeIf { it.isFile && it.length() <= 8_000_000L }
+            ?.readText(Charsets.UTF_8)
+    }.getOrNull()
+
     fun getAbout(): String = prefs.getString(KEY_ABOUT, "متاح على وصال 💬")?.trim().orEmpty().ifBlank { "متاح على وصال 💬" }
 
     fun setAbout(about: String) {

@@ -331,9 +331,10 @@ class AiChatActivity : AppCompatActivity() {
         b.btnAiMic.setOnClickListener { checkMicAndRecord() }
         b.btnAiRecDelete.setOnClickListener { cancelAiRecording() }
         b.btnAiRecSend.setOnClickListener { finishAiRecording() }
-        b.btnAiCall.setOnClickListener { startCallMode() }
-        b.btnCallEnd.setOnClickListener { endCallMode() }
-        b.btnCallOrb.setOnClickListener { onCallOrbTap() }
+        // Voice-call UI is disabled; keep ordinary voice replies/microphone controls intact.
+        b.btnAiCall.setOnClickListener(null)
+        b.btnCallEnd.setOnClickListener(null)
+        b.btnCallOrb.setOnClickListener(null)
         updateVoiceToggleIcon()
         b.btnAiVoice.setOnClickListener {
             val on = !store.isAiVoiceReplies()

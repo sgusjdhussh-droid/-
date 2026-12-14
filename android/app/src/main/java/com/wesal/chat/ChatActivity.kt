@@ -575,9 +575,9 @@ class ChatActivity : AppCompatActivity() {
             overridePendingTransition(R.anim.activity_close_enter, R.anim.activity_close_exit)
         }
         val isPhoneDm = room.isPhoneDm()
-        // 1:1 voice calls live on the header (never in groups in v1).
-        b.btnCall.visibility = if (room.isGroup) View.GONE else View.VISIBLE
-        b.btnCall.setOnClickListener { startOutgoingCall() }
+        // Outgoing call entry points are intentionally hidden from the user interface.
+        b.btnCall.visibility = View.GONE
+        b.btnCall.setOnClickListener(null)
         b.headerTitleBox.setOnClickListener { showShareCodeDialog() }
         // Tap the contact's picture to open THEIR status (and its song).
         b.tvPartnerAvatar.setOnClickListener { openPartnerStatus() }
@@ -1253,7 +1253,6 @@ class ChatActivity : AppCompatActivity() {
         Motion.pressable(b.btnSendOrMic)
         Motion.pressable(b.btnAttachImage)
         Motion.pressable(b.btnComposerAi)
-        Motion.pressable(b.btnCall)
         Motion.pressable(b.btnSearch)
         Motion.pressable(b.btnMore)
         Motion.pressable(b.btnScrollBottom)
@@ -3542,7 +3541,8 @@ class ChatActivity : AppCompatActivity() {
     private fun renderMessages(scrollToEnd: Boolean) {
         val nowMs = System.currentTimeMillis()
         val alive = messages.filter {
-            !(it.disappearSec > 0 && it.id > 0L && nowMs - it.createdAtMs > it.disappearSec * 1000L)
+            it.systemEvent != "call_log" &&
+                !(it.disappearSec > 0 && it.id > 0L && nowMs - it.createdAtMs > it.disappearSec * 1000L)
         }
         // «الخيط» index: a cheap allocation-free fingerprint of the
         // thread-relevant fields gates the real build — grouping only

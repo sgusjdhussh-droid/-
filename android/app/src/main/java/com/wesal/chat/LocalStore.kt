@@ -416,12 +416,14 @@ class LocalStore(context: Context) {
 
     fun getPushToken(): String = prefs.getString(KEY_PUSH_TOKEN, "") ?: ""
 
-    fun setPushToken(token: String) {
-        prefs.edit().putString(KEY_PUSH_TOKEN, token).apply()
+    fun getPushTokenAccountId(): String = prefs.getString("push_token_account_id", "") ?: ""
+
+    fun setPushToken(token: String, accountId: String) {
+        prefs.edit().putString(KEY_PUSH_TOKEN, token).putString("push_token_account_id", accountId).apply()
     }
 
     fun clearPushToken() {
-        prefs.edit().remove(KEY_PUSH_TOKEN).apply()
+        prefs.edit().remove(KEY_PUSH_TOKEN).remove("push_token_account_id").apply()
     }
 
     private fun notifyTokens(): JSONObject {

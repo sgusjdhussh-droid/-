@@ -1673,7 +1673,7 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val btn = MaterialButton(this).apply {
-                text = "اتصل ⚡"
+                text = "انضمام"
                 textSize = 13f
                 setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.brand_primary))
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.brand_on_primary))
@@ -3500,9 +3500,19 @@ class MainActivity : AppCompatActivity() {
                 .setTitle("تغيير رقم الهاتف؟")
                 .setMessage("سيتم مسح حسابك الحالي ومحادثاتك المرسلة برقم الهاتف. يمكنك تسجيل رقم جديد بعد ذلك.")
                 .setPositiveButton("تغيير الرقم") { _, _ ->
-                    store.logoutPhoneAccount()
-                    dialog.dismiss()
-                    recreate()
+                    lifecycleScope.launch {
+                        val pushRemoved = PushManager.unregister(this@MainActivity)
+                        store.logoutPhoneAccount()
+                        dialog.dismiss()
+                        if (!pushRemoved) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "تم تسجيل الخروج، لكن تعذر إلغاء تسجيل إشعارات الجهاز؛ سجّل الدخول بالإنترنت لتحديثه.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        recreate()
+                    }
                 }
                 .setNegativeButton("إلغاء", null)
                 .show()

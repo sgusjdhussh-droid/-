@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
@@ -93,40 +94,47 @@ object PushManager {
         scope.launch {
             try {
                 val store = LocalStore(app)
-                if (store.getPushToken() == token) return@launch
-                if (!store.isPhoneRegistered()) return@launch
+                val accountId = store.getOrCreateDeviceId()
+                if (!PushRegistrationPolicy.needsRegistration(
+                        isPhoneRegistered = store.isPhoneRegistered(),
+                        cachedToken = store.getPushToken(),
+                        cachedAccountId = store.getPushTokenAccountId(),
+                        currentToken = token,
+                        currentAccountId = accountId
+                    )
+                ) return@launch
                 // The account secret is the proof: a stolen device id
                 // alone cannot push to somebody else's phone.
                 val res = SupabaseApi.registerPushToken(
-                    accountId = store.getOrCreateDeviceId(),
+                    accountId = accountId,
                     deviceId = store.getInstallId(),
                     token = token,
                     authTokenHash = store.getAuthTokenHash()
                 )
                 if (res is ApiResult.Success) {
-                    store.setPushToken(token)
+                    store.setPushToken(token, accountId)
                 }
             } catch (_: Throwable) {
             }
         }
     }
 
-    /** Forgets the push token (the user turned the push off). */
-    fun unregister(context: Context) {
-        val app = context.applicationContext
-        scope.launch {
-            try {
-                val store = LocalStore(app)
-                if (store.isPhoneRegistered()) {
-                    SupabaseApi.unregisterPushToken(
-                        accountId = store.getOrCreateDeviceId(),
-                        deviceId = store.getInstallId(),
-                        authTokenHash = store.getAuthTokenHash()
-                    )
-                }
-                store.clearPushToken()
-            } catch (_: Throwable) {
-            }
+    /** Unregisters using the still-authenticated account before logout clears its credentials. */
+    suspend fun unregister(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val store = LocalStore(context.applicationContext)
+        try {
+            if (!store.isPhoneRegistered()) return@withContext true
+            val result = SupabaseApi.unregisterPushToken(
+                accountId = store.getOrCreateDeviceId(),
+                deviceId = store.getInstallId(),
+                authTokenHash = store.getAuthTokenHash()
+            )
+            result is ApiResult.Success
+        } catch (_: Throwable) {
+            false
+        } finally {
+            // Local state must not short-circuit registration for the next account.
+            store.clearPushToken()
         }
     }
 

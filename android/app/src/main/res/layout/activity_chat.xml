@@ -110,6 +110,7 @@
         <!-- Search stays visible; share/info lives in the menu and on the title tap. -->
         <ImageButton
             android:id="@+id/btnCall"
+            android:visibility="gone"
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"

@@ -25,45 +25,12 @@ class CallActivity : AppCompatActivity(), CallManager.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Show over the lock screen and wake it — a call is a call.
-        setShowWhenLocked(true)
-        setTurnScreenOn(true)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        b = ActivityCallBinding.inflate(layoutInflater)
-        // The call surface fills the whole screen; only the name at
-        // the top and the buttons at the bottom move.
-        MediaInsets.edgeToEdge(this, canvas = 0xFF171126.toInt())
-        setContentView(b.root)
-        applyControlInsets()
-        Motion.pressAll(b.root)
-
-        b.tvCallName.text = CallManager.peerName.ifBlank { "مكالمة" }
-        b.tvCallAvatar.text = CallManager.peerName.trim().firstOrNull()?.toString() ?: "؟"
-        UiKit.avatarGradient(b.tvCallAvatar, CallManager.roomHash)
-
-        b.btnCallAccept.setOnClickListener { CallManager.accept() }
-        b.btnCallDecline.setOnClickListener {
-            when (CallManager.state) {
-                CallManager.State.INCOMING -> CallManager.decline()
-                CallManager.State.IDLE -> finish()
-                else -> CallManager.endByUser()
-            }
-        }
-        b.btnCallMute.setOnClickListener {
-            muted = !muted
-            b.btnCallMute.text = if (muted) "🔇" else "🎙️"
-            b.btnCallMute.alpha = if (muted) 0.55f else 1f
-            CallManager.setMuted(muted)
-        }
-        b.btnCallSpeaker.setOnClickListener {
-            speaker = !speaker
-            b.btnCallSpeaker.text = if (speaker) "🔊" else "🔈"
-            b.btnCallSpeaker.alpha = if (speaker) 1f else 0.75f
-            CallManager.setSpeaker(speaker)
-        }
-
-        CallManager.listener = this
-        onCallState(CallManager.state, "")
+        // Calling UI is intentionally unavailable. Reject inbound offers and
+        // close without inflating a screen or exposing call controls.
+        runCatching { CallManager.decline() }
+        CallSoundHelper.stopAll()
+        finish()
+        overridePendingTransition(0, 0)
     }
 
     /**

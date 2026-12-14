@@ -152,13 +152,21 @@
         android:layout_weight="1">
 
         <!-- 1. PHONE NUMBER REGISTRATION / RECOVERY -->
-        <ScrollView
+        <FrameLayout
             android:id="@+id/onboardingView"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:fillViewport="true"
             android:background="@drawable/bg_auth_screen"
             android:visibility="gone">
+
+            <!-- Retained legacy views keep existing account recovery, country picker,
+                 and registration callbacks intact; Compose is the visible auth UI. -->
+            <ScrollView
+                android:id="@+id/authLegacyScroll"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -527,7 +535,13 @@
                     android:textSize="12.5sp" />
                 </LinearLayout>
             </LinearLayout>
-        </ScrollView>
+            </ScrollView>
+
+            <androidx.compose.ui.platform.ComposeView
+                android:id="@+id/authComposeView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </FrameLayout>
 
         <!-- 2. MAIN CHATS & FRIENDS VIEW (WhatsApp-style!) -->
         <LinearLayout

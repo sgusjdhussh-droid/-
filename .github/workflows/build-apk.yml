@@ -91,6 +91,34 @@ jobs:
           fi
           exit "$result"
 
+      - name: Emulator smoke test and login screenshot
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            python3 scripts/smoke_test_auth_emulator.py
+            adb shell settings put global animator_duration_scale 0
+            adb shell am force-stop com.wesal.chat.debug
+            adb shell am start -n com.wesal.chat.debug/com.wesal.chat.MainActivity
+            sleep 3
+            adb shell uiautomator dump /sdcard/wesal-reduced-motion.xml
+            adb pull /sdcard/wesal-reduced-motion.xml artifacts/auth-emulator/reduced-motion-ui.xml
+            grep -q 'تسجيل الدخول' artifacts/auth-emulator/reduced-motion-ui.xml
+            adb shell settings put global animator_duration_scale 1
+
+      - name: Upload auth emulator screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Wesal-auth-screenshot-${{ github.run_id }}
+          path: |
+            artifacts/auth-emulator/wesal-login-ar.png
+            artifacts/auth-emulator/reduced-motion-ui.xml
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Collect unit-test reports
         if: always()
         uses: actions/upload-artifact@v4

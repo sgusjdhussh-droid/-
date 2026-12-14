@@ -29,6 +29,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.platform.setContent
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -263,6 +266,9 @@ class MainActivity : AppCompatActivity() {
 
     private var isInPairMode: Boolean = false
     private var isSignupMode: Boolean = false
+    private val authComposeLoading = mutableStateOf(false)
+    private val authComposeError = mutableStateOf("")
+    private val authComposeDial = mutableStateOf("")
     private var activeHostPin: String? = null
     private var autoKnockEnabled: Boolean = true
     private var currentIncomingPair: PairHeartbeatResult? = null
@@ -710,9 +716,25 @@ class MainActivity : AppCompatActivity() {
 
         detectCountryDialIfNeeded()
         updateOnboardCountryButton()
+        authComposeDial.value = store.getDefaultCountryDial()
         if (b.etOnboardPhone.text.isNullOrBlank()) {
             val saved = store.getLastPhoneInput()
             if (saved.isNotBlank()) b.etOnboardPhone.setText(saved)
+        }
+        b.authComposeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        b.authComposeView.setContent {
+            WesalAuthScreen(
+                initialPhone = b.etOnboardPhone.text?.toString().orEmpty(),
+                countryDial = authComposeDial.value.ifBlank { store.getDefaultCountryDial() },
+                savedDisplayName = store.getDisplayName(),
+                loading = authComposeLoading.value,
+                errorMessage = authComposeError.value,
+                animationsEnabled = authAnimationsEnabled(this@MainActivity),
+                onCountryPicker = { arabic -> showCountryPicker(arabic) },
+                onShare = { arabic -> shareAuthApp(arabic) },
+                onSubmit = { signup, phone, name, password -> submitAuthFromCompose(signup, phone, name, password) },
+                isLocalAccount = { rawPhone -> isPhoneAlreadySavedHere(rawPhone) }
+            )
         }
         b.btnOnboardStart.setOnClickListener { submitOnboardingPhone() }
         b.etOnboardName.setOnEditorActionListener { _, actionId, _ ->
@@ -754,6 +776,33 @@ class MainActivity : AppCompatActivity() {
         b.etOnboardName.addTextChangedListener(watcher)
         b.etOnboardPin.addTextChangedListener(watcher)
         updateOnboardingPreview()
+    }
+
+    private fun shareAuthApp(arabic: Boolean) {
+        val message = if (arabic) "تواصل مع أصحابك على وصال 💜" else "Connect with your friends on Wesal 💜"
+        val title = if (arabic) "مشاركة تطبيق وصال" else "Share Wesal"
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "$message\n${AppConfig.APK_DOWNLOAD_URL}")
+        }
+        startActivity(Intent.createChooser(sendIntent, title))
+    }
+
+    private fun submitAuthFromCompose(signUp: Boolean, phone: String, name: String, password: String) {
+        if (authComposeLoading.value) return
+        val e164 = CryptoManager.normalizePhoneE164(phone, store.getDefaultCountryDial())
+        if (e164 == null || !PhoneAuthValidation.validPassword(password)) return
+        val needsName = signUp || !isPhoneAlreadySavedHere(phone)
+        if (needsName && !PhoneAuthValidation.validDisplayName(name)) return
+
+        isSignupMode = signUp
+        openPhoneAuthForm(signUp)
+        b.etOnboardPhone.setText(phone)
+        b.etOnboardName.setText(name)
+        b.etOnboardPin.setText(password)
+        authComposeError.value = ""
+        authComposeLoading.value = true
+        submitOnboardingPhone()
     }
 
     private fun openPhoneAuthForm(signUp: Boolean) {
@@ -919,6 +968,7 @@ class MainActivity : AppCompatActivity() {
 
             withContext(Dispatchers.Main) {
                 b.pbOnboard.visibility = View.GONE
+                authComposeLoading.value = false
                 updateOnboardingPreview()
             }
 
@@ -985,6 +1035,7 @@ class MainActivity : AppCompatActivity() {
                     withContext(Dispatchers.Main) {
                         b.tvOnboardError.text = err.message
                         b.tvOnboardError.visibility = View.VISIBLE
+                        authComposeError.value = err.message
                         if (err.code == "wrong_pin" || err.code == "pin_locked") {
                             b.etOnboardPin.requestFocus()
                         }
@@ -1039,21 +1090,22 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun showCountryPicker() {
+    private fun showCountryPicker(arabic: Boolean = true) {
         val countries = CryptoManager.COUNTRIES
         val currentDial = store.getDefaultCountryDial()
         val items = countries.map { "${it.flag} ${it.nameAr} (+${it.dial})" }.toTypedArray()
         var selectedIndex = countries.indexOfFirst { it.dial == currentDial }.coerceAtLeast(0)
 
         MaterialAlertDialogBuilder(this)
-            .setTitle("اختر دولة")
+            .setTitle(if (arabic) "اختر دولة" else "Choose a country")
             .setSingleChoiceItems(items, selectedIndex) { _, which ->
                 selectedIndex = which
             }
-            .setPositiveButton("موافق") { _, _ ->
+            .setPositiveButton(if (arabic) "موافق" else "OK") { _, _ ->
                 val selected = countries[selectedIndex]
                 store.setDefaultCountryDial(selected.dial)
                 store.setCountryCustomized(true)
+                authComposeDial.value = selected.dial
                 updateOnboardCountryButton()
                 updateOnboardingPreview()
             }

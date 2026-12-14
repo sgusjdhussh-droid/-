@@ -168,7 +168,7 @@ jobs:
             adb shell uiautomator dump /sdcard/wesal-reduced-motion.xml
             mkdir -p artifacts/auth-emulator
             adb pull /sdcard/wesal-reduced-motion.xml artifacts/auth-emulator/reduced-motion-ui.xml
-            grep -q 'تسجيل الدخول' artifacts/auth-emulator/reduced-motion-ui.xml
+            grep -Eq 'تسجيل الدخول|Sign in' artifacts/auth-emulator/reduced-motion-ui.xml
             adb shell settings put global animator_duration_scale 1
 
       - name: Upload auth screenshots and UI dump

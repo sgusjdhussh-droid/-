@@ -640,6 +640,13 @@ class StatusEditorActivity : AppCompatActivity() {
                 b.tvPublishPercent.text = "${state.percent}%"
                 b.btnPublishRetry.visibility = View.GONE
             }
+            is StatusPublisher.PublishState.Queued -> {
+                b.publishOverlay.visibility = View.VISIBLE
+                b.tvPublishState.text = "📥 اتحفظت وهتتنشر أول ما الإنترنت يرجع"
+                b.pbPublish.visibility = View.GONE
+                b.tvPublishPercent.visibility = View.GONE
+                b.btnPublishRetry.visibility = View.GONE
+            }
             is StatusPublisher.PublishState.Done -> {
                 b.publishOverlay.visibility = View.VISIBLE
                 b.tvPublishState.text = "✅ تم نشر حالتك"

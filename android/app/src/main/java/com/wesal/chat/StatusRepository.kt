@@ -58,9 +58,10 @@ object StatusRepository {
         val posts = when (res) {
             is ApiResult.Success -> {
                 store.cacheStatusPostsJson(encodePosts(res.data))
-                res.data
+                StatusPublisher.reconcilePending(store, res.data)
+                res.data + pendingPosts(store, res.data)
             }
-            is ApiResult.Error -> decodePosts(store.getCachedStatusPostsJson())
+            is ApiResult.Error -> decodePosts(store.getCachedStatusPostsJson()) + pendingPosts(store, emptyList())
         }
         if (posts.isEmpty()) return Refresh(owners, emptyList())
         val grouped = LinkedHashMap<String, MutableList<StatusBundle>>()
@@ -92,6 +93,30 @@ object StatusRepository {
                 .thenByDescending { it.items.maxOfOrNull { b -> b.post.createdAtMs } ?: 0L }
         )
         return Refresh(groupedOwners, posts)
+    }
+
+    private fun pendingPosts(store: LocalStore, remote: List<StatusPost>): List<StatusPost> {
+        val myHash = store.getMyPhoneHash()
+        val remoteSalts = remote.map { it.keySalt }.toSet()
+        val now = System.currentTimeMillis()
+        return store.pendingStatuses().mapNotNull { entry ->
+            val salt = entry.optString("keySalt")
+            val createdAt = entry.optLong("createdAtMs", now)
+            val expiresAt = createdAt + entry.optInt("expiresHours", StatusPublisher.STATUS_LIFETIME_HOURS) * 3_600_000L
+            if (salt.isBlank() || salt in remoteSalts || expiresAt <= now) return@mapNotNull null
+            val keys = entry.optJSONArray("keys") ?: return@mapNotNull null
+            val selfKey = (0 until keys.length()).mapNotNull { keys.optJSONObject(it) }
+                .firstOrNull { it.optString("viewerHash") == myHash }?.optString("wrappedKeyEnc")
+                .orEmpty()
+            if (selfKey.isBlank()) return@mapNotNull null
+            val localId = -1L - kotlin.math.abs(salt.hashCode().toLong())
+            StatusPost(
+                id = localId, ownerHash = myHash, ownerName = entry.optString("ownerName", "حالتك"),
+                ownerPhoneDisplay = store.getMyPhoneE164(), ownerPubSpki = entry.optString("ownerPubSpki"),
+                payloadEnc = entry.optString("payloadEnc"), wrappedKeyEnc = selfKey, keySalt = salt,
+                mine = true, createdAtMs = createdAt, expiresAtMs = expiresAt
+            )
+        }
     }
 
     private fun encodePosts(posts: List<StatusPost>): String {

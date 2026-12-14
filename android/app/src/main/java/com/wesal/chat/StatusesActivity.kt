@@ -101,8 +101,7 @@ class StatusesActivity : AppCompatActivity() {
             owners = StatusRepository.owners,
             isSeen = { ownerHash, newestId ->
                 val seenThrough = store.statusSeenThroughId(ownerHash)
-                if (seenThrough > 0L && newestId > 0L) newestId <= seenThrough
-                else store.isStatusOwnerSeen(ownerHash)
+                seenThrough > 0L && newestId > 0L && newestId <= seenThrough
             }
         )
         adapter.notifyDataSetChanged()

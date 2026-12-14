@@ -612,8 +612,9 @@ class LocalStore(context: Context) {
 
     /** Encrypted server status payloads only; private app storage keeps the offline feed. */
     fun cacheStatusPostsJson(json: String) {
+        if (json.length > 8_000_000) return
         runCatching {
-            File(appContext.filesDir, "status_feed_cache.json").writeText(json.take(8_000_000), Charsets.UTF_8)
+            File(appContext.filesDir, "status_feed_cache.json").writeText(json, Charsets.UTF_8)
         }
     }
 
@@ -621,6 +622,45 @@ class LocalStore(context: Context) {
         File(appContext.filesDir, "status_feed_cache.json").takeIf { it.isFile && it.length() <= 8_000_000L }
             ?.readText(Charsets.UTF_8)
     }.getOrNull()
+
+    @Synchronized
+    fun enqueuePendingStatus(entry: JSONObject): Boolean = runCatching {
+        val file = File(appContext.filesDir, "status_outbox.json")
+        if (file.isFile && file.length() > 8_000_000L) return false
+        val arr = if (file.isFile) JSONArray(file.readText()) else JSONArray()
+        val salt = entry.optString("keySalt")
+        for (i in arr.length() - 1 downTo 0) if (arr.optJSONObject(i)?.optString("keySalt") == salt) arr.remove(i)
+        if (arr.length() >= 10) return false
+        arr.put(entry)
+        file.writeText(arr.toString(), Charsets.UTF_8)
+        true
+    }.getOrDefault(false)
+
+    fun pendingStatuses(): List<JSONObject> = runCatching {
+        val file = File(appContext.filesDir, "status_outbox.json")
+        if (!file.isFile || file.length() > 8_000_000L) return emptyList()
+        val arr = JSONArray(file.readText())
+        (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    fun updatePendingStatus(keySalt: String, submitted: Boolean? = null, remove: Boolean = false) {
+        runCatching {
+            val file = File(appContext.filesDir, "status_outbox.json")
+            if (!file.isFile || file.length() > 8_000_000L) return
+            val old = JSONArray(file.readText())
+            val next = JSONArray()
+            for (i in 0 until old.length()) {
+                val item = old.optJSONObject(i) ?: continue
+                if (item.optString("keySalt") != keySalt) next.put(item)
+                else if (!remove) {
+                    if (submitted != null) item.put("submitted", submitted)
+                    next.put(item)
+                }
+            }
+            if (next.length() == 0) file.delete() else file.writeText(next.toString(), Charsets.UTF_8)
+        }
+    }
 
     fun getAbout(): String = prefs.getString(KEY_ABOUT, "متاح على وصال 💬")?.trim().orEmpty().ifBlank { "متاح على وصال 💬" }
 

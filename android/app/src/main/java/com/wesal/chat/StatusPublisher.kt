@@ -142,6 +142,8 @@ object StatusPublisher {
         data class Working(val percent: Int) : PublishState
         /** It is on the server. */
         data object Done : PublishState
+        /** Saved on this device and will upload when a connection returns. */
+        data object Queued : PublishState
         /** It did not go through — the reason is in [message]. */
         data class Failed(val message: String) : PublishState
     }
@@ -157,6 +159,7 @@ object StatusPublisher {
     ) {
         val myHash = store.getMyPhoneHash()
         activity.lifecycleScope.launch {
+            var savedOutboxSalt: String? = null
             try {
                 val identity = store.getOrCreateIdentityEcdhPair()
                 val secret = CryptoManager.generateGroupSecret()
@@ -231,6 +234,25 @@ object StatusPublisher {
                     wrapFor(hash, pub)?.let { keys.add(it) }
                 }
 
+                // Persist an encrypted outbox entry before the network call.
+                // The secret itself is never stored: only the encrypted payload
+                // and per-recipient wrapped keys are queued locally.
+                val createdAt = System.currentTimeMillis()
+                val keyArray = org.json.JSONArray().apply {
+                    keys.forEach { k -> put(org.json.JSONObject().apply {
+                        put("viewerHash", k.viewerHash)
+                        put("wrappedKeyEnc", k.wrappedKeyEnc)
+                    }) }
+                }
+                val outboxEntry = org.json.JSONObject().apply {
+                    put("keySalt", keySalt); put("payloadEnc", payloadEnc)
+                    put("expiresHours", hours); put("createdAtMs", createdAt)
+                    put("ownerName", store.getDisplayName().ifBlank { "حالتك" })
+                    put("ownerPubSpki", identity.publicSpkiB64); put("keys", keyArray)
+                }
+                val queued = store.enqueuePendingStatus(outboxEntry)
+                if (queued) savedOutboxSalt = keySalt
+
                 // The picture is the big part of the upload, so the
                 // progress follows the bytes that really went out.
                 onProgress(PublishState.Working(0))
@@ -247,9 +269,14 @@ object StatusPublisher {
                 )
                 withContext(Dispatchers.Main) {
                     if (res is ApiResult.Success) {
-                        store.addStatusArchive(content.kind, content.text, System.currentTimeMillis())
+                        if (queued) store.updatePendingStatus(keySalt, submitted = true)
+                        store.addStatusArchive(content.kind, content.text, createdAt)
                         onProgress(PublishState.Done)
                         Toast.makeText(activity, "تم نشر حالتك ✓", Toast.LENGTH_SHORT).show()
+                        onDone(true)
+                    } else if (queued) {
+                        onProgress(PublishState.Queued)
+                        Toast.makeText(activity, "اتحفظت على الجهاز وهتتنشر أول ما الإنترنت يرجع", Toast.LENGTH_LONG).show()
                         onDone(true)
                     } else {
                         val reason = (res as? ApiResult.Error)?.message?.takeIf { it.isNotBlank() }
@@ -260,10 +287,49 @@ object StatusPublisher {
                 }
             } catch (e: Throwable) {
                 withContext(Dispatchers.Main) {
-                    val reason = e.message?.takeIf { it.isNotBlank() } ?: "تعذر نشر الحالة"
-                    onProgress(PublishState.Failed(reason))
-                    onDone(false)
+                    if (savedOutboxSalt != null) {
+                        onProgress(PublishState.Queued)
+                        Toast.makeText(activity, "اتحفظت على الجهاز وهتتنشر أول ما الإنترنت يرجع", Toast.LENGTH_LONG).show()
+                        onDone(true)
+                    } else {
+                        val reason = e.message?.takeIf { it.isNotBlank() } ?: "تعذر نشر الحالة"
+                        onProgress(PublishState.Failed(reason))
+                        onDone(false)
+                    }
                 }
+            }
+        }
+    }
+
+    /** Retry queued encrypted posts only after a successful online status read. */
+    suspend fun reconcilePending(store: LocalStore, remote: List<StatusPost>) {
+        val myHash = store.getMyPhoneHash()
+        val remoteSalts = remote.filter { it.ownerHash == myHash }.map { it.keySalt }.toSet()
+        for (entry in store.pendingStatuses()) {
+            val salt = entry.optString("keySalt")
+            if (salt.isBlank()) continue
+            if (salt in remoteSalts) {
+                store.updatePendingStatus(salt, remove = true)
+                continue
+            }
+            if (entry.optBoolean("submitted", false)) continue
+            val keysJson = entry.optJSONArray("keys") ?: continue
+            val keys = ArrayList<StatusKeyInput>(keysJson.length())
+            for (i in 0 until keysJson.length()) {
+                val key = keysJson.optJSONObject(i) ?: continue
+                keys.add(StatusKeyInput(key.optString("viewerHash"), key.optString("wrappedKeyEnc")))
+            }
+            if (keys.none { it.viewerHash == myHash }) continue
+            when (SupabaseApi.postStatus(
+                myPhoneHash = myHash,
+                authTokenHash = store.getAuthTokenHash(),
+                payloadEnc = entry.optString("payloadEnc"),
+                keySalt = salt,
+                expiresHours = entry.optInt("expiresHours", STATUS_LIFETIME_HOURS),
+                keys = keys
+            )) {
+                is ApiResult.Success -> store.updatePendingStatus(salt, submitted = true)
+                is ApiResult.Error -> Unit // leave it queued; next successful refresh retries
             }
         }
     }

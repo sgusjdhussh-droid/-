@@ -8,12 +8,25 @@ and invalid-phone validation are exercised locally.
 from __future__ import annotations
 import os
 import subprocess
+import sys
 import time
+import traceback
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 OUT = Path(os.environ.get("AUTH_SCREENSHOT_DIR", "artifacts/auth-emulator"))
 OUT.mkdir(parents=True, exist_ok=True)
+
+
+def _report_exception(exc_type, exc, tb):
+    details = "".join(traceback.format_exception(exc_type, exc, tb))
+    (OUT / "smoke-failure.txt").write_text(details, encoding="utf-8")
+    summary = "".join(traceback.format_exception_only(exc_type, exc)).strip()
+    print(f"::error title=Auth UI emulator smoke test::{summary}", flush=True)
+    sys.__excepthook__(exc_type, exc, tb)
+
+
+sys.excepthook = _report_exception
 
 
 def adb(*args: str, check: bool = True, capture: bool = True) -> str:

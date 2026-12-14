@@ -180,5 +180,7 @@ jobs:
             artifacts/auth-emulator/wesal-login-ar.png
             artifacts/auth-emulator/reduced-motion-ui.xml
             artifacts/auth-emulator/logcat.txt
+            artifacts/auth-emulator/smoke-failure.txt
+            artifacts/auth-emulator/ui.xml
           if-no-files-found: warn
           retention-days: 30

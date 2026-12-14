@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="78dp"
+    android:layout_height="@dimen/wesal_navigation_height"
     android:layoutDirection="rtl"
     android:layout_marginHorizontal="10dp"
     android:layout_marginBottom="8dp"

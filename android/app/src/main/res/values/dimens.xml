@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared layout rhythm -->
+    <dimen name="wesal_space_1">4dp</dimen>
+    <dimen name="wesal_space_2">8dp</dimen>
+    <dimen name="wesal_space_3">12dp</dimen>
+    <dimen name="wesal_space_4">16dp</dimen>
+    <dimen name="wesal_space_5">20dp</dimen>
+    <dimen name="wesal_space_6">24dp</dimen>
+    <dimen name="wesal_space_8">32dp</dimen>
+
+    <!-- Shared shapes, touch targets and list proportions -->
+    <dimen name="wesal_corner_control">12dp</dimen>
+    <dimen name="wesal_corner_button">16dp</dimen>
+    <dimen name="wesal_corner_card">22dp</dimen>
+    <dimen name="wesal_corner_nav">26dp</dimen>
+    <dimen name="wesal_touch_target">48dp</dimen>
+    <dimen name="wesal_elevation_card">1dp</dimen>
+    <dimen name="wesal_room_row_min_height">78dp</dimen>
+    <dimen name="wesal_room_row_inset_horizontal">14dp</dimen>
+    <dimen name="wesal_room_row_inset_vertical">12dp</dimen>
+    <dimen name="wesal_people_card_inset">14dp</dimen>
+    <dimen name="wesal_list_gap">10dp</dimen>
+    <dimen name="wesal_room_avatar">54dp</dimen>
+    <dimen name="wesal_people_avatar">52dp</dimen>
+    <dimen name="wesal_navigation_height">78dp</dimen>
+
+    <!-- Shared type scale; IBM Plex Sans Arabic is supplied by Theme.Wesal. -->
+    <dimen name="wesal_text_caption">12sp</dimen>
+    <dimen name="wesal_text_body">14sp</dimen>
+    <dimen name="wesal_text_title">16sp</dimen>
+    <dimen name="wesal_text_heading">21sp</dimen>
+</resources>

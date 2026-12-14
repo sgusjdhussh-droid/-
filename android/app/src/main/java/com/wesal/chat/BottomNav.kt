@@ -1,8 +1,15 @@
 package com.wesal.chat
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.widget.ImageViewCompat
+import androidx.core.content.ContextCompat
 import com.wesal.chat.databinding.ViewBottomNavBinding
 
 /**
@@ -84,19 +91,73 @@ object BottomNav {
                 if (on) R.drawable.bg_nav_active else R.drawable.bg_nav_item
             )
         }
-        // The labels: the active one is in the brand colour.
+        // Keep the icon, label, selected state and TalkBack name in sync.
+        // Treat each tab as one accessible control instead of announcing the
+        // icon and its text as two unrelated focus stops.
+        val labels = mapOf(
+            nav.navChats to "المحادثات",
+            nav.navFriends to "الأصدقاء",
+            nav.navGroups to "المجموعات",
+            nav.navDiscover to "اكتشف",
+            nav.navStatus to "الحالات"
+        )
         for (item in items) {
+            val selected = item === active
             val label = (0 until item.childCount)
                 .map { item.getChildAt(it) }
-                .filterIsInstance<android.widget.TextView>()
+                .filterIsInstance<TextView>()
                 .firstOrNull { it.text.isNotEmpty() }
+            val title = labels[item].orEmpty()
+            item.isSelected = selected
+            item.isFocusable = true
+            item.isClickable = true
+            item.contentDescription = title
+            ViewCompat.setStateDescription(item, if (selected) "محدد" else null)
+            item.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+
             label?.setTextColor(
-                androidx.core.content.ContextCompat.getColor(
+                ContextCompat.getColor(
                     activity,
-                    if (item === active) R.color.brand_primary else R.color.text_secondary
+                    if (selected) R.color.brand_primary else R.color.text_secondary
                 )
             )
-            label?.setTypeface(null, if (item === active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            label?.setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            label?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            tintNavigationIcons(
+                item,
+                ContextCompat.getColor(
+                    activity,
+                    if (selected) R.color.brand_primary else R.color.text_secondary
+                )
+            )
+        }
+        nav.root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        syncStatusBadgeAccessibility(nav)
+    }
+
+    /** Keep the count accessible without adding a second focus stop. */
+    fun syncStatusBadgeAccessibility(nav: ViewBottomNavBinding) {
+        val badge = nav.tvStatusBadge
+        badge.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        val suffix = if (badge.visibility != View.VISIBLE) {
+            ""
+        } else {
+            val count = badge.text?.toString().orEmpty()
+            if (count.isBlank()) "، توجد تحديثات جديدة" else "، $count تحديثات جديدة"
+        }
+        nav.navStatus.contentDescription = "الحالات$suffix"
+    }
+
+    private fun tintNavigationIcons(view: View, color: Int) {
+        if (view is ImageView) {
+            view.contentDescription = null
+            view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            ImageViewCompat.setImageTintList(view, ColorStateList.valueOf(color))
+        }
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                tintNavigationIcons(view.getChildAt(index), color)
+            }
         }
     }
 

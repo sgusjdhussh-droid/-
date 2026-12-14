@@ -8,6 +8,11 @@
     <color name="brand_gradient_end">#A21CAF</color>
     <color name="brand_primary_soft">#2A2148</color>
     <color name="brand_on_primary">#20133F</color>
+    <color name="accent_teal">#52D4B1</color>
+    <color name="accent_blue">#8AB4FF</color>
+    <color name="accent_pink_primary">#FF8BB7</color>
+    <color name="accent_orange">#FFAB73</color>
+    <color name="accent_green">#83D49A</color>
 
     <color name="bg_app">#0D0A17</color>
     <color name="bg_chat">#0D0A17</color>

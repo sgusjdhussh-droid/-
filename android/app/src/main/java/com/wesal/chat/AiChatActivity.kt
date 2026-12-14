@@ -696,7 +696,10 @@ class AiChatActivity : AppCompatActivity() {
                     val key = CryptoManager.deriveAesKey(room.normalizedSecret, room.roomHash)
                     CryptoManager.encryptString(smsg.toPayloadJson(), key)
                 }
-                SupabaseApi.scheduleMessageServer(room.roomHash, myId, clientId, "text", cipher, req.atMs)
+                SupabaseApi.scheduleMessageServer(
+                    room.roomHash, myId, clientId, "text", cipher, req.atMs,
+                    store.getMyPhoneHash(), store.getAuthTokenHash()
+                )
             }
             val done = "⏰ تمام يا صاحبي! هبعت لـ ${room.effectiveTitle()} $timeStr رسالة: «${req.text}»\n" +
                 "(محفوظة على السيرفر — هتتبعت في معادها حتى لو موبايلك مقفول ✓)"

@@ -266,6 +266,10 @@ class PeopleActivity : AppCompatActivity() {
             b.requestsBox.visibility = View.VISIBLE
             b.requestsList.removeAllViews()
             for (req in res.data) {
+                val cachedVer = store.getAvatarEntry(req.phoneHash)?.first ?: -1L
+                if (req.avatarB64.isNotBlank() && req.avatarVer >= cachedVer) {
+                    store.putAvatarEntry(req.phoneHash, req.avatarVer, req.avatarB64)
+                }
                 b.requestsList.addView(buildRequestRow(req))
             }
         }
@@ -292,15 +296,38 @@ class PeopleActivity : AppCompatActivity() {
             avatar.background = android.graphics.drawable.BitmapDrawable(resources, bmp)
         }
         row.addView(avatar)
-        row.addView(TextView(this).apply {
+        val requestText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(10)
+            }
+        }
+        requestText.addView(TextView(this).apply {
             text = req.displayName.ifBlank { "صديق جديد" }
             textSize = 14.5f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(ContextCompat.getColor(this@PeopleActivity, R.color.text_primary))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(10)
-            }
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         })
+        val preview = decryptFriendRequestIntro(req)
+        if (preview.isNotBlank()) {
+            requestText.addView(TextView(this).apply {
+                text = preview
+                textSize = 12.5f
+                setTextColor(ContextCompat.getColor(this@PeopleActivity, R.color.text_secondary))
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) }
+            })
+        }
+        requestText.addView(TextView(this).apply {
+            text = TimeFormatter.formatRoomListTime(req.createdAtMs)
+            textSize = 10.5f
+            setTextColor(ContextCompat.getColor(this@PeopleActivity, R.color.text_secondary))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) }
+        })
+        row.addView(requestText)
         row.addView(MaterialButton(this).apply {
             text = "قبول"
             textSize = 12f
@@ -320,16 +347,43 @@ class PeopleActivity : AppCompatActivity() {
         return row
     }
 
+    private fun decryptFriendRequestIntro(req: FriendRequestUser): String {
+        if (req.introMessageEnc.isBlank() || req.identityPubSpki.isBlank()) return ""
+        return try {
+            val roomHash = CryptoManager.deriveDmRoomHash(store.getMyPhoneHash(), req.phoneHash)
+            val identity = store.getOrCreateIdentityEcdhPair()
+            val secret = CryptoManager.deriveEcdhRoomSecret(identity.privatePkcs8B64, req.identityPubSpki, roomHash)
+            CryptoManager.decryptString(req.introMessageEnc, CryptoManager.deriveAesKey(secret, roomHash)).orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
     private fun respondRequest(req: FriendRequestUser, accept: Boolean) {
         lifecycleScope.launch {
-            SupabaseApi.respondFriendRequest(store.getMyPhoneHash(), store.getAuthTokenHash(), req.phoneHash, accept)
-            Toast.makeText(
-                this@PeopleActivity,
-                if (accept) "بقيتوا أصدقاء 🎉 تقدر تراسله دلوقتي" else "تم تجاهل الطلب",
-                Toast.LENGTH_SHORT
-            ).show()
-            loadRequests()
-            renderFriends()
+            when (val result = SupabaseApi.respondFriendRequest(
+                store.getMyPhoneHash(), store.getAuthTokenHash(), req.phoneHash, accept
+            )) {
+                is ApiResult.Success -> {
+                    if (!result.data) {
+                        Toast.makeText(this@PeopleActivity, "الطلب لم يعد متاحًا — حدّث القائمة", Toast.LENGTH_SHORT).show()
+                        loadRequests()
+                        return@launch
+                    }
+                    loadRequests()
+                    renderFriends()
+                    if (accept) {
+                        // The server acceptance transaction creates the DM and
+                        // delivers the encrypted introduction exactly once.
+                        openDm(req.toPhoneUser(), req.displayName)
+                    } else {
+                        Toast.makeText(this@PeopleActivity, "تم رفض الطلب", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                is ApiResult.Error -> Toast.makeText(
+                    this@PeopleActivity, "تعذر معالجة الطلب: ${result.message}", Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 
@@ -493,10 +547,15 @@ class PeopleActivity : AppCompatActivity() {
 
     private fun openDm(user: PhoneUser, alias: String = user.displayName) {
         lifecycleScope.launch {
+            val existing = store.getRooms().firstOrNull { it.partnerPhoneHash == user.phoneHash }
+            if (existing != null) {
+                DmLauncher.openChat(this@PeopleActivity, existing.roomHash)
+                return@launch
+            }
             val roomHash = DmLauncher.ensureDmRoom(store, user, alias)
             if (roomHash != null) {
                 DmLauncher.openChat(this@PeopleActivity, roomHash)
-            } else if (DmLauncher.lastErrorCode == "private_account") {
+            } else if (DmLauncher.lastErrorCode == "friend_request_required" || DmLauncher.lastErrorCode == "private_account") {
                 DmLauncher.lastErrorCode = null
                 DmLauncher.showPrivateBlock(this@PeopleActivity, store, user)
             } else {

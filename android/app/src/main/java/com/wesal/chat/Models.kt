@@ -438,7 +438,10 @@ data class FriendRequestUser(
     val displayName: String,
     val about: String = "",
     val identityPubSpki: String,
-    val createdAtMs: Long = 0L
+    val createdAtMs: Long = 0L,
+    val introMessageEnc: String = "",
+    val avatarB64: String = "",
+    val avatarVer: Long = 0L
 ) {
     fun toPhoneUser(): PhoneUser = PhoneUser(
         phoneHash = phoneHash, phoneDisplay = "", displayName = displayName,

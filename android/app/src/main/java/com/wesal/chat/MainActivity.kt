@@ -2466,6 +2466,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             b.bottomNav.tvStatusBadge.visibility = View.GONE
         }
+        BottomNav.syncStatusBadgeAccessibility(b.bottomNav)
     }
 
     /** My past statuses (kept locally after they expire from the server). */

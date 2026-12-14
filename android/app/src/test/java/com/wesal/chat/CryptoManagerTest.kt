@@ -324,6 +324,21 @@ class CryptoManagerTest {
     }
 
     @Test
+    fun authUserAccountHashIsStableAndIndependentOfPhoneOrEmail() {
+        val userId = "d2719c10-5a85-4e48-9da1-d0f2a1f32205"
+        val expected = CryptoManager.sha256Hex("wesal:v4:auth-user:$userId")
+        assertEquals(expected, CryptoManager.deriveAuthUserAccountHash(userId))
+        assertEquals(expected, CryptoManager.deriveAuthUserAccountHash(userId.uppercase()))
+        assertNotEquals(CryptoManager.derivePhoneHash("+201012345678"), expected)
+        assertEquals(64, expected.length)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun authUserAccountHashRejectsNonUuidSubjects() {
+        CryptoManager.deriveAuthUserAccountHash("somebody@example.com")
+    }
+
+    @Test
     fun phoneHashesAndPinBackupMatchNodeVector() {
         val h1 = CryptoManager.derivePhoneHash("+201012345678")
         val h2 = CryptoManager.derivePhoneHash("+966551234567")

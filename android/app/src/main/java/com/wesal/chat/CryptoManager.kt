@@ -515,6 +515,21 @@ object CryptoManager {
 
     fun derivePhoneHash(e164: String): String = sha256Hex("wesal:v3:phone:$e164")
 
+    /**
+     * Stable backend account key for a verified Supabase Auth user. The
+     * subject must be the UUID from the validated Auth session (never an
+     * email address or an unverified Google profile field). The legacy
+     * `phone_hash` database column currently carries this opaque key until
+     * the reviewed backend identity migration can rename/generalize it.
+     */
+    fun deriveAuthUserAccountHash(authUserId: String): String {
+        val canonicalId = authUserId.trim().lowercase()
+        require(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").matches(canonicalId)) {
+            "Supabase Auth user id must be a UUID"
+        }
+        return sha256Hex("wesal:v4:auth-user:$canonicalId")
+    }
+
     fun deriveDmRoomHash(phoneHashA: String, phoneHashB: String): String {
         val a = if (phoneHashA <= phoneHashB) phoneHashA else phoneHashB
         val b = if (phoneHashA <= phoneHashB) phoneHashB else phoneHashA

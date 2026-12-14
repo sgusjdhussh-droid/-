@@ -486,20 +486,38 @@ object SupabaseApi {
         }
     }
 
+    internal fun buildScheduleMessageBody(
+        roomHash: String, deviceId: String, clientMsgId: String,
+        msgType: String, payloadEnc: String, sendAtMs: Long,
+        phoneHash: String, authTokenHash: String
+    ): JSONObject = JSONObject().apply {
+        put("p_room_hash", roomHash)
+        put("p_device_id", deviceId)
+        put("p_phone_hash", phoneHash)
+        put("p_auth_token_hash", authTokenHash)
+        put("p_client_msg_id", clientMsgId)
+        put("p_msg_type", msgType)
+        put("p_payload_enc", payloadEnc)
+        put("p_send_at_ms", sendAtMs)
+    }
+
+    internal fun hasScheduleCredentials(phoneHash: String, authTokenHash: String): Boolean =
+        phoneHash.isNotBlank() && authTokenHash.isNotBlank()
+
     /** Stores a scheduled message SERVER-side: pg_cron delivers it at the due
      *  time even if the sender's phone is off (client_msg_id dedupes). */
     suspend fun scheduleMessageServer(
         roomHash: String, deviceId: String, clientMsgId: String,
-        msgType: String, payloadEnc: String, sendAtMs: Long
+        msgType: String, payloadEnc: String, sendAtMs: Long,
+        phoneHash: String, authTokenHash: String
     ): ApiResult<Boolean> {
-        val body = JSONObject().apply {
-            put("p_room_hash", roomHash)
-            put("p_device_id", deviceId)
-            put("p_client_msg_id", clientMsgId)
-            put("p_msg_type", msgType)
-            put("p_payload_enc", payloadEnc)
-            put("p_send_at_ms", sendAtMs)
+        if (!hasScheduleCredentials(phoneHash, authTokenHash)) {
+            return ApiResult.Error("unauthorized", "Missing account credentials")
         }
+        val body = buildScheduleMessageBody(
+            roomHash, deviceId, clientMsgId, msgType, payloadEnc, sendAtMs,
+            phoneHash, authTokenHash
+        )
         return when (val res = callRpc("wesal_schedule_message", body)) {
             is ApiResult.Success -> ApiResult.Success(res.data.optBoolean("ok", false))
             is ApiResult.Error -> res
@@ -1460,11 +1478,32 @@ object SupabaseApi {
         }
     }
 
-    suspend fun sendFriendRequest(myPhoneHash: String, authTokenHash: String, targetHash: String): ApiResult<Boolean> {
+    suspend fun sendFriendRequest(
+        myPhoneHash: String,
+        authTokenHash: String,
+        targetHash: String,
+        introMessageEnc: String? = null,
+        introClientMsgId: String? = null
+    ): ApiResult<Boolean> {
+        val hasIntroMessage = !introMessageEnc.isNullOrBlank()
+        val hasIntroClientId = !introClientMsgId.isNullOrBlank()
+        if (hasIntroMessage != hasIntroClientId) {
+            return ApiResult.Error(
+                "invalid_friend_request_intro",
+                "Encrypted introduction and client message id must be supplied together"
+            )
+        }
         val body = JSONObject().apply {
             put("p_phone_hash", myPhoneHash)
             put("p_auth_token_hash", authTokenHash)
             put("p_target_hash", targetHash)
+            // Keep the legacy 3-argument RPC signature for normal requests.
+            // The expanded signature is only sent when the proposed intro
+            // feature has both values; it requires a matching backend rollout.
+            if (hasIntroMessage) {
+                put("p_intro_message_enc", introMessageEnc)
+                put("p_intro_client_msg_id", introClientMsgId)
+            }
         }
         return when (val res = callRpc("wesal_send_friend_request", body)) {
             is ApiResult.Success -> ApiResult.Success(true)
@@ -1489,7 +1528,10 @@ object SupabaseApi {
                             displayName = u.optString("display_name", ""),
                             about = u.optString("about", ""),
                             identityPubSpki = u.optString("identity_pub_spki", ""),
-                            createdAtMs = TimeFormatter.parseIsoMs(u.optString("created_at", ""))
+                            createdAtMs = TimeFormatter.parseIsoMs(u.optString("created_at", "")),
+                            introMessageEnc = u.optString("intro_message_enc", ""),
+                            avatarB64 = u.optString("avatar_b64", ""),
+                            avatarVer = u.optLong("avatar_ver", 0L)
                         )
                     )
                 }

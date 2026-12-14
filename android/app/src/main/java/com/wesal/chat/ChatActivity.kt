@@ -4896,7 +4896,10 @@ class ChatActivity : AppCompatActivity() {
                 val key = CryptoManager.deriveAesKey(target.normalizedSecret, target.roomHash)
                 CryptoManager.encryptString(msg.toPayloadJson(), key)
             }
-            SupabaseApi.scheduleMessageServer(target.roomHash, deviceId, clientId, "text", cipher, sendAtMs)
+            SupabaseApi.scheduleMessageServer(
+                target.roomHash, deviceId, clientId, "text", cipher, sendAtMs,
+                store.getMyPhoneHash(), store.getAuthTokenHash()
+            )
         }
     }
 

@@ -13,26 +13,26 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="0dp"
-    android:layout_marginBottom="10dp"
+    android:layout_marginBottom="@dimen/wesal_space_2"
     android:background="@drawable/bg_card"
     android:clickable="true"
     android:focusable="true"
     android:foreground="?attr/selectableItemBackground"
     android:gravity="center_vertical"
     android:layoutDirection="rtl"
-    android:minHeight="78dp"
+    android:minHeight="@dimen/wesal_room_row_min_height"
     android:orientation="horizontal"
-    android:paddingHorizontal="14dp"
-    android:paddingVertical="12dp">
+    android:paddingHorizontal="@dimen/wesal_room_row_inset_horizontal"
+    android:paddingVertical="@dimen/wesal_room_row_inset_vertical">
 
     <FrameLayout
-        android:layout_width="54dp"
-        android:layout_height="54dp">
+        android:layout_width="@dimen/wesal_room_avatar"
+        android:layout_height="@dimen/wesal_room_avatar">
 
         <TextView
             android:id="@+id/tvAvatar"
-            android:layout_width="54dp"
-            android:layout_height="54dp"
+            android:layout_width="@dimen/wesal_room_avatar"
+            android:layout_height="@dimen/wesal_room_avatar"
             android:layout_gravity="center"
             android:background="@drawable/bg_avatar_circle"
             android:gravity="center"
@@ -43,8 +43,8 @@
 
         <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/imgRoomAvatar"
-            android:layout_width="54dp"
-            android:layout_height="54dp"
+            android:layout_width="@dimen/wesal_room_avatar"
+            android:layout_height="@dimen/wesal_room_avatar"
             android:layout_gravity="center"
             android:contentDescription="الصورة الشخصية"
             android:scaleType="centerCrop"
@@ -81,9 +81,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="محادثة خاصة"
-                android:textColor="@color/text_primary"
-                android:textSize="16sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.Wesal.Title" />
 
             <!-- The pin of a conversation that stays at the top. -->
             <TextView
@@ -119,8 +117,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="في انتظار الطرف الآخر..."
-                android:textColor="@color/text_secondary"
-                android:textSize="14sp" />
+                android:textAppearance="@style/TextAppearance.Wesal.Preview" />
 
             <TextView
                 android:id="@+id/tvUnread"

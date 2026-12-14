@@ -10,6 +10,12 @@
     <color name="brand_on_primary">#FFFFFF</color>
     <color name="accent_pink">#EC4899</color>
     <color name="accent_pink_end">#D946EF</color>
+    <!-- Accent tokens keep alternate themes addressable in both day/night resources. -->
+    <color name="accent_teal">#0FA37F</color>
+    <color name="accent_blue">#2563EB</color>
+    <color name="accent_pink_primary">#DB2777</color>
+    <color name="accent_orange">#EA580C</color>
+    <color name="accent_green">#16A34A</color>
 
     <color name="bg_app">#F6F4FB</color>
     <color name="bg_chat">#F2EFF9</color>

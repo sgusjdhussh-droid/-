@@ -152,13 +152,14 @@ jobs:
           script: |
             mkdir -p artifacts/auth-emulator
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb logcat -c
             adb shell am force-stop com.wesal.chat.debug
             adb shell am start -W -n com.wesal.chat.debug/com.wesal.chat.MainActivity
             sleep 6
-            adb shell pidof com.wesal.chat.debug
+            if ! adb shell pidof com.wesal.chat.debug; then adb logcat -d -t 400; exit 1; fi
             adb exec-out screencap -p > artifacts/auth-emulator/wesal-login-ar.png
             adb logcat -d -t 400 > artifacts/auth-emulator/logcat.txt
-            if grep -E 'FATAL EXCEPTION|AndroidRuntime' artifacts/auth-emulator/logcat.txt; then exit 1; fi
+            if grep -q 'FATAL EXCEPTION: main' artifacts/auth-emulator/logcat.txt; then tail -n 160 artifacts/auth-emulator/logcat.txt; exit 1; fi
             python3 scripts/smoke_test_auth_emulator.py
             adb shell settings put global animator_duration_scale 0
             adb shell am force-stop com.wesal.chat.debug

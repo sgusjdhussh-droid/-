@@ -3124,7 +3124,9 @@ class ChatActivity : AppCompatActivity() {
                         if (existingIdx >= 0) {
                             val prev = messages[existingIdx]
                             if (prev != dm) {
-                                messages[existingIdx] = dm
+                                // Keep the local delivery snapshot when a
+                                // server delta refreshes this same message.
+                                messages[existingIdx] = dm.copy(deliveredAtSend = prev.deliveredAtSend)
                                 changed = true
                             }
                         } else {

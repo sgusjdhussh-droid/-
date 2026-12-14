@@ -94,9 +94,11 @@ jobs:
       - name: Emulator smoke test and login screenshot
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 30
+          target: default
           arch: x86_64
-          profile: pixel_6
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -camera-back none -camera-front none
           script: |
             python3 scripts/smoke_test_auth_emulator.py
             adb shell settings put global animator_duration_scale 0

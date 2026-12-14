@@ -1,43 +1,40 @@
-# Wesal Android delivery / call UI audit
+# Wesal notification and Android delivery audit — current release candidate
 
-**Status as of this worktree:** changes are being prepared on `arena/73910536-repo`; Android build and device-level verification are still pending. Production and Staging have not been modified and no real push was sent.
+## Latest cloud build
 
-## Current code changes prepared for this branch
+- Branch: `arena/73910536-repo`
+- Source commit built: `fb53465d1cd8e7ef3b7029cdd8769e26219cf325`
+- GitHub Actions run: https://github.com/sgusjdhussh-droid/-/actions/runs/49398908728
+- Unit tests + Debug APK job: succeeded. `testDebugUnitTest`, backup privacy check, `assembleDebug`, and artifact upload passed.
+- Auth emulator job: succeeded after fixing the smoke test's ambiguous “Sign in” selector and making the reduced-motion check locale-independent. The run installed the APK and passed the auth-screen smoke flow on an Android emulator. This does not constitute an end-to-end test of all Wesal features or real FCM delivery.
+- APK artifact: `Wesal-debug-apk-49398908728`, artifact ID `16811128278`, GitHub download page: https://github.com/sgusjdhussh-droid/-/actions/runs/49398908728/artifacts/16811128278 (requires access to the repository). Downloading the artifact from this agent environment failed because the URL redirects to a GitHub Actions blob-storage host outside the allowed network egress.
 
-- FCM registration stores the local token together with its account ID. `PushRegistrationPolicy` only skips registration when the phone account is registered and both cached values match the current token/account. Unit tests cover same account, account change with same token, token rotation and missing registration inputs; these Android tests have not run yet.
-- Phone logout now awaits a best-effort server unregister before clearing account credentials and local token cache, and warns if the request fails. This sequencing has not been tested on device/server. The local exported SQL snapshot for `wesal_unregister_push_token` deletes by `device_id` after validating the account auth hash; scope the deletion by both account and device in the live RPC as defense-in-depth. The snapshot is not proof of the live function definition.
-- Chat and AI voice-call entry points are hidden and their UI listeners removed; the AI call overlay is hidden. `CallActivity` now declines an inbound offer, stops ringing, and finishes before rendering the call screen. Historical local `call_log` rows are filtered out of the visible chat list. Technical call implementation/layouts are retained. This is code-level only; no Android runtime test has confirmed that no call surface flashes.
-- Nearby-device pairing was relabeled “انضمام” (it initiates pairing, not a phone call). Ordinary voice replies remain available.
+## Code changes in this branch
 
-## Read-only live Supabase observations
+- FCM registration caches the token with its account ID. Registration is skipped only if the current phone account is registered and both token and account ID match. Android unit tests cover same account, account change with unchanged token, token rotation, and missing inputs; those tests passed in the cloud `testDebugUnitTest` job.
+- Phone logout now awaits a best-effort server unregister while old account credentials are still available, clears cached token state, then logs out. The UI warns if the RPC fails. This sequencing passed compilation/unit suite but has not been exercised against live Supabase or on two devices.
+- Call UI entry points in chat/AI are hidden and their listeners removed. Inbound calls are declined and `CallActivity` exits before rendering. Historical local call log rows are hidden in the chat list. The call signalling/backend code and XML resources are retained. No independent automated test verifies these behaviors beyond compilation/source checks.
+- Nearby-device pairing is labeled “انضمام”; ordinary AI voice replies remain enabled.
+- The emulator smoke test now clicks the exact “Sign in” button rather than a title containing that substring, and the follow-up reduced-motion test accepts either Arabic or English UI text.
 
-The Production project was inspected read-only; secret values were not retrieved.
+## Production/staging: read-only findings
 
-- Edge Function `wesal-push` is ACTIVE (version 3). Its code returns `pushed: 0, reason: "no_credentials"` if no `service_account` setting exists. This masks a missing required configuration as a normal successful outcome and should be changed to an explicit health/configuration error in a separately reviewed deployment.
-- `wesal_push_settings` contains `push_key` only; no `service_account` row was present. `wesal_push_devices` had zero registered tokens at inspection time.
-- `wesal_push_devices` and `wesal_push_settings` have RLS enabled and no explicit policies were returned by `pg_policies`. Registration/unregistration appear intended to use RPCs, not direct client table access.
-- Export snapshots show `wesal_register_push_token` validates the account auth hash and upserts by device ID, assigning the supplied account. These are static export observations, not proof of live RPC implementation.
+No Production or Staging change was made, and no live notification was sent.
 
-A Firebase administrator must provision a dedicated minimal-permission FCM service identity, enable FCM HTTP v1 for the correct Firebase project, and securely set the `service_account` setting in the intended environment through an approved secret-handling channel. Do not put its JSON/private key in the app, repository, chat or tickets. No configuration has been changed here.
+- Production Edge Function `wesal-push` was ACTIVE, version 3, at inspection time. Its code returns `pushed: 0, reason: "no_credentials"` if no `service_account` setting exists, masking missing FCM setup as a normal successful response.
+- Production `wesal_push_settings` contained `push_key` only; there was no `service_account` row. `wesal_push_devices` had zero registered tokens at inspection time.
+- Both push tables had RLS enabled and no explicit policies were returned by `pg_policies`. The expected client path is via RPC, not direct table access.
+- Local SQL export snapshots show registration validates account auth hash and upserts by device ID. The unregistration snapshot deletes by `device_id` only after auth validation; scope deletion by both account and device in the live function as defense-in-depth. The export is not proof of current live RPC source.
 
-## Tests actually run in this environment
+A Firebase administrator still needs to provision a minimally scoped FCM service identity, enable FCM HTTP v1 for the correct Firebase project, and add the service-account JSON to `wesal_push_settings` through an approved secure admin channel. Keep that private key out of the app, repository, chat and tickets. This task has not read or changed any secret.
 
-- `git diff --check`: passed.
-- XML parsing for `activity_chat.xml`, `activity_ai_chat.xml`, and `activity_call.xml`: passed.
-- Source assertions for hidden call entry views and early exit from `CallActivity`: passed. These are static assertions, not UI automation.
-- `python3 -m unittest scripts.test_android_backup_policy scripts.test_smoke_test_guard scripts.test_scheduled_rpc_security_contract scripts.test_supabase_probe_target -v`: 17 tests passed; Android backup-policy check passed. These are Python repository tests, not Android app tests.
-- `PushRegistrationPolicyTest` and the Android Gradle unit suite: not run.
-- No app install, emulator interaction, two-account/two-device flow, notification delivery, image/tap validation, or real-device test has been performed.
+## Verification actually performed
 
-## Android build investigation
+- 17 repository Python tests and Android backup-policy check passed in the agent environment.
+- Static XML/source assertions passed locally.
+- On GitHub Actions at the exact source SHA above: Android unit tests, Debug APK build/upload, APK installation on emulator, auth-screen smoke test and reduced-motion UI check all passed.
+- Not tested: two real user accounts/two devices, token registration/unregistration against live RPC, push delivery/isolation, closed-app/locked-screen delivery, sender image correctness, notification tap-through to the intended room, or all other app screens/features.
 
-- The project requests Java 17, Gradle wrapper 8.10.2, and Android `compileSdk` 35.
-- A Java 17 runtime from the PyPI `jdk4py` wheel was placed in `/tmp`, but it lacks `javac`; it is not a full JDK. Android API 35 `android.jar` was fetched via sparse GitHub checkout, but no Android build-tools/AAPT2/sdkmanager/emulator were present.
-- The Gradle wrapper with Java 17 failed TLS while fetching Gradle 8.10.2 from `services.gradle.org`; the redirected distribution host is outside the allowed network egress. No local Android build ran.
-- GitHub Actions run `49374469752` checked out only remote source SHA `a9f769e38b683a922e76461755a694d96896e629` (pre-current-worktree edits). Its JDK setup, unit tests, Debug APK build and artifact upload succeeded. The separate auth emulator job failed during its boot/test step. This does not validate the current edits.
-- Downloading that old APK artifact also failed: GitHub redirected to `productionresultssa6.blob.core.windows.net`, which is outside the allowed egress hosts.
-- The current source edits are not yet on the remote branch; the workflow_dispatch workflow checks out the branch commit and accepts no source archive. A new cloud build must run against a commit containing these edits. Even then, the current environment may not be able to retrieve the artifact unless an allowed download route is available.
+## Remaining release limitations
 
-## Release decision
-
-Not complete. There is no APK built from the current edits, and no actual test of account switching, token registration/unregistration, call UI suppression, or the user-facing notification acceptance criteria. Production/Staging were not changed. Do not treat the prior remote APK or the passing Python tests as a release candidate.
+This is a cloud-built Debug APK for installation/testing, not a release-signed production package. The APK artifact can be downloaded from the Actions artifact page above; agent-side retrieval was blocked by network policy. The user's phone test remains necessary. The full application acceptance criteria are not yet met because no real two-device push test has run and Production has no Firebase service account/device registrations. No claim is made that notifications currently work.

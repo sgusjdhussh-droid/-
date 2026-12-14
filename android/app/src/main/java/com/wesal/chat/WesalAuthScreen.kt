@@ -34,7 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.ripple.ripple
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -396,7 +396,13 @@ private fun ScaleTap(onClick: () -> Unit, content: @Composable () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) .94f else 1f, tween(130), label = "tapScale")
-    Box(Modifier.scale(scale).clickable(interactionSource = interaction, indication = ripple(bounded = true), onClick = onClick)) { content() }
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.scale(scale),
+        shape = CircleShape,
+        color = Color.Transparent,
+        interactionSource = interaction
+    ) { content() }
 }
 
 @Composable

@@ -8,6 +8,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
@@ -157,9 +160,73 @@ object ChatLockManager {
         onOk: () -> Unit,
         onFail: () -> Unit = {}
     ) {
+        val biometricAvailable = runCatching {
+            BiometricManager.from(activity).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                BiometricManager.BIOMETRIC_SUCCESS
+        }.getOrDefault(false)
+        if (biometricAvailable) {
+            MaterialAlertDialogBuilder(activity)
+                .setTitle(title)
+                .setMessage("افتح ببصمة/وجه الجهاز أو أدخل مفتاح المحادثات المعتاد.")
+                .setPositiveButton("بصمة أو وجه 🔐") { _, _ ->
+                    authenticateBiometric(activity, onOk, onFail) {
+                        askStoredKey(activity, store, title, message, onOk, onFail)
+                    }
+                }
+                .setNeutralButton("استخدام المفتاح") { _, _ ->
+                    askStoredKey(activity, store, title, message, onOk, onFail)
+                }
+                .setNegativeButton("رجوع") { _, _ -> onFail() }
+                .show()
+        } else {
+            askStoredKey(activity, store, title, message, onOk, onFail)
+        }
+    }
+
+    private fun askStoredKey(
+        activity: AppCompatActivity,
+        store: LocalStore,
+        title: String,
+        message: String,
+        onOk: () -> Unit,
+        onFail: () -> Unit
+    ) {
         when (store.getChatLockKind()) {
             "pattern" -> askPatternKey(activity, store, title, message, onOk, onFail)
             else -> askPinKey(activity, store, title, message, onOk, onFail)
+        }
+    }
+
+    private fun authenticateBiometric(
+        activity: AppCompatActivity,
+        onOk: () -> Unit,
+        onFail: () -> Unit,
+        onUnavailable: () -> Unit
+    ) {
+        val prompt = BiometricPrompt(
+            activity,
+            ContextCompat.getMainExecutor(activity),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onOk()
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (errorCode == BiometricPrompt.ERROR_HW_NOT_PRESENT ||
+                        errorCode == BiometricPrompt.ERROR_HW_UNAVAILABLE ||
+                        errorCode == BiometricPrompt.ERROR_NO_BIOMETRICS
+                    ) onUnavailable() else onFail()
+                }
+            }
+        )
+        try {
+            val info = BiometricPrompt.PromptInfo.Builder()
+                .setTitle("فتح محادثة مقفولة")
+                .setSubtitle("أكّد هويتك بالبصمة أو الوجه")
+                .setNegativeButtonText("إلغاء")
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                .build()
+            prompt.authenticate(info)
+        } catch (_: Throwable) {
+            onUnavailable()
         }
     }
 

@@ -24,6 +24,14 @@ class LockScreenNotificationPrivacyTest(unittest.TestCase):
         self.assertIn("setPublicVersion(lockScreenNotification)", private)
         self.assertIn("setLargeIcon(senderAvatar)", private)
 
+    def test_app_lock_redacts_notification_even_outside_lock_screen(self):
+        notify = SOURCE.split("fun notifyNewMessage(", 1)[1].split("fun cancelRoomNotification(", 1)[0]
+        self.assertIn("notificationStore.isAppLockEnabled()", notify)
+        self.assertIn('if (redactForAppLock) "Wesal"', notify)
+        self.assertIn('if (redactForAppLock) "لديك رسالة جديدة"', notify)
+        self.assertIn("!redactForAppLock && !room.isGroup", notify)
+        self.assertIn("if (!redactForAppLock) addAction(replyAction)", notify)
+
     def test_digest_private_details_are_redacted_on_lock_screen(self):
         digest = SOURCE.split("fun notifyDailyDigest(", 1)[1].split("fun cancelDigest(", 1)[0]
         public = digest.split("val lockScreenDigest =", 1)[1].split("val notif =", 1)[0]

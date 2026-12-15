@@ -170,9 +170,14 @@ object NotificationHelper {
             .setAllowGeneratedReplies(true)
             .build()
 
-        val subtitle = if (unreadCount > 1) "$senderTitle ($unreadCount رسائل جديدة)" else senderTitle
-        val senderAvatar = if (!room.isGroup && room.partnerPhoneHash.isNotBlank()) {
-            runCatching { LocalStore(context).avatarBitmap(room.partnerPhoneHash) }.getOrNull()
+        val notificationStore = LocalStore(context)
+        // An enabled app lock means notification previews must not expose
+        // who wrote, their avatar, or any message text—even on an unlocked shade.
+        val redactForAppLock = notificationStore.isAppLockEnabled()
+        val subtitle = if (redactForAppLock) "Wesal" else if (unreadCount > 1) "$senderTitle ($unreadCount رسائل جديدة)" else senderTitle
+        val safeBody = if (redactForAppLock) "لديك رسالة جديدة" else bodyPreview
+        val senderAvatar = if (!redactForAppLock && !room.isGroup && room.partnerPhoneHash.isNotBlank()) {
+            runCatching { notificationStore.avatarBitmap(room.partnerPhoneHash) }.getOrNull()
         } else null
         // Android shows this redacted public version on the lock screen: never
         // expose the conversation name, sender avatar, or message preview there.
@@ -188,9 +193,9 @@ object NotificationHelper {
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ContextCompat.getColor(context, R.color.brand_primary))
             .setContentTitle(subtitle)
-            .setContentText(bodyPreview)
+            .setContentText(safeBody)
             .setLargeIcon(senderAvatar)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyPreview))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(safeBody))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(lockScreenNotification)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -198,7 +203,7 @@ object NotificationHelper {
             .setAutoCancel(true)
             .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
             .setContentIntent(pi)
-            .addAction(replyAction)
+            .apply { if (!redactForAppLock) addAction(replyAction) }
             .build()
 
         try {

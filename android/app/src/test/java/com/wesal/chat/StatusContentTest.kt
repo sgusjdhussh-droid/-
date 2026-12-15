@@ -53,6 +53,22 @@ class StatusContentTest {
     }
 
     @Test
+    fun overlayCoordinatesAndSizeAreClampedBeforeRendering() {
+        val overlay = StatusTextOverlay("نص", 1.5f, -0.2f, -1, 120f)
+        val back = StatusTextOverlay.fromJson(overlay.toJson())
+        assertEquals(1f, back.x, 0.0001f)
+        assertEquals(0f, back.y, 0.0001f)
+        assertEquals(72f, back.sizeSp, 0.0001f)
+    }
+
+    @Test
+    fun videoOverlayPayloadIsLimitedToThirtyItems() {
+        val overlays = (1..40).map { StatusTextOverlay("نص $it", 0.5f, 0.5f, -1, 22f) }
+        val back = StatusContent.fromJson(JSONObject(StatusContent(kind = "video", overlays = overlays).toJson()))
+        assertEquals(30, back.overlays.size)
+    }
+
+    @Test
     fun legacyStatusesWithoutOverlayMetadataStillOpen() {
         val back = StatusContent.fromJson(JSONObject().put("kind", "video").put("m", "AAA"))
         assertTrue(back.overlays.isEmpty())

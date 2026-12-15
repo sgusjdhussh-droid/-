@@ -73,11 +73,15 @@ object BottomNav {
     private fun openSection(activity: AppCompatActivity, section: String) {
         val intent = when (section) {
             "chats" -> Intent(activity, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             "groups" -> Intent(activity, GroupsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             "status" -> StatusesActivity.intent(activity)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             "friends" -> PeopleActivity.intent(activity, PeopleActivity.TAB_FRIENDS)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             else -> PeopleActivity.intent(activity, PeopleActivity.TAB_DISCOVER)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         activity.startActivity(intent)
         activity.overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
@@ -106,32 +110,36 @@ object BottomNav {
             if (current == "chats") return@setOnClickListener
             activity.startActivity(
                 Intent(activity, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             )
             activity.overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
 
         nav.navFriends.setOnClickListener {
             if (current == "friends") return@setOnClickListener
-            activity.startActivity(PeopleActivity.intent(activity, PeopleActivity.TAB_FRIENDS))
+            activity.startActivity(PeopleActivity.intent(activity, PeopleActivity.TAB_FRIENDS)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             activity.overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
 
         nav.navDiscover.setOnClickListener {
             if (current == "discover") return@setOnClickListener
-            activity.startActivity(PeopleActivity.intent(activity, PeopleActivity.TAB_DISCOVER))
+            activity.startActivity(PeopleActivity.intent(activity, PeopleActivity.TAB_DISCOVER)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             activity.overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
 
         nav.navGroups.setOnClickListener {
             if (current == "groups") return@setOnClickListener
-            activity.startActivity(Intent(activity, GroupsActivity::class.java))
+            activity.startActivity(Intent(activity, GroupsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             activity.overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
 
         nav.navStatus.setOnClickListener {
             if (current == "status") return@setOnClickListener
-            activity.startActivity(StatusesActivity.intent(activity))
+            activity.startActivity(StatusesActivity.intent(activity)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             activity.overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
 

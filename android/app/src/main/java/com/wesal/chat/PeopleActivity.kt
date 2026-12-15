@@ -66,6 +66,16 @@ class PeopleActivity : AppCompatActivity() {
         return BottomNav.handleSwipe(this, event, navSection) || super.dispatchTouchEvent(event)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val startTab = intent.getStringExtra(EXTRA_TAB)
+        navSection = if (startTab == TAB_DISCOVER) "discover" else "friends"
+        selectTab(if (startTab == TAB_CONTACTS) b.tabContactsPpl else b.tabFriendsPpl)
+        BottomNav.wire(this, b.bottomNav, navSection)
+        if (startTab == TAB_DISCOVER) b.root.post { openPhoneLookup() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The night mode comes from Settings and must be applied before

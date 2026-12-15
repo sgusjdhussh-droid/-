@@ -7,6 +7,8 @@ import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.os.Handler
+import android.os.Looper
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -17,6 +19,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import com.wesal.chat.databinding.ActivityStatusEditorBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -66,10 +71,38 @@ class StatusEditorActivity : AppCompatActivity() {
     /** The video as a file: bigger than an intent, and trimmable. */
     private var videoFilePath: String = ""
     private var muteVideoAudio: Boolean = false
-    private var editorVideoPlayer: android.media.MediaPlayer? = null
+    private var editorVideoPlayer: ExoPlayer? = null
+    private var musicPreviewPlayer: ExoPlayer? = null
     private var resumeVideoPreview = false
     private var track: MusicTrack? = null
     private var previewing = false
+    private var videoDurationMs = 0L
+    private var updatingTimeline = false
+    private val syncHandler = Handler(Looper.getMainLooper())
+    private val syncMusicToVideo = object : Runnable {
+        override fun run() {
+            val video = editorVideoPlayer
+            val music = musicPreviewPlayer
+            if (previewing && video?.isPlaying == true && music?.isPlaying == true) {
+                val expected = video.currentPosition.coerceAtLeast(0L)
+                if (kotlin.math.abs(music.currentPosition - expected) > 150L) music.seekTo(expected)
+            }
+            syncHandler.postDelayed(this, 250L)
+        }
+    }
+    private val timelineTicker = object : Runnable {
+        override fun run() {
+            val player = editorVideoPlayer
+            if (mediaKind == "video" && player != null && videoDurationMs > 0L) {
+                val pos = player.currentPosition.coerceIn(0L, videoDurationMs)
+                updatingTimeline = true
+                b.sbVideoTimeline.progress = StatusTimeline.toProgress(pos, videoDurationMs)
+                b.tvVideoTimelineTime.text = "${StatusTimeline.format(pos)} / ${StatusTimeline.format(videoDurationMs)}"
+                updatingTimeline = false
+            }
+            syncHandler.postDelayed(this, 80L)
+        }
+    }
 
     private val palette = listOf(
         Color.WHITE, Color.BLACK, 0xFFE53935.toInt(), 0xFFFB8C00.toInt(),
@@ -217,6 +250,7 @@ class StatusEditorActivity : AppCompatActivity() {
     private fun loadVideo() {
         b.ivEditorMedia.visibility = View.GONE
         b.vvEditorMedia.visibility = View.VISIBLE
+        b.editorVideoTimeline.visibility = View.VISIBLE
         try {
             val path = if (videoFilePath.isNotBlank() && File(videoFilePath).exists()) {
                 videoFilePath
@@ -228,20 +262,52 @@ class StatusEditorActivity : AppCompatActivity() {
                 videoBase64 = ""
                 tmp.absolutePath
             }
-            b.vvEditorMedia.setVideoPath(path)
-            b.vvEditorMedia.setOnPreparedListener { mp ->
-                editorVideoPlayer = mp
-                mp.isLooping = true
-                applyEditorVideoVolume()
-                b.vvEditorMedia.start()
+            editorVideoPlayer?.release()
+            editorVideoPlayer = ExoPlayer.Builder(this).build().apply {
+                repeatMode = Player.REPEAT_MODE_OFF
+                addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_READY) {
+                            videoDurationMs = duration.coerceAtLeast(0L)
+                            b.tvVideoTimelineTime.text = "00:00 / ${StatusTimeline.format(videoDurationMs)}"
+                            if (videoDurationMs <= 0L) toast("تعذر قراءة مدة الفيديو")
+                        }
+                        if (playbackState == Player.STATE_ENDED) {
+                            musicPreviewPlayer?.pause()
+                            previewing = false
+                            b.chipPlay.setImageResource(R.drawable.ic_play)
+                        }
+                    }
+                })
+                setMediaItem(MediaItem.fromUri(Uri.fromFile(File(path))))
+                prepare()
+                playWhenReady = true
+            }.also { player ->
+                b.vvEditorMedia.player = player
             }
+            b.sbVideoTimeline.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
+                    if (!fromUser || updatingTimeline || videoDurationMs <= 0L) return
+                    val position = StatusTimeline.toPosition(progress, videoDurationMs)
+                    editorVideoPlayer?.seekTo(position)
+                    if (previewing && musicPreviewPlayer?.isPlaying == true) {
+                        musicPreviewPlayer?.seekTo(position.coerceAtMost(musicPreviewPlayer?.duration?.coerceAtLeast(0L) ?: 0L))
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: android.widget.SeekBar) = Unit
+                override fun onStopTrackingTouch(seekBar: android.widget.SeekBar) = Unit
+            })
+            syncHandler.removeCallbacks(timelineTicker)
+            syncHandler.post(timelineTicker)
+            syncHandler.removeCallbacks(syncMusicToVideo)
+            syncHandler.post(syncMusicToVideo)
         } catch (_: Throwable) {
             toast("تعذر تشغيل الفيديو")
         }
     }
 
     private fun applyEditorVideoVolume() {
-        runCatching { editorVideoPlayer?.setVolume(if (muteVideoAudio) 0f else 1f, if (muteVideoAudio) 0f else 1f) }
+        runCatching { editorVideoPlayer?.volume = if (muteVideoAudio) 0f else 1f }
     }
 
     private fun updateVideoMuteButton() {
@@ -652,6 +718,15 @@ class StatusEditorActivity : AppCompatActivity() {
 
     private fun applyTrack(t: MusicTrack) {
         track = t
+        previewing = false
+        musicPreviewPlayer?.release()
+        musicPreviewPlayer = runCatching {
+            ExoPlayer.Builder(this).build().apply {
+                repeatMode = Player.REPEAT_MODE_OFF
+                setMediaItem(MediaItem.fromUri(Uri.parse(t.previewUrl)))
+                prepare()
+            }
+        }.getOrNull()
         b.musicChip.visibility = View.VISIBLE
         val label = if (t.artist.isBlank()) t.title else "${t.title} — ${t.artist}"
         b.chipText.text = label
@@ -668,6 +743,8 @@ class StatusEditorActivity : AppCompatActivity() {
     private fun clearTrack() {
         track = null
         previewing = false
+        musicPreviewPlayer?.release()
+        musicPreviewPlayer = null
         AudioPlayerEngine.stopAll()
         b.musicChip.visibility = View.GONE
         b.chipPlay.setImageResource(R.drawable.ic_play)
@@ -676,13 +753,26 @@ class StatusEditorActivity : AppCompatActivity() {
     }
 
     private fun togglePreview() {
-        val t = track ?: return
-        val key = "status_edit_${t.trackId}_${t.previewUrl.hashCode()}"
-        if (previewing && AudioPlayerEngine.isCurrent(key)) {
-            AudioPlayerEngine.togglePause()
-            previewing = AudioPlayerEngine.playing
+        if (track == null) return
+        val music = musicPreviewPlayer ?: return
+        if (previewing) {
+            editorVideoPlayer?.pause()
+            music.pause()
+            previewing = false
         } else {
-            AudioPlayerEngine.playUrl(key, t.previewUrl)
+            val video = editorVideoPlayer
+            if (video != null) {
+                if (video.playbackState == Player.STATE_ENDED) video.seekTo(0L)
+                val videoPosition = video.currentPosition.coerceAtLeast(0L)
+                val musicDuration = music.duration.takeIf { it > 0L } ?: (track?.durationMs ?: 0L)
+                val musicPosition = videoPosition.coerceAtMost(musicDuration)
+                music.seekTo(musicPosition)
+                if (musicPosition < musicDuration || musicDuration <= 0L) music.playWhenReady = true
+                video.playWhenReady = true
+            } else {
+                if (music.playbackState == Player.STATE_ENDED) music.seekTo(0L)
+                music.playWhenReady = true
+            }
             previewing = true
         }
         b.chipPlay.setImageResource(if (previewing) R.drawable.ic_pause else R.drawable.ic_play)
@@ -891,8 +981,9 @@ class StatusEditorActivity : AppCompatActivity() {
 
     override fun onPause() {
         if (mediaKind == "video") {
-            resumeVideoPreview = runCatching { b.vvEditorMedia.isPlaying }.getOrDefault(false)
-            if (resumeVideoPreview) runCatching { b.vvEditorMedia.pause() }
+            resumeVideoPreview = editorVideoPlayer?.isPlaying == true
+            if (resumeVideoPreview) editorVideoPlayer?.pause()
+            if (previewing) musicPreviewPlayer?.pause()
         }
         super.onPause()
     }
@@ -901,13 +992,29 @@ class StatusEditorActivity : AppCompatActivity() {
         super.onResume()
         if (mediaKind == "video" && resumeVideoPreview) {
             resumeVideoPreview = false
-            runCatching { b.vvEditorMedia.start() }
+            val video = editorVideoPlayer
+            video?.playWhenReady = true
+            if (previewing) {
+                val music = musicPreviewPlayer
+                val expected = video?.currentPosition ?: 0L
+                val maxDuration = music?.duration?.takeIf { it > 0L } ?: (track?.durationMs ?: 0L)
+                if (maxDuration <= 0L || expected < maxDuration) {
+                    music?.seekTo(expected.coerceAtMost(maxDuration))
+                    music?.playWhenReady = true
+                }
+            }
         }
     }
 
     override fun onDestroy() {
+        syncHandler.removeCallbacks(timelineTicker)
+        syncHandler.removeCallbacks(syncMusicToVideo)
         AudioPlayerEngine.stopAll()
+        b.vvEditorMedia.player = null
+        editorVideoPlayer?.release()
+        musicPreviewPlayer?.release()
         editorVideoPlayer = null
+        musicPreviewPlayer = null
         super.onDestroy()
     }
 }

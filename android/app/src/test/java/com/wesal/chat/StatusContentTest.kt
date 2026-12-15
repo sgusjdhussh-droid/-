@@ -41,6 +41,24 @@ class StatusContentTest {
     }
 
     @Test
+    fun videoTextOverlaysRoundTripWithNormalizedPositionsAndStyle() {
+        val original = StatusContent(
+            kind = "video",
+            overlays = listOf(StatusTextOverlay("مرحبا", 0.27f, 0.74f, 0xFF43A047.toInt(), 36f)),
+            muteVideoAudio = true
+        )
+        val back = StatusContent.fromJson(JSONObject(original.toJson()))
+        assertEquals(original.overlays, back.overlays)
+        assertEquals(original.muteVideoAudio, back.muteVideoAudio)
+    }
+
+    @Test
+    fun legacyStatusesWithoutOverlayMetadataStillOpen() {
+        val back = StatusContent.fromJson(JSONObject().put("kind", "video").put("m", "AAA"))
+        assertTrue(back.overlays.isEmpty())
+    }
+
+    @Test
     fun aStatusWithoutASongKeepsItsOldShape() {
         val original = StatusContent(kind = "photo", text = "صباح الخير", mediaBase64 = "AAA")
         val json = JSONObject(original.toJson())

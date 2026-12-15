@@ -65,6 +65,9 @@ class StatusEditorActivity : AppCompatActivity() {
 
     /** The video as a file: bigger than an intent, and trimmable. */
     private var videoFilePath: String = ""
+    private var muteVideoAudio: Boolean = false
+    private var editorVideoPlayer: android.media.MediaPlayer? = null
+    private var resumeVideoPreview = false
     private var track: MusicTrack? = null
     private var previewing = false
 
@@ -100,6 +103,21 @@ class StatusEditorActivity : AppCompatActivity() {
         }
     }
 
+    private val trimLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val path = result.data?.getStringExtra(VideoTrimActivity.EXTRA_RESULT_PATH)
+            if (!path.isNullOrBlank() && File(path).isFile) {
+                // Keep the original media untouched; the trim screen returns a new cache file.
+                videoFilePath = path
+                videoBase64 = ""
+                loadVideo()
+                toast("اتقصّ الفيديو ✓")
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The editor keeps the fullscreen dark theme from the manifest:
@@ -128,9 +146,17 @@ class StatusEditorActivity : AppCompatActivity() {
         }
 
         if (mediaKind == "video") {
-            // A video cannot be repainted; the collage/crop controls are intentionally not offered here.
+            // Video has its own non-destructive trim flow; still-image drawing is not offered.
             b.btnEditorDraw.visibility = View.GONE
             b.btnEditAi.visibility = View.GONE
+            b.btnEditorCrop.contentDescription = "قص الفيديو"
+            b.btnVideoMute.visibility = View.VISIBLE
+            b.btnVideoMute.setOnClickListener {
+                muteVideoAudio = !muteVideoAudio
+                applyEditorVideoVolume()
+                updateVideoMuteButton()
+            }
+            updateVideoMuteButton()
             loadVideo()
         } else {
             loadPhoto()
@@ -198,16 +224,29 @@ class StatusEditorActivity : AppCompatActivity() {
                 val bytes = android.util.Base64.decode(videoBase64, android.util.Base64.DEFAULT)
                 val tmp = File.createTempFile("wesal_status_edit", ".mp4", cacheDir)
                 tmp.writeBytes(bytes)
+                videoFilePath = tmp.absolutePath
+                videoBase64 = ""
                 tmp.absolutePath
             }
             b.vvEditorMedia.setVideoPath(path)
             b.vvEditorMedia.setOnPreparedListener { mp ->
+                editorVideoPlayer = mp
                 mp.isLooping = true
+                applyEditorVideoVolume()
                 b.vvEditorMedia.start()
             }
         } catch (_: Throwable) {
             toast("تعذر تشغيل الفيديو")
         }
+    }
+
+    private fun applyEditorVideoVolume() {
+        runCatching { editorVideoPlayer?.setVolume(if (muteVideoAudio) 0f else 1f, if (muteVideoAudio) 0f else 1f) }
+    }
+
+    private fun updateVideoMuteButton() {
+        b.btnVideoMute.setImageResource(if (muteVideoAudio) R.drawable.ic_sound_off else R.drawable.ic_sound_on)
+        b.btnVideoMute.contentDescription = if (muteVideoAudio) "تشغيل صوت الفيديو الأصلي" else "كتم صوت الفيديو الأصلي"
     }
 
     /**
@@ -304,7 +343,11 @@ class StatusEditorActivity : AppCompatActivity() {
     }
 
     private fun openCropEditor() {
-        if (mediaKind != "photo" || photoUri.isBlank()) return
+        if (mediaKind == "video") {
+            openVideoTrimEditor()
+            return
+        }
+        if (photoUri.isBlank()) return
         lifecycleScope.launch {
             val file = withContext(Dispatchers.IO) {
                 MediaHelper.copyUriToCacheFile(this@StatusEditorActivity, Uri.parse(photoUri), "wesal_status_crop")
@@ -316,6 +359,35 @@ class StatusEditorActivity : AppCompatActivity() {
             cropLauncher.launch(
                 Intent(this@StatusEditorActivity, CropActivity::class.java)
                     .putExtra(CropActivity.EXTRA_URI, Uri.fromFile(file).toString())
+            )
+        }
+    }
+
+    private fun openVideoTrimEditor() {
+        lifecycleScope.launch {
+            val source = withContext(Dispatchers.IO) {
+                runCatching {
+                    val existing = videoFilePath.takeIf { it.isNotBlank() }?.let(::File)
+                    if (existing != null && existing.isFile && existing.length() > 0L) {
+                        existing
+                    } else {
+                        val bytes = android.util.Base64.decode(videoBase64, android.util.Base64.DEFAULT)
+                        if (bytes.isEmpty()) null else File.createTempFile(
+                            "wesal_status_trim_source", ".mp4", cacheDir
+                        ).apply { writeBytes(bytes) }
+                    }
+                }.getOrNull()
+            }
+            if (source == null) {
+                toast("تعذر تجهيز الفيديو للقص")
+                return@launch
+            }
+            videoFilePath = source.absolutePath
+            videoBase64 = ""
+            trimLauncher.launch(
+                Intent(this@StatusEditorActivity, VideoTrimActivity::class.java)
+                    .putExtra(VideoTrimActivity.EXTRA_FILE_PATH, source.absolutePath)
+                    .putExtra(VideoTrimActivity.EXTRA_MAX_SECONDS, 30)
             )
         }
     }
@@ -706,7 +778,9 @@ class StatusEditorActivity : AppCompatActivity() {
                 mediaBase64 = base64,
                 mediaMime = mime,
                 musicUrl = track?.previewUrl.orEmpty(),
-                music = track
+                music = track,
+                overlays = if (mediaKind == "video") collectVideoOverlays() else emptyList(),
+                muteVideoAudio = mediaKind == "video" && muteVideoAudio
             )
             // No lifetime question: the status lives 12 hours and the
             // server takes it away by itself.
@@ -726,6 +800,26 @@ class StatusEditorActivity : AppCompatActivity() {
                     b.btnEditorSend.isEnabled = true
                 }
             }
+        }
+    }
+
+    /** Keeps video text overlays as editable metadata instead of silently dropping them. */
+    private fun collectVideoOverlays(): List<StatusTextOverlay> {
+        val layer = b.overlayLayer
+        if (layer.width <= 0 || layer.height <= 0) return emptyList()
+        return (0 until minOf(layer.childCount, 30)).mapNotNull { index ->
+            val view = layer.getChildAt(index) as? TextView ?: return@mapNotNull null
+            val text = view.text?.toString()?.trim().orEmpty().take(500)
+            if (text.isBlank()) return@mapNotNull null
+            val width = view.width.takeIf { it > 0 } ?: view.measuredWidth
+            val height = view.height.takeIf { it > 0 } ?: view.measuredHeight
+            StatusTextOverlay(
+                text = text,
+                x = ((view.x + width / 2f) / layer.width).coerceIn(0f, 1f),
+                y = ((view.y + height / 2f) / layer.height).coerceIn(0f, 1f),
+                color = view.currentTextColor,
+                sizeSp = view.textSize / resources.displayMetrics.scaledDensity
+            )
         }
     }
 
@@ -795,8 +889,25 @@ class StatusEditorActivity : AppCompatActivity() {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
+    override fun onPause() {
+        if (mediaKind == "video") {
+            resumeVideoPreview = runCatching { b.vvEditorMedia.isPlaying }.getOrDefault(false)
+            if (resumeVideoPreview) runCatching { b.vvEditorMedia.pause() }
+        }
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (mediaKind == "video" && resumeVideoPreview) {
+            resumeVideoPreview = false
+            runCatching { b.vvEditorMedia.start() }
+        }
+    }
+
     override fun onDestroy() {
         AudioPlayerEngine.stopAll()
+        editorVideoPlayer = null
         super.onDestroy()
     }
 }

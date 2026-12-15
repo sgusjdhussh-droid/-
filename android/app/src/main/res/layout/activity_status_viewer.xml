@@ -51,6 +51,14 @@
         android:textStyle="bold"
         android:visibility="gone" />
 
+    <!-- Non-destructive text overlays carried by video status payloads. -->
+    <FrameLayout
+        android:id="@+id/videoOverlayLayer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
     <!-- tap zones -->
     <LinearLayout
         android:layout_width="match_parent"

@@ -105,6 +105,17 @@
             android:contentDescription="قص الصورة"
             android:padding="11dp"
             android:src="@drawable/ic_edit" />
+
+        <ImageButton
+            android:id="@+id/btnVideoMute"
+            android:layout_width="42dp"
+            android:layout_height="46dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_icon_circle_dark"
+            android:contentDescription="كتم صوت الفيديو الأصلي"
+            android:padding="11dp"
+            android:src="@drawable/ic_sound_on"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- the song that will ride along with the status -->

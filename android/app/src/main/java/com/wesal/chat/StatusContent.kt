@@ -14,6 +14,33 @@ import org.json.JSONObject
  * [durationSec] is the length of a voice status (0 = unknown). Old
  * payloads simply do not carry it, so they keep working unchanged.
  */
+data class StatusTextOverlay(
+    val text: String,
+    /** Center position as a 0..1 fraction of the media viewport. */
+    val x: Float,
+    val y: Float,
+    val color: Int,
+    val sizeSp: Float
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("t", text.take(500))
+        put("x", x.coerceIn(0f, 1f).toDouble())
+        put("y", y.coerceIn(0f, 1f).toDouble())
+        put("c", color)
+        put("s", sizeSp.coerceIn(10f, 72f).toDouble())
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): StatusTextOverlay = StatusTextOverlay(
+            text = o.optString("t", "").take(500),
+            x = o.optDouble("x", 0.5).toFloat().coerceIn(0f, 1f),
+            y = o.optDouble("y", 0.5).toFloat().coerceIn(0f, 1f),
+            color = o.optInt("c", android.graphics.Color.WHITE),
+            sizeSp = o.optDouble("s", 22.0).toFloat().coerceIn(10f, 72f)
+        )
+    }
+}
+
 data class StatusContent(
     val kind: String,
     val text: String = "",
@@ -21,7 +48,11 @@ data class StatusContent(
     val mediaMime: String = "",
     val musicUrl: String = "",
     val music: MusicTrack? = null,
-    val durationSec: Int = 0
+    val durationSec: Int = 0,
+    /** Position/style-preserving text overlays for video (photos are rendered into their pixels). */
+    val overlays: List<StatusTextOverlay> = emptyList(),
+    /** Whether embedded video audio is muted; separate soundtrack playback is unaffected. */
+    val muteVideoAudio: Boolean = false
 ) {
     fun toJson(): String = JSONObject().apply {
         put("kind", kind)
@@ -31,6 +62,10 @@ data class StatusContent(
         if (musicUrl.isNotEmpty()) put("music", musicUrl)
         if (durationSec > 0) put("ds", durationSec)
         music?.let { put("mt", it.toJson()) }
+        if (overlays.isNotEmpty()) {
+            put("ov", org.json.JSONArray().apply { overlays.take(30).forEach { put(it.toJson()) } })
+        }
+        if (muteVideoAudio) put("vm", true)
     }.toString()
 
     companion object {
@@ -41,7 +76,14 @@ data class StatusContent(
             mediaMime = o.optString("mm", ""),
             musicUrl = o.optString("music", ""),
             music = o.optJSONObject("mt")?.let { MusicTrack.fromJson(it) },
-            durationSec = o.optInt("ds", 0)
+            durationSec = o.optInt("ds", 0),
+            overlays = o.optJSONArray("ov")?.let { arr ->
+                (0 until minOf(arr.length(), 30)).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let(StatusTextOverlay::fromJson)
+                        ?.takeIf { it.text.isNotBlank() }
+                }
+            }.orEmpty(),
+            muteVideoAudio = o.optBoolean("vm", false)
         )
     }
 }

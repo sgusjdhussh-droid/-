@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -270,6 +271,8 @@ class StatusViewerActivity : AppCompatActivity() {
         b.tvStatusText.visibility = View.GONE
         b.bgStatusGradient.visibility = View.GONE
         b.tvStatusCaption.visibility = View.GONE
+        b.videoOverlayLayer.removeAllViews()
+        b.videoOverlayLayer.visibility = View.GONE
         b.btnVoicePlay.visibility = View.GONE
 
         applySocial(bundle)
@@ -313,6 +316,7 @@ class StatusViewerActivity : AppCompatActivity() {
                 startProgress(photoDuration)
             }
             "video" -> {
+                showVideoOverlays(content.overlays)
                 if (content.text.isNotBlank()) {
                     b.tvStatusCaption.text = content.text
                     b.tvStatusCaption.visibility = View.VISIBLE
@@ -324,6 +328,7 @@ class StatusViewerActivity : AppCompatActivity() {
                     b.vvStatus.visibility = View.VISIBLE
                     b.vvStatus.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                     val player = ExoPlayer.Builder(this).build()
+                    player.volume = if (content.muteVideoAudio) 0f else 1f
                     statusVideoPlayer = player
                     b.vvStatus.player = player
                     player.addListener(object : Player.Listener {
@@ -451,6 +456,35 @@ class StatusViewerActivity : AppCompatActivity() {
             if (res is ApiResult.Success) {
                 for (item in res.data) socialById[item.statusId] = item
                 owner?.items?.getOrNull(index)?.let { applySocial(it) }
+            }
+        }
+    }
+
+    private fun showVideoOverlays(overlays: List<StatusTextOverlay>) {
+        if (overlays.isEmpty()) return
+        val layer = b.videoOverlayLayer
+        layer.visibility = View.VISIBLE
+        layer.post {
+            if (layer.width <= 0 || layer.height <= 0) return@post
+            overlays.take(30).forEach { overlay ->
+                val tv = TextView(this).apply {
+                    text = overlay.text.take(500)
+                    textSize = overlay.sizeSp.coerceIn(10f, 72f)
+                    setTextColor(overlay.color)
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setShadowLayer(8f, 0f, 2f, android.graphics.Color.argb(170, 0, 0, 0))
+                    setPadding(dp(8), dp(4), dp(8), dp(4))
+                    contentDescription = overlay.text
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                }
+                layer.addView(tv, FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ))
+                tv.post {
+                    tv.x = overlay.x.coerceIn(0f, 1f) * layer.width - tv.width / 2f
+                    tv.y = overlay.y.coerceIn(0f, 1f) * layer.height - tv.height / 2f
+                }
             }
         }
     }

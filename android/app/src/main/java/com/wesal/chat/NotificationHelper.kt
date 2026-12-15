@@ -1,6 +1,7 @@
 package com.wesal.chat
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -110,6 +111,7 @@ object NotificationHelper {
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = "ملخص محلي للمحادثات التي فاتتك بالأمس"
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             enableVibration(true)
             setSound(null, null)
         }

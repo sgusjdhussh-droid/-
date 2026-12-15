@@ -34,6 +34,9 @@ class LockScreenNotificationPrivacyTest(unittest.TestCase):
         private = digest.split("val notif = NotificationCompat.Builder(context, CHANNEL_DIGEST)", 1)[1]
         self.assertIn("VISIBILITY_PRIVATE", private)
         self.assertIn("setPublicVersion(lockScreenDigest)", private)
+        channels = SOURCE.split("fun ensureChannels(", 1)[1].split("fun notifyNewMessage(", 1)[0]
+        digest_channel = channels.split("val digestChannel =", 1)[1]
+        self.assertIn("lockscreenVisibility = Notification.VISIBILITY_PRIVATE", digest_channel)
 
 
 if __name__ == "__main__":

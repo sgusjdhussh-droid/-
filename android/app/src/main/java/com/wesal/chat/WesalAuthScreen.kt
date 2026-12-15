@@ -314,6 +314,7 @@ fun WesalAuthScreen(
                                 val e164 = CryptoManager.normalizePhoneE164(phone, countryDial)
                                 val needsName = signup || (phone.isNotBlank() && !isLocalAccount(phone))
                                 localError = when {
+                                    !PhoneAuthValidation.validPhoneInput(phone, countryDial) -> if (arabic && countryDial == "20") "رقم المحمول المصري لازم يكون 11 رقمًا ويبدأ بـ 010 أو 011 أو 012 أو 015" else if (arabic) "أدخل رقم هاتف صحيحًا" else "Enter a valid phone number"
                                     e164 == null -> if (arabic) "أدخل رقم هاتف صحيحًا" else "Enter a valid phone number"
                                     !PhoneAuthValidation.validPassword(password) -> if (arabic) "كلمة المرور يجب أن تكون 4 أحرف على الأقل" else "Password must be at least 4 characters"
                                     needsName && !PhoneAuthValidation.validDisplayName(displayName) -> if (arabic) "أدخل اسم العرض (حرفان على الأقل)" else "Enter a display name (at least 2 characters)"

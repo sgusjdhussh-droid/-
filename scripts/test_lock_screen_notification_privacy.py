@@ -24,6 +24,17 @@ class LockScreenNotificationPrivacyTest(unittest.TestCase):
         self.assertIn("setPublicVersion(lockScreenNotification)", private)
         self.assertIn("setLargeIcon(senderAvatar)", private)
 
+    def test_digest_private_details_are_redacted_on_lock_screen(self):
+        digest = SOURCE.split("fun notifyDailyDigest(", 1)[1].split("fun cancelDigest(", 1)[0]
+        public = digest.split("val lockScreenDigest =", 1)[1].split("val notif =", 1)[0]
+        self.assertIn('.setContentTitle("Wesal")', public)
+        self.assertIn('.setContentText("ملخص جديد — افتح التطبيق")', public)
+        self.assertIn("VISIBILITY_PUBLIC", public)
+        self.assertNotIn("digest.fullText()", public)
+        private = digest.split("val notif = NotificationCompat.Builder(context, CHANNEL_DIGEST)", 1)[1]
+        self.assertIn("VISIBILITY_PRIVATE", private)
+        self.assertIn("setPublicVersion(lockScreenDigest)", private)
+
 
 if __name__ == "__main__":
     unittest.main()

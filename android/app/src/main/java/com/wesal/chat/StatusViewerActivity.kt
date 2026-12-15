@@ -44,6 +44,25 @@ class StatusViewerActivity : AppCompatActivity() {
     private var segmentFills: List<View> = emptyList()
 
     private val advanceRunnable = Runnable { next() }
+    private val syncStatusMusic = object : Runnable {
+        override fun run() {
+            val bundle = owner?.items?.getOrNull(index)
+            val player = statusVideoPlayer
+            val musicKey = bundle?.let { "status_${it.post.id}" }
+            if (bundle?.content?.kind == "video" && player?.isPlaying == true &&
+                musicKey != null && AudioPlayerEngine.isCurrent(musicKey) && AudioPlayerEngine.playing
+            ) {
+                val expected = bundle.content.musicStartMs + player.currentPosition.coerceAtLeast(0L)
+                val duration = AudioPlayerEngine.durationMs().toLong()
+                if ((duration <= 0L || expected < duration) &&
+                    kotlin.math.abs(AudioPlayerEngine.positionMs().toLong() - expected) > 150L
+                ) {
+                    AudioPlayerEngine.seekToPositionMs(expected)
+                }
+            }
+            handler.postDelayed(this, 250L)
+        }
+    }
     private val socialById = HashMap<Long, StatusSocial>()
     private val viewedIds = HashSet<Long>()
 
@@ -252,6 +271,7 @@ class StatusViewerActivity : AppCompatActivity() {
         val content = bundle.content
 
         handler.removeCallbacks(advanceRunnable)
+        handler.removeCallbacks(syncStatusMusic)
         progressAnimator?.cancel()
         statusVideoPlayer?.release()
         statusVideoPlayer = null
@@ -340,6 +360,10 @@ class StatusViewerActivity : AppCompatActivity() {
                                     // duration reported by the decoded media.
                                     startProgress(duration, exactDuration = true)
                                     player.play()
+                                    if (StatusMusic.trackOf(content) != null) {
+                                        handler.removeCallbacks(syncStatusMusic)
+                                        handler.post(syncStatusMusic)
+                                    }
                                 }
                             }
                         }
@@ -833,6 +857,7 @@ class StatusViewerActivity : AppCompatActivity() {
 
     override fun onPause() {
         handler.removeCallbacks(advanceRunnable)
+        handler.removeCallbacks(syncStatusMusic)
         progressAnimator?.pause()
         statusVideoPlayer?.pause()
         // Leaving the status puts the player away and stops the song.
@@ -844,6 +869,7 @@ class StatusViewerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(advanceRunnable)
+        handler.removeCallbacks(syncStatusMusic)
         progressAnimator?.cancel()
         if (::musicPanel.isInitialized) musicPanel.collapse()
         b.vvStatus.player = null

@@ -67,6 +67,7 @@ object AudioPlayerEngine {
     private var generation = 0
 
     private val lastUrls = HashMap<String, String>()
+    private val startPositionsMs = HashMap<String, Long>()
     private val retriedKeys = HashSet<String>()
 
     fun init(context: Context) {
@@ -97,9 +98,10 @@ object AudioPlayerEngine {
         }
     }
 
-    fun playUrl(key: String, url: String) {
+    fun playUrl(key: String, url: String, startPositionMs: Long = 0L) {
         val ctx = appContext ?: return
         lastUrls[key] = url
+        startPositionsMs[key] = startPositionMs.coerceAtLeast(0L)
         stopExternalAudio?.invoke()
         stopPlayerOnly()
         currentKey = key
@@ -145,6 +147,14 @@ object AudioPlayerEngine {
             if (p.isPlaying) p.pause() else p.play()
         } catch (_: Throwable) {
             stopAll()
+        }
+    }
+
+    fun seekToPositionMs(positionMs: Long) {
+        val p = player ?: return
+        try {
+            p.seekTo(positionMs.coerceAtLeast(0L))
+        } catch (_: Throwable) {
         }
     }
 
@@ -264,7 +274,7 @@ object AudioPlayerEngine {
                     if (url != null && retriedKeys.add(key)) {
                         deleteCachedFor(key)
                         stopAll()
-                        playUrl(key, url)
+                        playUrl(key, url, startPositionsMs[key] ?: 0L)
                     } else {
                         fail("تعذر تشغيل الصوت (${error.errorCodeName.take(22)})")
                     }
@@ -272,6 +282,8 @@ object AudioPlayerEngine {
             })
             exo.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(file)))
             exo.prepare()
+            val startAt = startPositionsMs[key] ?: 0L
+            if (startAt > 0L) exo.seekTo(startAt)
             exo.play()
             player = exo
             notifyChanged()

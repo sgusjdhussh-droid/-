@@ -77,6 +77,7 @@ class StatusEditorActivity : AppCompatActivity() {
     private var track: MusicTrack? = null
     private var previewing = false
     private var videoDurationMs = 0L
+    private var musicStartMs = 0L
     private var updatingTimeline = false
     private val syncHandler = Handler(Looper.getMainLooper())
     private val syncMusicToVideo = object : Runnable {
@@ -84,8 +85,13 @@ class StatusEditorActivity : AppCompatActivity() {
             val video = editorVideoPlayer
             val music = musicPreviewPlayer
             if (previewing && video?.isPlaying == true && music?.isPlaying == true) {
-                val expected = video.currentPosition.coerceAtLeast(0L)
-                if (kotlin.math.abs(music.currentPosition - expected) > 150L) music.seekTo(expected)
+                val expected = musicStartMs + video.currentPosition.coerceAtLeast(0L)
+                val limit = music.duration.takeIf { it > 0L } ?: (track?.durationMs ?: 0L)
+                if (limit > 0L && expected >= limit) {
+                    music.pause()
+                } else if (kotlin.math.abs(music.currentPosition - expected) > 150L) {
+                    music.seekTo(expected)
+                }
             }
             syncHandler.postDelayed(this, 250L)
         }
@@ -270,6 +276,7 @@ class StatusEditorActivity : AppCompatActivity() {
                         if (playbackState == Player.STATE_READY) {
                             videoDurationMs = duration.coerceAtLeast(0L)
                             b.tvVideoTimelineTime.text = "00:00 / ${StatusTimeline.format(videoDurationMs)}"
+                            configureMusicTimeline()
                             if (videoDurationMs <= 0L) toast("تعذر قراءة مدة الفيديو")
                         }
                         if (playbackState == Player.STATE_ENDED) {
@@ -290,8 +297,12 @@ class StatusEditorActivity : AppCompatActivity() {
                     if (!fromUser || updatingTimeline || videoDurationMs <= 0L) return
                     val position = StatusTimeline.toPosition(progress, videoDurationMs)
                     editorVideoPlayer?.seekTo(position)
-                    if (previewing && musicPreviewPlayer?.isPlaying == true) {
-                        musicPreviewPlayer?.seekTo(position.coerceAtMost(musicPreviewPlayer?.duration?.coerceAtLeast(0L) ?: 0L))
+                    if (previewing) {
+                        val music = musicPreviewPlayer
+                        val expected = musicStartMs + position
+                        val limit = music?.duration?.takeIf { it > 0L } ?: (track?.durationMs ?: 0L)
+                        if (limit > 0L && expected >= limit) music?.pause()
+                        else music?.seekTo(expected)
                     }
                 }
                 override fun onStartTrackingTouch(seekBar: android.widget.SeekBar) = Unit
@@ -308,6 +319,44 @@ class StatusEditorActivity : AppCompatActivity() {
 
     private fun applyEditorVideoVolume() {
         runCatching { editorVideoPlayer?.volume = if (muteVideoAudio) 0f else 1f }
+    }
+
+    /** Selects an audio offset that fits the actual video duration; short music is never looped. */
+    private fun configureMusicTimeline() {
+        val selectedTrack = track
+        if (mediaKind != "video" || selectedTrack == null) {
+            b.tvMusicTimelineTime.visibility = View.GONE
+            b.sbMusicTimeline.visibility = View.GONE
+            return
+        }
+        val knownMusicDuration = musicPreviewPlayer?.duration?.takeIf { it > 0L }
+            ?: selectedTrack.durationMs.coerceAtLeast(0L)
+        val maxStart = StatusTimeline.maxMusicStart(knownMusicDuration, videoDurationMs)
+        musicStartMs = musicStartMs.coerceIn(0L, maxStart)
+        b.tvMusicTimelineTime.visibility = View.VISIBLE
+        b.tvMusicTimelineTime.text = if (knownMusicDuration in 1 until videoDurationMs) {
+            "الموسيقى أقصر من الفيديو — ستنتهي دون تكرار"
+        } else {
+            "بداية الموسيقى: ${StatusTimeline.format(musicStartMs)}"
+        }
+        b.sbMusicTimeline.visibility = if (maxStart > 0L) View.VISIBLE else View.GONE
+        b.sbMusicTimeline.max = StatusTimeline.PROGRESS_MAX
+        b.sbMusicTimeline.progress = StatusTimeline.toProgress(musicStartMs, maxStart)
+        b.sbMusicTimeline.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
+                if (!fromUser || maxStart <= 0L) return
+                musicStartMs = StatusTimeline.toPosition(progress, maxStart)
+                b.tvMusicTimelineTime.text = "بداية الموسيقى: ${StatusTimeline.format(musicStartMs)}"
+                if (previewing) {
+                    val expected = musicStartMs + (editorVideoPlayer?.currentPosition ?: 0L)
+                    val limit = musicPreviewPlayer?.duration?.takeIf { it > 0L } ?: knownMusicDuration
+                    if (limit > 0L && expected >= limit) musicPreviewPlayer?.pause()
+                    else musicPreviewPlayer?.seekTo(expected)
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar) = Unit
+            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar) = Unit
+        })
     }
 
     private fun updateVideoMuteButton() {
@@ -718,11 +767,20 @@ class StatusEditorActivity : AppCompatActivity() {
 
     private fun applyTrack(t: MusicTrack) {
         track = t
+        musicStartMs = 0L
         previewing = false
         musicPreviewPlayer?.release()
         musicPreviewPlayer = runCatching {
             ExoPlayer.Builder(this).build().apply {
                 repeatMode = Player.REPEAT_MODE_OFF
+                addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_READY) configureMusicTimeline()
+                        if (playbackState == Player.STATE_ENDED) {
+                            b.chipPlay.setImageResource(R.drawable.ic_play)
+                        }
+                    }
+                })
                 setMediaItem(MediaItem.fromUri(Uri.parse(t.previewUrl)))
                 prepare()
             }
@@ -742,7 +800,10 @@ class StatusEditorActivity : AppCompatActivity() {
 
     private fun clearTrack() {
         track = null
+        musicStartMs = 0L
         previewing = false
+        b.tvMusicTimelineTime.visibility = View.GONE
+        b.sbMusicTimeline.visibility = View.GONE
         musicPreviewPlayer?.release()
         musicPreviewPlayer = null
         AudioPlayerEngine.stopAll()
@@ -765,9 +826,13 @@ class StatusEditorActivity : AppCompatActivity() {
                 if (video.playbackState == Player.STATE_ENDED) video.seekTo(0L)
                 val videoPosition = video.currentPosition.coerceAtLeast(0L)
                 val musicDuration = music.duration.takeIf { it > 0L } ?: (track?.durationMs ?: 0L)
-                val musicPosition = videoPosition.coerceAtMost(musicDuration)
-                music.seekTo(musicPosition)
-                if (musicPosition < musicDuration || musicDuration <= 0L) music.playWhenReady = true
+                val musicPosition = musicStartMs + videoPosition
+                if (musicDuration <= 0L || musicPosition < musicDuration) {
+                    music.seekTo(musicPosition)
+                    music.playWhenReady = true
+                } else {
+                    music.pause()
+                }
                 video.playWhenReady = true
             } else {
                 if (music.playbackState == Player.STATE_ENDED) music.seekTo(0L)
@@ -869,6 +934,7 @@ class StatusEditorActivity : AppCompatActivity() {
                 mediaMime = mime,
                 musicUrl = track?.previewUrl.orEmpty(),
                 music = track,
+                musicStartMs = musicStartMs,
                 overlays = if (mediaKind == "video") collectVideoOverlays() else emptyList(),
                 muteVideoAudio = mediaKind == "video" && muteVideoAudio
             )
@@ -996,10 +1062,10 @@ class StatusEditorActivity : AppCompatActivity() {
             video?.playWhenReady = true
             if (previewing) {
                 val music = musicPreviewPlayer
-                val expected = video?.currentPosition ?: 0L
+                val expected = musicStartMs + (video?.currentPosition ?: 0L)
                 val maxDuration = music?.duration?.takeIf { it > 0L } ?: (track?.durationMs ?: 0L)
                 if (maxDuration <= 0L || expected < maxDuration) {
-                    music?.seekTo(expected.coerceAtMost(maxDuration))
+                    music?.seekTo(expected)
                     music?.playWhenReady = true
                 }
             }

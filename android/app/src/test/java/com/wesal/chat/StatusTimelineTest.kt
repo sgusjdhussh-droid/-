@@ -15,6 +15,12 @@ class StatusTimelineTest {
     }
 
     @Test
+    fun musicStartRangeFitsTheSelectedVideoWithoutLooping() {
+        assertEquals(12_000L, StatusTimeline.maxMusicStart(30_000L, 18_000L))
+        assertEquals(0L, StatusTimeline.maxMusicStart(10_000L, 18_000L))
+    }
+
+    @Test
     fun timeLabelsUseActualElapsedSeconds() {
         assertEquals("00:00", StatusTimeline.format(999L))
         assertEquals("00:18", StatusTimeline.format(18_999L))

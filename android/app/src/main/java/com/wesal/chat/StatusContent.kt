@@ -48,6 +48,8 @@ data class StatusContent(
     val mediaMime: String = "",
     val musicUrl: String = "",
     val music: MusicTrack? = null,
+    /** Offset, in the selected preview track, where status playback begins. */
+    val musicStartMs: Long = 0L,
     val durationSec: Int = 0,
     /** Position/style-preserving text overlays for video (photos are rendered into their pixels). */
     val overlays: List<StatusTextOverlay> = emptyList(),
@@ -62,6 +64,7 @@ data class StatusContent(
         if (musicUrl.isNotEmpty()) put("music", musicUrl)
         if (durationSec > 0) put("ds", durationSec)
         music?.let { put("mt", it.toJson()) }
+        if (musicStartMs > 0L) put("ms", musicStartMs.coerceAtMost(120_000L))
         if (overlays.isNotEmpty()) {
             put("ov", org.json.JSONArray().apply { overlays.take(30).forEach { put(it.toJson()) } })
         }
@@ -76,6 +79,7 @@ data class StatusContent(
             mediaMime = o.optString("mm", ""),
             musicUrl = o.optString("music", ""),
             music = o.optJSONObject("mt")?.let { MusicTrack.fromJson(it) },
+            musicStartMs = o.optLong("ms", 0L).coerceIn(0L, 120_000L),
             durationSec = o.optInt("ds", 0),
             overlays = o.optJSONArray("ov")?.let { arr ->
                 (0 until minOf(arr.length(), 30)).mapNotNull { i ->

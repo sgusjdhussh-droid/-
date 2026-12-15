@@ -40,6 +40,7 @@ class StatusMusicPanelController(
     private val state = StatusMusicPanelState()
     private var track: MusicTrack? = null
     private var playbackKey: String = ""
+    private var musicStartMs: Long = 0L
 
     /** Told when the player opens or closes (the viewer pauses its timer). */
     var onPanelStateChanged: ((Boolean) -> Unit)? = null
@@ -53,6 +54,7 @@ class StatusMusicPanelController(
         this.playbackKey = playbackKey
         val t = StatusMusic.trackOf(content)
         track = t
+        musicStartMs = content.musicStartMs.coerceAtLeast(0L)
         if (t == null) {
             badge.visibility = View.GONE
             return
@@ -180,7 +182,7 @@ class StatusMusicPanelController(
         val t = track ?: return
         val key = playbackKey
         if (key.isBlank()) return
-        if (AudioPlayerEngine.isCurrent(key) && AudioPlayerEngine.playing) {
+        if (AudioPlayerEngine.isCurrent(key)) {
             AudioPlayerEngine.togglePause()
         } else {
             playTrack(t)
@@ -194,10 +196,10 @@ class StatusMusicPanelController(
             // before playing instead of failing with a dead link.
             host.lifecycleScope.launch {
                 val fresh = MusicApi.refreshPreview(t)
-                AudioPlayerEngine.playUrl(key, fresh ?: t.previewUrl)
+                AudioPlayerEngine.playUrl(key, fresh ?: t.previewUrl, musicStartMs)
             }
         } else {
-            AudioPlayerEngine.playUrl(key, t.previewUrl)
+            AudioPlayerEngine.playUrl(key, t.previewUrl, musicStartMs)
         }
     }
 

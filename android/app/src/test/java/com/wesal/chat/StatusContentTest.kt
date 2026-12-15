@@ -29,6 +29,13 @@ class StatusContentTest {
     }
 
     @Test
+    fun musicStartOffsetSurvivesStatusPayloadRoundTrip() {
+        val original = StatusContent(kind = "video", musicStartMs = 12_500L)
+        val back = StatusContent.fromJson(JSONObject(original.toJson()))
+        assertEquals(12_500L, back.musicStartMs)
+    }
+
+    @Test
     fun anOldPayloadWithoutADurationStillOpens() {
         // exactly what an older version of the app wrote
         val old = JSONObject()

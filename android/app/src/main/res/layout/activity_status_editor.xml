@@ -74,6 +74,26 @@
             android:progressTint="#B388FF"
             android:thumbTint="#FFFFFF"
             android:progressBackgroundTint="#66FFFFFF" />
+
+        <TextView
+            android:id="@+id/tvMusicTimelineTime"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:text="بداية الموسيقى: 00:00"
+            android:textColor="#FFE7B3FF"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <SeekBar
+            android:id="@+id/sbMusicTimeline"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:max="1000"
+            android:progressTint="#E1BEE7"
+            android:thumbTint="#FFFFFF"
+            android:progressBackgroundTint="#66FFFFFF"
+            android:visibility="gone" />
     </LinearLayout>
 
     <LinearLayout

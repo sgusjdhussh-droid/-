@@ -16,6 +16,9 @@ internal object StatusTimeline {
             .toLong().coerceIn(0L, durationMs)
     }
 
+    fun maxMusicStart(trackDurationMs: Long, videoDurationMs: Long): Long =
+        (trackDurationMs.coerceAtLeast(0L) - videoDurationMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+
     fun format(positionMs: Long): String {
         val totalSeconds = (positionMs.coerceAtLeast(0L) / 1_000L)
         return "%02d:%02d".format(totalSeconds / 60L, totalSeconds % 60L)

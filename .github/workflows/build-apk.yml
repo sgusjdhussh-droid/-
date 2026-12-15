@@ -93,6 +93,18 @@ jobs:
           fi
           exit "$result"
 
+      # Publish a checksum alongside the APK so downloaded builds can be verified.
+      - name: Generate Debug APK SHA-256
+        if: steps.assemble_apk.outcome == 'success'
+        shell: bash
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          sha256sum "$apk" | tee android/app/build/outputs/apk/debug/app-debug.apk.sha256
+          echo "### Debug APK SHA-256" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          cat android/app/build/outputs/apk/debug/app-debug.apk.sha256 >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
       # Upload immediately after Gradle succeeds. A downstream emulator timeout
       # cannot suppress or delete this installable artifact.
       - name: Upload installable Debug APK

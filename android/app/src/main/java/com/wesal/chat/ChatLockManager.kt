@@ -210,10 +210,9 @@ object ChatLockManager {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onOk()
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    if (errorCode == BiometricPrompt.ERROR_HW_NOT_PRESENT ||
-                        errorCode == BiometricPrompt.ERROR_HW_UNAVAILABLE ||
-                        errorCode == BiometricPrompt.ERROR_NO_BIOMETRICS
-                    ) onUnavailable() else onFail()
+                    // Cancellation, temporary sensor failure, and lockout all fall back
+                    // to the chat's own PIN/pattern; none of them grants access.
+                    onUnavailable()
                 }
             }
         )

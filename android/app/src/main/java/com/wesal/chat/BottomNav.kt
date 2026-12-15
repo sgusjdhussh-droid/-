@@ -24,11 +24,23 @@ import java.util.WeakHashMap
  * Every screen that shows the bar calls [wire] once, and the bar
  * takes the user anywhere from anywhere.
  */
+internal object SectionSwipeTarget {
+    private val order = listOf("chats", "groups", "status", "friends", "discover")
+
+    /** Physical horizontal gesture to adjacent section; RTL reverses the flow. */
+    fun target(current: String, deltaX: Float, rtl: Boolean): String? {
+        val index = order.indexOf(current)
+        if (index < 0 || deltaX == 0f) return null
+        val forward = if (rtl) deltaX > 0f else deltaX < 0f
+        val target = (index + if (forward) 1 else -1).coerceIn(order.indices)
+        return order.getOrNull(target)?.takeIf { target != index }
+    }
+}
+
 object BottomNav {
 
     private data class SwipeStart(val x: Float, val y: Float)
     private val swipeStarts = WeakHashMap<AppCompatActivity, SwipeStart>()
-    private val swipeSections = listOf("chats", "groups", "status", "friends", "discover")
 
     /**
      * Called from each primary section's dispatchTouchEvent so child lists
@@ -49,13 +61,9 @@ object BottomNav {
                 if (kotlin.math.abs(dx) < threshold || kotlin.math.abs(dx) < kotlin.math.abs(dy) * 1.35f) {
                     return false
                 }
-                val index = swipeSections.indexOf(current)
-                if (index < 0) return false
                 val rtl = activity.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
-                val next = if (rtl) dx > 0f else dx < 0f
-                val targetIndex = (index + if (next) 1 else -1).coerceIn(swipeSections.indices)
-                if (targetIndex == index) return false
-                openSection(activity, swipeSections[targetIndex])
+                val target = SectionSwipeTarget.target(current, dx, rtl) ?: return false
+                openSection(activity, target)
                 return true
             }
         }

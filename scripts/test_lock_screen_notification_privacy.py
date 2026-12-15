@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Static guard: lock-screen chat notifications must be sender/content-free."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = (ROOT / "android/app/src/main/java/com/wesal/chat/NotificationHelper.kt").read_text(encoding="utf-8")
+
+
+class LockScreenNotificationPrivacyTest(unittest.TestCase):
+    def test_private_notification_uses_generic_public_version(self):
+        public = SOURCE.split("val lockScreenNotification =", 1)[1].split("val notif =", 1)[0]
+        self.assertIn('.setContentTitle("Wesal")', public)
+        self.assertIn('.setContentText("لديك رسالة جديدة")', public)
+        self.assertIn("VISIBILITY_PUBLIC", public)
+        self.assertNotIn("senderTitle", public)
+        self.assertNotIn("bodyPreview", public)
+        self.assertNotIn("senderAvatar", public)
+
+        private = SOURCE.split("val notif = NotificationCompat.Builder(context, CHANNEL_MESSAGES)", 1)[1].split(
+            "try {", 1
+        )[0]
+        self.assertIn("VISIBILITY_PRIVATE", private)
+        self.assertIn("setPublicVersion(lockScreenNotification)", private)
+        self.assertIn("setLargeIcon(senderAvatar)", private)
+
+
+if __name__ == "__main__":
+    unittest.main()

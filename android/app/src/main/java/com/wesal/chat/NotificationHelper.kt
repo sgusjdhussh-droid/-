@@ -172,6 +172,16 @@ object NotificationHelper {
         val senderAvatar = if (!room.isGroup && room.partnerPhoneHash.isNotBlank()) {
             runCatching { LocalStore(context).avatarBitmap(room.partnerPhoneHash) }.getOrNull()
         } else null
+        // Android shows this redacted public version on the lock screen: never
+        // expose the conversation name, sender avatar, or message preview there.
+        val lockScreenNotification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Wesal")
+            .setContentText("لديك رسالة جديدة")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("لديك رسالة جديدة"))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+
         val notif = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(ContextCompat.getColor(context, R.color.brand_primary))
@@ -179,6 +189,8 @@ object NotificationHelper {
             .setContentText(bodyPreview)
             .setLargeIcon(senderAvatar)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bodyPreview))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(lockScreenNotification)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)

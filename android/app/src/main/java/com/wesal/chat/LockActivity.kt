@@ -7,6 +7,9 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import com.wesal.chat.databinding.ActivityLockBinding
 
 /** App-lock screen: local PIN (hashed on-device) or the device credential (fingerprint/pattern). */
@@ -38,8 +41,19 @@ class LockActivity : AppCompatActivity() {
 
         val keyguard = getSystemService(KeyguardManager::class.java)
         val deviceSecure = try { keyguard?.isDeviceSecure == true } catch (_: Throwable) { false }
-        b.btnDeviceUnlock.visibility = if (deviceSecure) View.VISIBLE else View.GONE
-        b.btnDeviceUnlock.setOnClickListener {
+        val biometricAvailable = try {
+            BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                BiometricManager.BIOMETRIC_SUCCESS
+        } catch (_: Throwable) {
+            false
+        }
+        b.btnDeviceUnlock.visibility = if (biometricAvailable) View.VISIBLE else View.GONE
+        b.btnDeviceUnlock.setOnClickListener { showBiometricPrompt() }
+
+        // Keep the device PIN/pattern/password as an explicit fallback even
+        // when biometrics exist; this is independent of Wesal's local PIN.
+        b.btnSystemCredentialUnlock.visibility = if (deviceSecure) View.VISIBLE else View.GONE
+        b.btnSystemCredentialUnlock.setOnClickListener {
             try {
                 @Suppress("DEPRECATION")
                 val intent = keyguard?.createConfirmDeviceCredentialIntent("فتح وصال", "أكّد هويتك للمتابعة")
@@ -55,6 +69,40 @@ class LockActivity : AppCompatActivity() {
                 true
             } else false
         }
+    }
+
+    private fun showBiometricPrompt() {
+        val prompt = BiometricPrompt(
+            this,
+            ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    unlock()
+                }
+
+                override fun onAuthenticationFailed() {
+                    b.tvLockError.text = "تعذر التحقق — حاول مرة تانية"
+                    b.tvLockError.visibility = View.VISIBLE
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                        errorCode != BiometricPrompt.ERROR_CANCELED &&
+                        errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
+                    ) {
+                        b.tvLockError.text = errString
+                        b.tvLockError.visibility = View.VISIBLE
+                    }
+                }
+            }
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("فتح وصال")
+            .setSubtitle("أكّد هويتك بالبصمة أو الوجه")
+            .setNegativeButtonText("إلغاء")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+            .build()
+        prompt.authenticate(info)
     }
 
     private fun tryPin() {

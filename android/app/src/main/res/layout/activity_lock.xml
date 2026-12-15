@@ -83,7 +83,18 @@
         android:layout_width="wrap_content"
         android:layout_height="46dp"
         android:layout_marginTop="8dp"
-        android:text="أو استخدم قفل الجهاز (بصمة/نمط) 🔐"
+        android:text="استخدم البصمة أو الوجه 🔐"
+        android:textColor="@color/brand_primary"
+        android:textSize="13.5sp"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnSystemCredentialUnlock"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="46dp"
+        android:layout_marginTop="2dp"
+        android:text="استخدم رمز أو نمط الجهاز"
         android:textColor="@color/brand_primary"
         android:textSize="13.5sp"
         android:visibility="gone" />

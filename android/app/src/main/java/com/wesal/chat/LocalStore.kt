@@ -1071,13 +1071,16 @@ class LocalStore(context: Context) {
     fun isAppLockEnabled(): Boolean = prefs.getString(KEY_APP_LOCK_PIN_HASH, null).orEmpty().isNotBlank()
 
     fun setAppLockPin(pin: String) {
-        val hash = CryptoManager.sha256Hex("wesal:applock:v1:$pin")
-        prefs.edit().putString(KEY_APP_LOCK_PIN_HASH, hash).apply()
+        val record = AppLockCredential.createRecord(pin)
+        prefs.edit().putString(KEY_APP_LOCK_PIN_HASH, record).apply()
     }
 
     fun verifyAppLockPin(pin: String): Boolean {
         val stored = prefs.getString(KEY_APP_LOCK_PIN_HASH, null).orEmpty()
         if (stored.isBlank()) return false
+        if (stored.startsWith("v2:")) return AppLockCredential.verify(pin, stored)
+        // Backward compatibility for existing installs; newly set credentials
+        // always use a salted, deliberately expensive PBKDF2 verifier.
         return stored == CryptoManager.sha256Hex("wesal:applock:v1:$pin")
     }
 

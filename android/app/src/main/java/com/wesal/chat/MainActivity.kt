@@ -3301,8 +3301,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun promptCurrentAppLockPin(onOk: () -> Unit) {
         val input = EditText(this).apply {
-            hint = "رمز القفل الحالي"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = "كلمة مرور القفل الحالية"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             maxLines = 1
         }
         val container = LinearLayout(this).apply {
@@ -3311,7 +3311,7 @@ class MainActivity : AppCompatActivity() {
             addView(input)
         }
         MaterialAlertDialogBuilder(this)
-            .setTitle("أكّد رمز القفل الحالي")
+            .setTitle("أكّد كلمة مرور القفل الحالية")
             .setView(container)
             .setPositiveButton("تأكيد") { _, _ ->
                 if (store.verifyAppLockPin(input.text?.toString()?.trim().orEmpty())) onOk()
@@ -3323,13 +3323,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun promptNewAppLockPin(title: String, onChanged: () -> Unit) {
         val pinInput = EditText(this).apply {
-            hint = "رمز جديد (4-8 أرقام)"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = "كلمة مرور قوية (8 أحرف على الأقل)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             maxLines = 1
         }
         val confirmInput = EditText(this).apply {
-            hint = "أعد كتابة الرمز"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = "أعد كتابة كلمة المرور"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             maxLines = 1
         }
         val container = LinearLayout(this).apply {
@@ -3345,10 +3345,10 @@ class MainActivity : AppCompatActivity() {
                 val pin = pinInput.text?.toString()?.trim().orEmpty()
                 val confirm = confirmInput.text?.toString()?.trim().orEmpty()
                 when {
-                    pin.length !in 4..8 || !pin.all { it.isDigit() } ->
-                        Toast.makeText(this, "الرمز لازم يكون 4-8 أرقام", Toast.LENGTH_SHORT).show()
+                    !AppLockCredential.isStrongEnough(pin) ->
+                        Toast.makeText(this, "استخدم كلمة مرور من 8 إلى 64 حرفًا/رمزًا، أو عبارة مرور من 14 حرفًا فأكثر", Toast.LENGTH_LONG).show()
                     pin != confirm ->
-                        Toast.makeText(this, "الرمزين مش متطابقين", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "كلمتا المرور غير متطابقتين", Toast.LENGTH_SHORT).show()
                     else -> {
                         store.setAppLockPin(pin)
                         WesalApp.appLocked = false

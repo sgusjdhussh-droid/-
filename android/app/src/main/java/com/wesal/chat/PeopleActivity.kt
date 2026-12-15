@@ -399,8 +399,8 @@ class PeopleActivity : AppCompatActivity() {
             return
         }
         val input = android.widget.EditText(this).apply {
-            hint = "الرمز السري"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = "كلمة مرور القفل"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
         }
         val container = LinearLayout(this).apply {

@@ -48,9 +48,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
-            android:hint="رمز القفل (4-8 أرقام)"
-            android:inputType="numberPassword"
-            android:maxLength="8"
+            android:hint="كلمة مرور القفل"
+            android:inputType="textPassword"
+            android:maxLength="64"
             android:textSize="20sp"
             android:letterSpacing="0.3" />
     </com.google.android.material.textfield.TextInputLayout>

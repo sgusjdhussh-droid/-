@@ -840,6 +840,8 @@ class StatusViewerActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     override fun onDestroy() {
         handler.removeCallbacks(advanceRunnable)
         progressAnimator?.cancel()

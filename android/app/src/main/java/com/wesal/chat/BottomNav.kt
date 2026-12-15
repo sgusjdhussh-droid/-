@@ -2,8 +2,10 @@ package com.wesal.chat
 
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -11,6 +13,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.widget.ImageViewCompat
 import androidx.core.content.ContextCompat
 import com.wesal.chat.databinding.ViewBottomNavBinding
+import java.util.WeakHashMap
 
 /**
  * The bottom bar of the app — the same one on every screen.
@@ -22,6 +25,55 @@ import com.wesal.chat.databinding.ViewBottomNavBinding
  * takes the user anywhere from anywhere.
  */
 object BottomNav {
+
+    private data class SwipeStart(val x: Float, val y: Float)
+    private val swipeStarts = WeakHashMap<AppCompatActivity, SwipeStart>()
+    private val swipeSections = listOf("chats", "groups", "status", "friends", "discover")
+
+    /**
+     * Called from each primary section's dispatchTouchEvent so child lists
+     * and cards can participate without installing listeners on every row.
+     * A horizontal swipe advances one section; RTL direction follows the
+     * reading direction. Text editing and vertical scrolling are untouched.
+     */
+    fun handleSwipe(activity: AppCompatActivity, event: MotionEvent, current: String): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> swipeStarts[activity] = SwipeStart(event.rawX, event.rawY)
+            MotionEvent.ACTION_CANCEL -> swipeStarts.remove(activity)
+            MotionEvent.ACTION_UP -> {
+                val start = swipeStarts.remove(activity) ?: return false
+                if (activity.currentFocus is EditText) return false
+                val dx = event.rawX - start.x
+                val dy = event.rawY - start.y
+                val threshold = 72f * activity.resources.displayMetrics.density
+                if (kotlin.math.abs(dx) < threshold || kotlin.math.abs(dx) < kotlin.math.abs(dy) * 1.35f) {
+                    return false
+                }
+                val index = swipeSections.indexOf(current)
+                if (index < 0) return false
+                val rtl = activity.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                val next = if (rtl) dx > 0f else dx < 0f
+                val targetIndex = (index + if (next) 1 else -1).coerceIn(swipeSections.indices)
+                if (targetIndex == index) return false
+                openSection(activity, swipeSections[targetIndex])
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun openSection(activity: AppCompatActivity, section: String) {
+        val intent = when (section) {
+            "chats" -> Intent(activity, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            "groups" -> Intent(activity, GroupsActivity::class.java)
+            "status" -> StatusesActivity.intent(activity)
+            "friends" -> PeopleActivity.intent(activity, PeopleActivity.TAB_FRIENDS)
+            else -> PeopleActivity.intent(activity, PeopleActivity.TAB_DISCOVER)
+        }
+        activity.startActivity(intent)
+        activity.overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+    }
 
     /**
      * Wires the bar of the given activity.

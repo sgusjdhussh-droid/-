@@ -45,6 +45,10 @@ class StatusesActivity : AppCompatActivity() {
     private var rows: List<StatusFeed.Row> = emptyList()
     private val adapter = StatusOwnerAdapter()
 
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        return BottomNav.handleSwipe(this, event, "status") || super.dispatchTouchEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The night mode comes from Settings and must be applied before

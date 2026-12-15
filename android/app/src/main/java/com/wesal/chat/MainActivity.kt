@@ -445,6 +445,10 @@ class MainActivity : AppCompatActivity() {
         if (uri != null) handlePickedContact(uri)
     }
 
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        return BottomNav.handleSwipe(this, event, "chats") || super.dispatchTouchEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = LocalStore(this)

@@ -34,6 +34,7 @@ class PeopleActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityPeopleBinding
     private lateinit var store: LocalStore
+    private var navSection: String = "friends"
 
     /** The three tabs (friends / discover / contacts) — needed by the
      *  empty-state actions that jump straight to another tab. */
@@ -59,6 +60,10 @@ class PeopleActivity : AppCompatActivity() {
             Toast.makeText(this, "لم يتم منح صلاحية قراءة جهات الاتصال", Toast.LENGTH_SHORT).show()
             updateContactsPermissionUi()
         }
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        return BottomNav.handleSwipe(this, event, navSection) || super.dispatchTouchEvent(event)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -130,6 +135,7 @@ class PeopleActivity : AppCompatActivity() {
         }
 
         val startTab = intent.getStringExtra(EXTRA_TAB)
+        navSection = if (startTab == TAB_DISCOVER) "discover" else "friends"
         when (startTab) {
             TAB_CONTACTS -> selectTab(b.tabContactsPpl)
             else -> selectTab(b.tabFriendsPpl)
@@ -140,7 +146,7 @@ class PeopleActivity : AppCompatActivity() {
         BottomNav.wire(
             activity = this,
             nav = b.bottomNav,
-            current = "friends"
+            current = navSection
         )
         if (startTab == TAB_DISCOVER) {
             b.root.post { openPhoneLookup() }

@@ -27,6 +27,10 @@ class GroupsActivity : AppCompatActivity() {
         onRowClick = { row -> openGroup(row.id) }
     )
 
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        return BottomNav.handleSwipe(this, event, "groups") || super.dispatchTouchEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The night mode comes from Settings and must be applied before

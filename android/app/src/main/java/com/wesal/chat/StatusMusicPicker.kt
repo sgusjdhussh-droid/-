@@ -1,6 +1,7 @@
 package com.wesal.chat
 
 import android.view.Gravity
+import android.view.View
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView

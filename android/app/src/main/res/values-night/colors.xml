@@ -25,9 +25,6 @@
     <color name="bg_banner">#221843</color>
 
     <color name="divider">#2A2148</color>
-    <color name="settings_tab_text">#C4B5FD</color>
-    <color name="settings_tab_background">#2A2148</color>
-
     <color name="bubble_out_start">#6D28D9</color>
     <color name="bubble_out_end">#7E22CE</color>
     <color name="bubble_out">#6D28D9</color>

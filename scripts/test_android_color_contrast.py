@@ -23,7 +23,6 @@ PAIRS = (
     ("brand_primary", "bg_surface_elevated"),
     ("brand_primary", "bg_banner"),
     ("brand_on_primary", "brand_primary"),
-    ("settings_tab_text", "settings_tab_background"),
     ("status_read", "bg_app"),
     ("status_online", "bg_surface"),
     ("status_typing", "bg_surface"),

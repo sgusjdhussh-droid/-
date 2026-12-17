@@ -28,9 +28,6 @@
     <color name="bg_banner">#F0EAFB</color>
 
     <color name="divider">#E4DEF2</color>
-    <color name="settings_tab_text">#6D28D9</color>
-    <color name="settings_tab_background">#EDE9FE</color>
-
     <color name="bubble_out_start">#7C3AED</color>
     <color name="bubble_out_end">#9333EA</color>
     <color name="bubble_out">#7C3AED</color>

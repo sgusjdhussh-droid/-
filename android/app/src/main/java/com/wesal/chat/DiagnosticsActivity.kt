@@ -129,7 +129,7 @@ class DiagnosticsActivity : AppCompatActivity() {
                     this@DiagnosticsActivity,
                     when {
                         !line.ok -> R.color.status_danger
-                        line.warn -> R.color.status_warn
+                        line.warn -> R.color.status_warn_text
                         else -> R.color.text_primary
                     }
                 )

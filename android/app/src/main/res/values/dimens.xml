@@ -16,13 +16,13 @@
     <dimen name="wesal_corner_nav">26dp</dimen>
     <dimen name="wesal_touch_target">48dp</dimen>
     <dimen name="wesal_elevation_card">1dp</dimen>
-    <dimen name="wesal_room_row_min_height">78dp</dimen>
+    <dimen name="wesal_room_row_min_height">70dp</dimen>
     <dimen name="wesal_room_row_inset_horizontal">14dp</dimen>
-    <dimen name="wesal_room_row_inset_vertical">12dp</dimen>
-    <dimen name="wesal_people_card_inset">14dp</dimen>
-    <dimen name="wesal_list_gap">10dp</dimen>
-    <dimen name="wesal_room_avatar">54dp</dimen>
-    <dimen name="wesal_people_avatar">52dp</dimen>
+    <dimen name="wesal_room_row_inset_vertical">10dp</dimen>
+    <dimen name="wesal_people_card_inset">12dp</dimen>
+    <dimen name="wesal_list_gap">8dp</dimen>
+    <dimen name="wesal_room_avatar">50dp</dimen>
+    <dimen name="wesal_people_avatar">48dp</dimen>
     <dimen name="wesal_navigation_height">78dp</dimen>
 
     <!-- Shared type scale; IBM Plex Sans Arabic is supplied by Theme.Wesal. -->

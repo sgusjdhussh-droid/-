@@ -45,14 +45,14 @@
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="صورتي الشخصية" android:textColor="#FFFFFF" android:textSize="15sp" android:textStyle="bold" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="بتظهر لكل الناس في المحادثات والحالة والبروفايل 📸" android:textColor="#EDE9FE" android:textSize="12sp" />
                     </LinearLayout>
-                    <com.google.android.material.button.MaterialButton android:id="@+id/btnChangeAvatar" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="wrap_content" android:layout_height="42dp" android:text="📷 اختيار صورة من الجهاز" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold" app:cornerRadius="12dp" app:strokeColor="#FFFFFF" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/btnChangeAvatar" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="wrap_content" android:layout_height="48dp" android:text="📷 اختيار صورة من الجهاز" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold" app:cornerRadius="12dp" app:strokeColor="#FFFFFF" />
                 </LinearLayout>
                 <LinearLayout android:id="@+id/phoneBadgeBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/bg_code_box" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="14dp" android:paddingVertical="10dp" android:visibility="gone">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="رقمك المسجّل في وصال" android:textColor="@color/text_secondary" android:textSize="11.5sp" />
                         <TextView android:id="@+id/tvSettingsPhone" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:text="+20 101 234 5678" android:textColor="@color/brand_primary" android:textDirection="ltr" android:textSize="16sp" android:textStyle="bold" />
                     </LinearLayout>
-                    <com.google.android.material.button.MaterialButton android:id="@+id/btnCopyMyPhone" style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content" android:layout_height="38dp" android:text="نسخ 📋" android:textColor="@color/brand_primary" android:textSize="13sp" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/btnCopyMyPhone" style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content" android:layout_height="48dp" android:text="نسخ 📋" android:textColor="@color/brand_primary" android:textSize="13sp" />
                 </LinearLayout>
                 <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Material3.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:hint="اسمك الظاهر لأصحابك" app:boxCornerRadiusBottomEnd="12dp" app:boxCornerRadiusBottomStart="12dp" app:boxCornerRadiusTopEnd="12dp" app:boxCornerRadiusTopStart="12dp">
                     <com.google.android.material.textfield.TextInputEditText android:id="@+id/etDisplayName" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textPersonName" android:maxLength="32" android:maxLines="1" />
@@ -64,8 +64,8 @@
                     <com.google.android.material.textfield.TextInputEditText android:id="@+id/etSettingsPin" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="numberPassword" android:maxLength="6" android:maxLines="1" android:textDirection="ltr" />
                 </com.google.android.material.textfield.TextInputLayout>
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="💡 بعد ما تغيّر اسمك أو حالتك، اضغط «حفظ الإعدادات» في الأسفل." android:textColor="@color/text_secondary" android:textSize="11.5sp" />
-                <com.google.android.material.button.MaterialButton android:id="@+id/btnSettingsNearby" style="@style/Widget.Material3.Button.TextButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="10dp" android:text="⚡ ربط بدون رقم" android:textColor="@color/text_secondary" android:textSize="12.5sp" />
-                <com.google.android.material.button.MaterialButton android:id="@+id/btnLogoutPhone" style="@style/Widget.Material3.Button.TextButton" android:layout_width="match_parent" android:layout_height="44dp" android:text="📱 تغيير رقم الهاتف" android:textColor="@color/status_danger" android:textSize="12.5sp" android:visibility="gone" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnSettingsNearby" style="@style/Widget.Material3.Button.TextButton" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="10dp" android:text="⚡ ربط بدون رقم" android:textColor="@color/text_secondary" android:textSize="12.5sp" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnLogoutPhone" style="@style/Widget.Material3.Button.TextButton" android:layout_width="match_parent" android:layout_height="48dp" android:text="📱 تغيير رقم الهاتف" android:textColor="@color/status_danger" android:textSize="12.5sp" android:visibility="gone" />
             </LinearLayout>
         </ScrollView>
 
@@ -131,7 +131,7 @@
                     </LinearLayout>
                     <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swDailyDigest" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" />
                 </LinearLayout>
-                <com.google.android.material.button.MaterialButton android:id="@+id/btnDigestHour" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="8dp" android:text="🕘 وقت الملخص: 9:00 صباحًا" android:textColor="@color/brand_primary" android:textSize="13sp" android:textStyle="bold" app:cornerRadius="13dp" app:strokeColor="@color/brand_primary" app:strokeWidth="1.5dp" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnDigestHour" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="8dp" android:text="🕘 وقت الملخص: 9:00 صباحًا" android:textColor="@color/brand_primary" android:textSize="13sp" android:textStyle="bold" app:cornerRadius="13dp" app:strokeColor="@color/brand_primary" app:strokeWidth="1.5dp" />
                 <LinearLayout style="@style/Widget.Wesal.SettingRow">
                     <LinearLayout style="@style/Widget.Wesal.SettingRowText">
                         <TextView style="@style/Widget.Wesal.SettingTitle" android:text="ملخص الأسبوع 🗓️" />
@@ -139,7 +139,7 @@
                     </LinearLayout>
                     <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swWeeklyDigest" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" />
                 </LinearLayout>
-                <com.google.android.material.button.MaterialButton android:id="@+id/btnDigestWeekday" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="8dp" android:text="🗓️ يوم الملخص الأسبوعي: الاثنين" android:textColor="@color/brand_primary" android:textSize="13sp" android:textStyle="bold" app:cornerRadius="13dp" app:strokeColor="@color/brand_primary" app:strokeWidth="1.5dp" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnDigestWeekday" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="8dp" android:text="🗓️ يوم الملخص الأسبوعي: الاثنين" android:textColor="@color/brand_primary" android:textSize="13sp" android:textStyle="bold" app:cornerRadius="13dp" app:strokeColor="@color/brand_primary" app:strokeWidth="1.5dp" />
                 <TextView android:id="@+id/btnClearDigest" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="🗑️ امسح الملخص المحفوظ من الجهاز" android:textColor="@color/status_danger" android:textSize="12.5sp" />
             </LinearLayout>
         </ScrollView>
@@ -167,7 +167,7 @@
                         <TextView style="@style/Widget.Wesal.SettingTitle" android:text="⚡ سرعة المزامنة" />
                         <TextView android:id="@+id/tvSyncSpeed" style="@style/Widget.Wesal.SettingHint" android:text="سريع — الرسالة بتيجي في أقل من ثانية" />
                     </LinearLayout>
-                    <com.google.android.material.button.MaterialButton android:id="@+id/btnSyncSpeed" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="wrap_content" android:layout_height="42dp" android:layout_marginStart="8dp" android:minWidth="0dp" android:paddingHorizontal="14dp" android:text="تغيير" android:textColor="@color/brand_primary" android:textSize="13sp" app:cornerRadius="12dp" app:strokeColor="@color/brand_primary" app:strokeWidth="1.5dp" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/btnSyncSpeed" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="wrap_content" android:layout_height="48dp" android:layout_marginStart="8dp" android:minWidth="0dp" android:paddingHorizontal="14dp" android:text="تغيير" android:textColor="@color/brand_primary" android:textSize="13sp" app:cornerRadius="12dp" app:strokeColor="@color/brand_primary" app:strokeWidth="1.5dp" />
                 </LinearLayout>
                 <LinearLayout style="@style/Widget.Wesal.SettingRow">
                     <LinearLayout style="@style/Widget.Wesal.SettingRowText">
@@ -234,7 +234,7 @@
                     </LinearLayout>
                     <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/swMoveUiMode" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" />
                 </LinearLayout>
-                <com.google.android.material.button.MaterialButton android:id="@+id/btnResetUiPositions" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="6dp" android:text="إعادة مواضع العناصر للوضع الافتراضي" android:textColor="@color/brand_primary" app:cornerRadius="12dp" app:strokeColor="@color/brand_primary" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnResetUiPositions" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="6dp" android:text="إعادة مواضع العناصر للوضع الافتراضي" android:textColor="@color/brand_primary" app:cornerRadius="12dp" app:strokeColor="@color/brand_primary" />
                 <LinearLayout style="@style/Widget.Wesal.SettingRow">
                     <LinearLayout style="@style/Widget.Wesal.SettingRowText">
                         <TextView style="@style/Widget.Wesal.SettingTitle" android:text="توفير البيانات 📉" />

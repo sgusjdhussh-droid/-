@@ -118,6 +118,7 @@ class CameraActivity : AppCompatActivity() {
         }
 
         b.btnCamClose.setOnClickListener { finish() }
+        b.btnCamFlip.isFocusable = true
         b.btnCamFlip.setOnClickListener {
             camera?.cameraControl?.enableTorch(false)
             lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
@@ -125,6 +126,7 @@ class CameraActivity : AppCompatActivity() {
             } else CameraSelector.LENS_FACING_BACK
             startCamera()
         }
+        b.btnCamFlash.isFocusable = true
         b.btnCamFlash.setOnClickListener { toggleFlash() }
         b.btnCapture.setOnClickListener { takePhoto() }
         b.btnCamRetake.setOnClickListener { showPreviewMode() }

@@ -14,14 +14,19 @@ class PhoneAuthValidationTest {
     }
 
     @Test
-    fun egyptianMobileNumbersRequireElevenDigitsAndSupportedPrefix() {
-        assertTrue(PhoneAuthValidation.validPhoneInput("01012345678", "20"))
-        assertTrue(PhoneAuthValidation.validPhoneInput("٠١١١٢٣٤٥٦٧٨", "20"))
-        assertTrue(PhoneAuthValidation.validPhoneInput("+201212345678", "20"))
-        assertFalse(PhoneAuthValidation.validPhoneInput("1012345678", "20"))
-        assertFalse(PhoneAuthValidation.validPhoneInput("0101234567", "20"))
-        assertFalse(PhoneAuthValidation.validPhoneInput("01312345678", "20"))
-        assertFalse(PhoneAuthValidation.validPhoneInput("010123456789", "20"))
+    fun egyptianLocalMobileNumbersRequireElevenDigitsAndSupportedPrefix() {
+        listOf("01012345678", "01112345678", "01212345678", "01512345678", "٠١٠١٢٣٤٥٦٧٨")
+            .forEach { assertTrue("expected valid Egyptian mobile: $it", PhoneAuthValidation.validPhoneInput(it, "20")) }
+        listOf("1012345678", "0101234567", "01312345678", "010123456789", "01612345678")
+            .forEach { assertFalse("expected invalid Egyptian mobile: $it", PhoneAuthValidation.validPhoneInput(it, "20")) }
+    }
+
+    @Test
+    fun egyptianInternationalNumbersRequireValidMobilePrefixAndLength() {
+        assertTrue(PhoneAuthValidation.validPhoneInput("+201012345678", "20"))
+        assertTrue(PhoneAuthValidation.validPhoneInput("00201112345678", "20"))
+        assertFalse(PhoneAuthValidation.validPhoneInput("+201312345678", "20"))
+        assertFalse(PhoneAuthValidation.validPhoneInput("+20101234567", "20"))
     }
 
     @Test

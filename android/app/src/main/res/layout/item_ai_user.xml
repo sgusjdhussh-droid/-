@@ -12,6 +12,8 @@
         android:id="@+id/tvAiUserText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
         android:layout_gravity="end"
         android:background="@drawable/bg_bubble_out"
         android:maxWidth="300dp"

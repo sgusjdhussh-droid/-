@@ -49,7 +49,7 @@
     <com.google.android.material.button.MaterialButton
         android:id="@+id/emptyAction"
         android:layout_width="wrap_content"
-        android:layout_height="46dp"
+        android:layout_height="48dp"
         android:layout_marginTop="16dp"
         android:minWidth="170dp"
         android:textColor="@color/brand_on_primary"

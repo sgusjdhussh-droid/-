@@ -365,6 +365,7 @@ class AiChatActivity : AppCompatActivity() {
                 textSize = 13f
                 setTextColor(ContextCompat.getColor(this@AiChatActivity, R.color.brand_primary))
                 setBackgroundResource(R.drawable.bg_reaction_pill)
+                minHeight = dp(48)
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -391,6 +392,7 @@ class AiChatActivity : AppCompatActivity() {
                 textSize = 13f
                 setTextColor(ContextCompat.getColor(this@AiChatActivity, R.color.text_secondary))
                 setBackgroundResource(R.drawable.bg_reaction_pill)
+                minHeight = dp(48)
                 setPadding(dp(14), dp(8), dp(14), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1181,6 +1183,7 @@ class AiChatActivity : AppCompatActivity() {
                 addView(android.widget.RadioButton(this@AiChatActivity).apply {
                     text = label
                     id = idx
+                    minHeight = dp(48)
                     textSize = 13f
                 })
             }
@@ -1188,6 +1191,7 @@ class AiChatActivity : AppCompatActivity() {
         }
         val twoCopies = android.widget.CheckBox(this).apply {
             text = "نسختين — أختار منهم الأجمل (بياخد وقت أطول)"
+            minHeight = dp(48)
             textSize = 13.5f
         }
         val container = LinearLayout(this).apply {

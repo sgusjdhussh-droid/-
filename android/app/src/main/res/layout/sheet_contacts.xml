@@ -33,7 +33,7 @@
             android:id="@+id/btnRefreshContacts"
             style="@style/Widget.Wesal.Button.Quiet"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_height="48dp"
             android:text="تحديث ↻"
             android:textColor="@color/brand_primary"
             android:textSize="13sp" />

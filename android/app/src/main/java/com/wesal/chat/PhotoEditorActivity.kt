@@ -100,6 +100,9 @@ class PhotoEditorActivity : AppCompatActivity() {
             val dot = android.widget.TextView(this).apply {
                 text = "⬤"
                 textSize = 26f
+                minWidth = (48 * resources.displayMetrics.density).toInt()
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                gravity = android.view.Gravity.CENTER
                 setTextColor(color)
                 setPadding(14, 4, 14, 4)
                 Motion.pressable(this)

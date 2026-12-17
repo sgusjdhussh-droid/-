@@ -11,19 +11,13 @@
     <!-- Top App Bar (reference design: logo heart + round white buttons) -->
     <LinearLayout
         android:id="@+id/topBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:minHeight="68dp"
-        android:orientation="horizontal"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="10dp">
+        style="@style/Widget.Wesal.TopAppBar">
 
         <ImageView
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="@drawable/bg_app_logo"
-            android:contentDescription="@string/app_name"
+            android:contentDescription="@null"
             android:padding="11dp"
             android:src="@drawable/ic_heart" />
 
@@ -40,7 +34,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/app_name"
                 android:textColor="@color/text_primary"
-                android:textSize="21sp"
+                android:textSize="20sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -49,36 +43,14 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="مشفرة 🔒"
+                android:text="مشفّرة بالكامل"
                 android:textColor="@color/brand_primary"
                 android:textSize="12sp" />
         </LinearLayout>
 
-        
-
-        <ImageButton
-            android:id="@+id/btnContacts"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="جهات الاتصال"
-            android:padding="8dp"
-            android:src="@drawable/ic_contacts"
-            android:visibility="gone" />
-
-        <ImageButton
-            android:id="@+id/btnAddFriend"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="إضافة صديق"
-            android:padding="8dp"
-            android:src="@drawable/ic_add"
-            android:visibility="gone" />
-
         <FrameLayout
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginEnd="4dp"
             android:background="@drawable/bg_ai_avatar_frame"
             android:padding="3dp">
@@ -103,8 +75,8 @@
 
         <ImageButton
             android:id="@+id/btnTheme"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginEnd="5dp"
             android:background="@drawable/bg_icon_circle"
             android:contentDescription="تغيير المظهر"
@@ -324,7 +296,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
-                    android:text="أهلاً بك في وصال 👋"
+                    android:text="أهلاً بك في وصال"
                     android:textColor="@color/text_primary"
                     android:textSize="25sp"
                     android:textStyle="bold" />
@@ -408,7 +380,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="مثال: 01012345678 — وهنحوّله لرقم دولي تلقائياً ✓"
+                        android:text="مثال: 01012345678 — سنحوّله تلقائيًا إلى رقم دولي"
                         android:textColor="@color/text_secondary"
                         android:textSize="12.5sp" />
 
@@ -416,9 +388,9 @@
                         android:id="@+id/btnOnboardPaste"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="36dp"
+                        android:layout_height="48dp"
                         android:layout_marginTop="2dp"
-                        android:text="📋 لصق الرقم من الحافظة"
+                        android:text="لصق الرقم من الحافظة"
                         android:textColor="@color/brand_primary"
                         android:textSize="12.5sp" />
 
@@ -498,7 +470,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="54dp"
                         android:layout_marginTop="14dp"
-                        android:text="متابعة آمنة 🔒"
+                        android:text="متابعة آمنة"
                         android:textColor="@color/brand_on_primary"
                         android:textSize="16sp"
                         android:textStyle="bold"
@@ -520,7 +492,7 @@
                     android:layout_marginTop="14dp"
                     android:gravity="center"
                     android:lineSpacingExtra="3dp"
-                    android:text="🔒 مجاني 100% بدون رسائل SMS • مشفّر تلقائياً طرف لطرف (ECDH + AES-256)\nولا يمكن لأحد آخر سرقة رقمك بدون جهازك أو رقمك السري."
+                    android:text="مجاني 100% بدون رسائل SMS • مشفّر تلقائياً طرف لطرف (ECDH + AES-256)\nولا يمكن لأحد آخر سرقة رقمك بدون جهازك أو رقمك السري."
                     android:textColor="@color/text_secondary"
                     android:textSize="11.5sp" />
 
@@ -528,7 +500,7 @@
                     android:id="@+id/btnOnboardSkipToPair"
                     style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="48dp"
                     android:layout_marginTop="6dp"
                     android:text="أو الربط التلقائي بدون رقم هاتف"
                     android:textColor="@color/text_secondary"
@@ -558,13 +530,14 @@
                 android:id="@+id/tvOfflineBar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:background="@color/status_warn"
                 android:clickable="true"
                 android:focusable="true"
                 android:foreground="?attr/selectableItemBackground"
                 android:gravity="center"
                 android:paddingVertical="8dp"
-                android:text="📴 لا يوجد اتصال — اضغط لإعادة المحاولة"
+                android:text="لا يوجد اتصال — اضغط لإعادة المحاولة"
                 android:textColor="#111B21"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -596,7 +569,7 @@
                     android:background="@drawable/bg_date_pill"
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="4dp"
-                    android:text="🔔 الإشعارات: مفعّلة"
+                    android:text="الإشعارات: مفعّلة"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -615,7 +588,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="✨ أصدقاؤك على وصال — اضغط وابدأ فوراً"
+                    android:text="أصدقاؤك على وصال — اضغط وابدأ فوراً"
                     android:textColor="@color/brand_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -664,7 +637,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="14dp"
-                            android:text="حسابك جاهز للاستقبال! ✅"
+                            android:text="حسابك جاهز للاستقبال"
                             android:textColor="@color/text_primary"
                             android:textSize="19sp"
                             android:textStyle="bold" />
@@ -699,9 +672,9 @@
                             android:id="@+id/btnEmptyInvite"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="match_parent"
-                            android:layout_height="46dp"
+                            android:layout_height="48dp"
                             android:layout_marginTop="16dp"
-                            android:text="📤 ابعت رابط التطبيق ورقمي لصديق"
+                            android:text="أرسل رابط التطبيق ورقمك إلى صديق"
                             android:textColor="@color/brand_primary"
                             android:textStyle="bold"
                             app:cornerRadius="12dp"
@@ -710,9 +683,9 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnEmptyContacts"
                             android:layout_width="match_parent"
-                            android:layout_height="46dp"
+                            android:layout_height="48dp"
                             android:layout_marginTop="10dp"
-                            android:text="📇 إظهار أصدقائي من جهات الاتصال"
+                            android:text="إظهار أصدقائي من جهات الاتصال"
                             android:textColor="@color/brand_on_primary"
                             android:textStyle="bold"
                             app:backgroundTint="@color/brand_primary"
@@ -728,7 +701,7 @@
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
                 android:paddingVertical="10dp"
-                android:text="📥 المحادثات المؤرشفة"
+                android:text="المحادثات المؤرشفة"
                 android:textColor="@color/brand_primary"
                 android:textSize="14sp"
                 android:textStyle="bold"
@@ -773,7 +746,7 @@
                     android:id="@+id/btnBackToRooms"
                     style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="40dp"
+                    android:layout_height="48dp"
                     android:layout_gravity="start"
                     android:text="← رجوع"
                     android:textColor="@color/brand_primary"
@@ -816,8 +789,8 @@
                         android:id="@+id/btnExitPinMode"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:text="رجوع للبحث التلقائي ⚡"
+                        android:layout_height="48dp"
+                        android:text="العودة للبحث التلقائي"
                         android:textColor="@color/text_secondary"
                         android:textSize="12.5sp" />
                 </LinearLayout>
@@ -848,7 +821,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="🔔 جهاز جاهز للاتصال!"
+                        android:text="جهاز جاهز للاتصال"
                         android:textColor="@color/brand_primary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -868,7 +841,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="52dp"
                         android:layout_marginTop="16dp"
-                        android:text="قبول وبدء الشات الآن ✓"
+                        android:text="قبول وبدء المحادثة"
                         android:textColor="@color/brand_on_primary"
                         android:textSize="15.5sp"
                         android:textStyle="bold"
@@ -879,7 +852,7 @@
                         android:id="@+id/btnRejectKnock"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="match_parent"
-                        android:layout_height="42dp"
+                        android:layout_height="48dp"
                         android:text="رفض"
                         android:textColor="@color/status_danger" />
                 </LinearLayout>
@@ -921,7 +894,7 @@
                             android:layout_gravity="center"
                             android:background="@drawable/bg_circle_brand"
                             android:gravity="center"
-                            android:text="⚡"
+                            android:text="…"
                             android:textSize="26sp" />
                     </FrameLayout>
 
@@ -957,7 +930,7 @@
                         android:id="@+id/btnRadarAction"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="42dp"
+                        android:layout_height="48dp"
                         android:layout_marginTop="12dp"
                         android:visibility="gone"
                         app:cornerRadius="12dp"
@@ -992,7 +965,7 @@
                     android:id="@+id/btnShortPin"
                     style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="42dp"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:text="ربط بـ 4 أرقام أو كود قديم"
                     android:textColor="@color/text_secondary"

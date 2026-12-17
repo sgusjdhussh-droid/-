@@ -18,14 +18,15 @@ import java.util.WeakHashMap
 /**
  * The bottom bar of the app — the same one on every screen.
  *
- * The requested order is chats, groups, statuses, friends, discover.
- * The AI entry lives in the top bar, and new-chat creation is in Settings.
+ * The four primary sections are chats, groups, statuses, and friends.
+ * Phone-number lookup starts from Friends but is not a top-level section. The AI entry lives in the top bar.
  *
  * Every screen that shows the bar calls [wire] once, and the bar
  * takes the user anywhere from anywhere.
  */
 internal object SectionSwipeTarget {
-    private val order = listOf("chats", "groups", "status", "friends", "discover")
+    // Phone lookup is a Friends action, not a separate bottom-navigation section.
+    private val order = listOf("chats", "groups", "status", "friends")
 
     /** Physical horizontal gesture to adjacent section; RTL reverses the flow. */
     fun target(current: String, deltaX: Float, rtl: Boolean): String? {
@@ -80,7 +81,7 @@ object BottomNav {
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             "friends" -> PeopleActivity.intent(activity, PeopleActivity.TAB_FRIENDS)
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            else -> PeopleActivity.intent(activity, PeopleActivity.TAB_DISCOVER)
+            else -> PeopleActivity.intent(activity, PeopleActivity.TAB_FRIENDS)
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         activity.startActivity(intent)
@@ -90,9 +91,8 @@ object BottomNav {
     /**
      * Wires the bar of the given activity.
      *
-     * @param current the section the screen belongs to ("chats",
-     *   "friends", "groups", "discover", "status"): it stays in its
-     *   place and does nothing when it is pressed again.
+     * @param current the primary section ("chats", "friends", "groups", "status").
+     *   Phone-number lookup is launched from Friends, not a separate section.
      */
     fun wire(
         activity: AppCompatActivity,
@@ -102,10 +102,9 @@ object BottomNav {
         Motion.pressable(nav.navChats)
         Motion.pressable(nav.navFriends)
         Motion.pressable(nav.navGroups)
-        Motion.pressable(nav.navDiscover)
         Motion.pressable(nav.navStatus)
 
-        // The middle one: the chats.
+        // Open the chats section unless it is already active.
         nav.navChats.setOnClickListener {
             if (current == "chats") return@setOnClickListener
             activity.startActivity(
@@ -118,13 +117,6 @@ object BottomNav {
         nav.navFriends.setOnClickListener {
             if (current == "friends") return@setOnClickListener
             activity.startActivity(PeopleActivity.intent(activity, PeopleActivity.TAB_FRIENDS)
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-            activity.overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
-        }
-
-        nav.navDiscover.setOnClickListener {
-            if (current == "discover") return@setOnClickListener
-            activity.startActivity(PeopleActivity.intent(activity, PeopleActivity.TAB_DISCOVER)
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             activity.overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
@@ -143,16 +135,15 @@ object BottomNav {
             activity.overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
         }
 
-        // The current section is highlighted in the reordered five-item bar.
+        // Highlight the active section in the four-item bar.
         val active = when (current) {
             "chats" -> nav.navChats
             "friends" -> nav.navFriends
             "groups" -> nav.navGroups
-            "discover" -> nav.navDiscover
             "status" -> nav.navStatus
             else -> null
         }
-        val items = listOf(nav.navChats, nav.navFriends, nav.navGroups, nav.navDiscover, nav.navStatus)
+        val items = listOf(nav.navChats, nav.navFriends, nav.navGroups, nav.navStatus)
         for (item in items) {
             val on = item === active
             item.setBackgroundResource(
@@ -166,7 +157,6 @@ object BottomNav {
             nav.navChats to "المحادثات",
             nav.navFriends to "الأصدقاء",
             nav.navGroups to "المجموعات",
-            nav.navDiscover to "اكتشف",
             nav.navStatus to "الحالات"
         )
         for (item in items) {

@@ -140,6 +140,17 @@
         <item name="android:textStyle">bold</item>
     </style>
 
+    <!-- Shared height, rhythm and alignment for primary-section app bars. -->
+    <style name="Widget.Wesal.TopAppBar" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">64dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:paddingHorizontal">14dp</item>
+        <item name="android:paddingVertical">8dp</item>
+    </style>
+
     <!-- One touch-target rule everywhere: icon actions are never below 48dp. -->
     <style name="Widget.Wesal.IconButton" parent="">
         <item name="android:layout_width">@dimen/wesal_touch_target</item>
@@ -161,7 +172,7 @@
         <item name="android:textStyle">bold</item>
     </style>
 
-    <!-- The three places of the home screen: chats, statuses, groups. -->
+    <!-- Shared navigation styles for chats, friends, groups, and statuses. -->
 
     <style name="Widget.Wesal.BottomNavItem" parent="">
         <item name="android:layout_width">0dp</item>
@@ -171,10 +182,7 @@
         <item name="android:orientation">vertical</item>
     </style>
 
-    <!--
-        The bottom bar has five ordered sections, so on a narrow phone
-        the words have to give way: the label shrinks instead of being cut.
-    -->
+    <!-- The four primary bottom-nav labels remain single-line on narrow phones. -->
     <style name="Widget.Wesal.BottomNavLabel" parent="">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>

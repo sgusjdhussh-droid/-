@@ -67,10 +67,12 @@ class StatusesActivity : AppCompatActivity() {
         // The archive of the statuses you already posted (it used to
         // hide behind a long press on your own row).
         b.btnStatusArchive.setOnClickListener { showStatusArchive() }
-        // 🎨 The colours of the ring of a new status.
+        // Let the user adjust the status-ring palette.
         b.btnStatusRingColors.setOnClickListener { showRingPalettePicker() }
 
         Motion.pressable(b.btnStatusesBack)
+        Motion.pressable(b.btnStatusArchive)
+        Motion.pressable(b.btnStatusRingColors)
         Motion.pressable(b.btnAddStatusTop)
 
         // The bottom bar of the home screen is here from the first
@@ -151,13 +153,13 @@ class StatusesActivity : AppCompatActivity() {
             post { Motion.enterScreen(this) }
         }
         MaterialAlertDialogBuilder(this)
-            .setTitle("✏️ تسمية «${oldName.ifBlank { row.ownerName }}»")
+            .setTitle("تسمية «${oldName.ifBlank { row.ownerName }}»")
             .setMessage("الاسم الجديد خاص بجهازك، وصاحب الحالة مش هيعرف.")
             .setView(input)
             .setPositiveButton("حفظ") { _, _ ->
                 store.setCustomName(row.ownerHash, input.text?.toString()?.trim().orEmpty())
                 renderRows()
-                Toast.makeText(this, "اتحفظ الاسم ✓", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "تم حفظ الاسم", Toast.LENGTH_SHORT).show()
             }
             .setNeutralButton("الاسم الأصلي") { _, _ ->
                 store.setCustomName(row.ownerHash, "")
@@ -182,8 +184,11 @@ class StatusesActivity : AppCompatActivity() {
         val dotViews = mutableListOf<TextView>()
         StatusBubbleView.PALETTE.forEachIndexed { index, color ->
             val dot = TextView(this).apply {
-                text = "⬤"
+                text = "●"
                 textSize = 30f
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                minWidth = (48 * resources.displayMetrics.density).toInt()
+                gravity = android.view.Gravity.CENTER
                 setTextColor(color)
                 setPadding(14, 4, 14, 4)
                 Motion.pressable(this)
@@ -191,7 +196,7 @@ class StatusesActivity : AppCompatActivity() {
                     store.setStatusBubbleColor(ownerHash, color)
                     dotViews.forEachIndexed { i, v -> v.alpha = if (i == index) 1f else 0.35f }
                     adapter.notifyDataSetChanged()
-                    Toast.makeText(this@StatusesActivity, "لون الفقاعات اتغيّر ✓", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@StatusesActivity, "تم تحديث لون الفقاعات", Toast.LENGTH_SHORT).show()
                 }
             }
             dot.alpha = if (color == current) 1f else 0.35f
@@ -199,14 +204,14 @@ class StatusesActivity : AppCompatActivity() {
             dots.addView(dot)
         }
         MaterialAlertDialogBuilder(this)
-            .setTitle("🎨 لون الفقاعات")
+            .setTitle("لون فقاعات التفاعل")
             .setView(dots)
             .setNegativeButton("إلغاء", null)
             .show()
     }
 
     /**
-     * 🎨 The colours of the ring of a status that was not watched yet.
+     * The colours of the ring of a status that was not watched yet.
      *
      * The user taps the colours they like, in the order they want them
      * to turn around the ring. The choice is remembered on the device
@@ -232,8 +237,11 @@ class StatusesActivity : AppCompatActivity() {
             row.removeAllViews()
             StatusRingDrawable.PALETTE.forEach { color ->
                 val dot = TextView(this).apply {
-                    text = "⬤"
+                    text = "●"
                     textSize = 30f
+                    minHeight = (48 * resources.displayMetrics.density).toInt()
+                    minWidth = (48 * resources.displayMetrics.density).toInt()
+                    gravity = android.view.Gravity.CENTER
                     setTextColor(color)
                     setPadding(14, 4, 14, 4)
                     Motion.pressable(this)
@@ -258,8 +266,8 @@ class StatusesActivity : AppCompatActivity() {
 
         val holder = ArrayList<Int>()
         MaterialAlertDialogBuilder(this)
-            .setTitle("🎨 ألوان إطار الحالة")
-            .setMessage("دوس على اللون عشان تضيفه أو تشيله — ترتيب الضغط هو ترتيب الألوان اللي هتلفّ في الإطار.")
+            .setTitle("ألوان إطار الحالة")
+            .setMessage("اضغط على اللون لإضافته أو إزالته. ترتيب الاختيار هو ترتيب الألوان في الإطار.")
             .setView(dots)
             .setPositiveButton("حفظ") { _, _ ->
                 holder.addAll(picked)
@@ -269,7 +277,7 @@ class StatusesActivity : AppCompatActivity() {
                     store.setStatusRingPalette(holder.toIntArray())
                 }
                 renderRows()
-                Toast.makeText(this, "ألوان الإطار اتغيّرت ✓", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "تم تحديث ألوان الإطار", Toast.LENGTH_SHORT).show()
             }
             .setNeutralButton("الافتراضي") { _, _ ->
                 store.setStatusRingPalette(StatusRingDrawable.DEFAULT_PALETTE.copyOf())
@@ -283,40 +291,40 @@ class StatusesActivity : AppCompatActivity() {
     private fun showStatusArchive() {
         val entries = store.getStatusArchive()
         if (entries.isEmpty()) {
-            Toast.makeText(this, "أرشيف حالاتك فاضي — أي حالة تنشرها هتتحفظ هنا بعد ما تخلص 🗂", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "أرشيف حالاتك فاضي — أي حالة تنشرها هتتحفظ هنا بعد ما تخلص", Toast.LENGTH_LONG).show()
             return
         }
         val labels = entries.map { (kind, text, at) ->
-            val icon = when (kind) {
-                "photo" -> "📷"
-                "video" -> "🎬"
-                "music" -> "🎵"
-                "voice" -> "🎤"
-                else -> "✍️"
+            val kindLabel = when (kind) {
+                "photo" -> "صورة"
+                "video" -> "فيديو"
+                "music" -> "موسيقى"
+                "voice" -> "صوتية"
+                else -> "نصية"
             }
             val body = text.replace("\n", " ").take(50).ifBlank { "حالة" }
             val whenText = if (at > 0) TimeFormatter.formatRoomListTime(at) else ""
-            "$icon $body  ·  $whenText"
+            "$kindLabel · $body · $whenText"
         }.toTypedArray()
         MaterialAlertDialogBuilder(this)
-            .setTitle("🗂 أرشيف حالاتي (${entries.size})")
+            .setTitle("أرشيف حالاتي (${entries.size})")
             .setItems(labels) { _, which ->
                 val (kind, text, _) = entries[which]
                 MaterialAlertDialogBuilder(this)
                     .setTitle("حالة سابقة")
                     .setMessage(
                         when (kind) {
-                            "photo" -> "📷 صورة" + if (text.isNotBlank()) "\n\n$text" else ""
-                            "video" -> "🎬 فيديو" + if (text.isNotBlank()) "\n\n$text" else ""
-                            "music" -> "🎵 أغنية\n$text"
-                            "voice" -> "🎤 حالة صوتية" + if (text.isNotBlank()) "\n\n$text" else ""
-                            else -> text.ifBlank { "✍️ حالة نصية" }
+                            "photo" -> "صورة" + if (text.isNotBlank()) "\n\n$text" else ""
+                            "video" -> "فيديو" + if (text.isNotBlank()) "\n\n$text" else ""
+                            "music" -> "موسيقى\n$text"
+                            "voice" -> "حالة صوتية" + if (text.isNotBlank()) "\n\n$text" else ""
+                            else -> text.ifBlank { "حالة نصية" }
                         }
                     )
                     .setPositiveButton("تمام", null)
                     .show()
             }
-            .setNeutralButton("🗑 مسح الأرشيف") { _, _ ->
+            .setNeutralButton("مسح الأرشيف") { _, _ ->
                 store.clearStatusArchive()
                 Toast.makeText(this, "اتمسح الأرشيف", Toast.LENGTH_SHORT).show()
             }
@@ -383,6 +391,7 @@ class StatusesActivity : AppCompatActivity() {
                     row.seen -> "شوهدت حالته"
                     else -> "حالة جديدة — اضغط تشوفها"
                 }
+                b.root.contentDescription = "${b.tvStatusName.text}. ${b.tvStatusHint.text}"
 
                 // The statuses of the person rise out of their picture
                 // as little clouds — one for every status they posted.

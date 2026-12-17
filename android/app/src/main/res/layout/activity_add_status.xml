@@ -20,8 +20,8 @@
 
         <ImageButton
             android:id="@+id/btnAddClose"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_gravity="start|center_vertical"
             android:background="@drawable/bg_icon_circle_dark"
             android:contentDescription="إغلاق"

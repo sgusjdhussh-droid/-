@@ -34,14 +34,14 @@
         <!-- Avatar with online dot (the frame is exactly as big as the
              picture inside it, so nothing overlaps the back button) -->
         <FrameLayout
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginStart="4dp">
 
             <TextView
                 android:id="@+id/tvPartnerAvatar"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_gravity="center"
                 android:background="@drawable/bg_avatar_circle"
                 android:gravity="center"
@@ -52,8 +52,8 @@
 
             <com.google.android.material.imageview.ShapeableImageView
                 android:id="@+id/imgPartnerAvatar"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_gravity="center"
                 android:contentDescription="الصورة الشخصية"
                 android:scaleType="centerCrop"
@@ -222,7 +222,7 @@
             android:id="@+id/btnBannerCopy"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="48dp"
             android:minWidth="0dp"
             android:paddingHorizontal="10dp"
             android:text="نسخ"
@@ -233,7 +233,7 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBannerShare"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="48dp"
             android:layout_marginStart="4dp"
             android:minWidth="0dp"
             android:paddingHorizontal="12dp"
@@ -252,7 +252,7 @@
         android:background="#8A2A2A"
         android:gravity="center"
         android:paddingVertical="6dp"
-        android:text="🚫 الشخص ده حظرك — مش هيقدر يبعتلك ولا يرد عليك"
+        android:text="هذا الشخص حظرك — لا يمكنه إرسال رسائل أو الرد عليك"
         android:textColor="#FFFFFF"
         android:textSize="12sp"
         android:textStyle="bold"
@@ -284,11 +284,11 @@
         android:paddingVertical="8dp"
         android:visibility="gone">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="📌"
-            android:textSize="15sp" />
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_pin" />
 
         <TextView
             android:id="@+id/tvPinnedText"
@@ -340,7 +340,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="🔒 محادثة خاصة ومشفّرة"
+                android:text="محادثة خاصة ومشفّرة"
                 android:textColor="@color/brand_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -351,7 +351,7 @@
                 android:layout_marginTop="6dp"
                 android:gravity="center"
                 android:lineSpacingExtra="3dp"
-                android:text="اكتب أول رسالة الآن — يمكنك أيضاً إرسال صور 📷 أو رسائل صوتية 🎤"
+                android:text="اكتب أول رسالة الآن — يمكنك أيضًا إرسال صور أو رسائل صوتية"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
         </LinearLayout>
@@ -359,8 +359,8 @@
         <!-- Scroll to bottom FAB -->
         <FrameLayout
             android:id="@+id/btnScrollBottom"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_gravity="bottom|end"
             android:layout_margin="14dp"
             android:background="@drawable/bg_scroll_fab"
@@ -383,7 +383,7 @@
                 android:gravity="center"
                 android:minWidth="18dp"
                 android:paddingHorizontal="4dp"
-                android:textColor="@color/brand_on_primary"
+                android:textColor="#FFFFFF"
                 android:textSize="10sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
@@ -498,7 +498,7 @@
         android:background="@color/bg_warn"
         android:gravity="center"
         android:padding="12dp"
-        android:textColor="@color/status_danger"
+        android:textColor="@color/status_danger_on_warn"
         android:textSize="14sp"
         android:visibility="gone" />
 
@@ -519,7 +519,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="🤖 رفيق AI شغّال هنا — بيرد كطرف ثالث لحد ما توقّفه"
+            android:text="رفيق الذكاء الاصطناعي نشط في هذه المحادثة — يمكنك إيقافه في أي وقت"
             android:textColor="@color/brand_primary"
             android:textSize="12.5sp"
             android:textStyle="bold" />
@@ -528,7 +528,7 @@
             android:id="@+id/btnStopAiCompanion"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:minWidth="0dp"
             android:paddingHorizontal="10dp"
             android:text="إيقاف"
@@ -683,13 +683,13 @@
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
-            <TextView
+            <ImageView
                 android:id="@+id/tvRecLock"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
                 android:layout_marginStart="8dp"
-                android:text="🔓"
-                android:textSize="16sp" />
+                android:contentDescription="تسجيل صوتي غير مقفل"
+                android:src="@drawable/ic_lock_open" />
 
             <com.wesal.chat.RecordingWaveView
                 android:id="@+id/recWave"
@@ -703,7 +703,7 @@
                 android:id="@+id/tvRecHint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="اسحب لفوق للقفل 🔒"
+                android:text="اسحب لأعلى للقفل"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
 
@@ -711,10 +711,10 @@
                 android:id="@+id/btnCancelRec"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
                 android:minWidth="0dp"
                 android:paddingHorizontal="10dp"
-                android:text="🗑️ حذف"
+                android:text="حذف"
                 android:textColor="@color/status_danger"
                 android:textSize="13.5sp" />
 

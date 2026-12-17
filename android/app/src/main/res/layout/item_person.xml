@@ -86,9 +86,10 @@
 
     <!-- Actions second: relationship action is secondary; direct chat is primary. -->
     <LinearLayout
+        android:id="@+id/personActions"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="8dp"
         android:orientation="horizontal">
 
         <com.google.android.material.button.MaterialButton
@@ -111,7 +112,7 @@
             android:layout_weight="1.2"
             android:minWidth="0dp"
             android:paddingHorizontal="12dp"
-            android:text="✉️ ابعت رسالة"
+            android:text="إرسال رسالة"
             android:textSize="14sp" />
     </LinearLayout>
 </LinearLayout>

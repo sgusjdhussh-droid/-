@@ -297,7 +297,7 @@ class MainActivity : AppCompatActivity() {
             }
             Toast.makeText(
                 this@MainActivity,
-                if (ok) "اتحفظت النسخة المشفرة 💾🔒 احتفظ بيها وبكلمة السر في مكان آمن"
+                if (ok) "تم حفظ النسخة المشفرة. احتفظ بالملف وكلمة مروره في مكان آمن"
                 else "تعذر حفظ ملف النسخة الاحتياطية",
                 Toast.LENGTH_LONG
             ).show()
@@ -332,17 +332,17 @@ class MainActivity : AppCompatActivity() {
         updateHeaderMeta()
     }
 
-    // ---------------- 🔐 Grant-all permissions hub ----------------
+    // ---------------- Grant-all permissions hub ----------------
 
     /** Runtime permissions Wesal actually needs, with why each is needed. */
     private data class PermSpec(val permission: String, val label: String, val minSdk: Int = 1)
 
     private val requiredPermissions = listOf(
-        PermSpec(Manifest.permission.POST_NOTIFICATIONS, "🔔 الإشعارات — تنبيهات الرسائل والمكالمات", 33),
-        PermSpec(Manifest.permission.READ_CONTACTS, "📇 جهات الاتصال — نلاقي صحابك اللي على وصال", 23),
-        PermSpec(Manifest.permission.RECORD_AUDIO, "🎤 الميكروفون — الريفويس نوتس والمكالمات الصوتية", 23),
-        PermSpec(Manifest.permission.CAMERA, "📷 الكاميرا — تصوير الصور داخل وصال", 23),
-        PermSpec(Manifest.permission.ACCESS_FINE_LOCATION, "📍 الموقع — مشاركة موقعك في المحادثات", 23)
+        PermSpec(Manifest.permission.POST_NOTIFICATIONS, "الإشعارات — تنبيهات الرسائل والمكالمات", 33),
+        PermSpec(Manifest.permission.READ_CONTACTS, "جهات الاتصال — ابحث عن أصدقائك على وصال", 23),
+        PermSpec(Manifest.permission.RECORD_AUDIO, "الميكروفون — الرسائل الصوتية والمكالمات", 23),
+        PermSpec(Manifest.permission.CAMERA, "الكاميرا — التقاط الصور داخل وصال", 23),
+        PermSpec(Manifest.permission.ACCESS_FINE_LOCATION, "الموقع — مشاركة موقعك في المحادثات", 23)
     )
 
     private fun permGranted(permission: String): Boolean =
@@ -355,7 +355,7 @@ class MainActivity : AppCompatActivity() {
         val grantedCount = results.values.count { it }
         Toast.makeText(
             this,
-            if (grantedCount == results.size) "تمام — كل الأذونات اتمنحت ✅"
+            if (grantedCount == results.size) "تم منح جميع الأذونات"
             else "اتمنح $grantedCount من ${results.size} — الباقي ممكن تفعّله من إعدادات التطبيق",
             Toast.LENGTH_LONG
         ).show()
@@ -383,9 +383,10 @@ class MainActivity : AppCompatActivity() {
             val needsSettings = !granted && store.wasPermissionAsked(spec.permission) &&
                 !androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(this, spec.permission)
             root.addView(TextView(this).apply {
-                text = (if (granted) "✅ " else "⬜ ") + spec.label +
+                text = (if (granted) "مسموح · " else "غير مسموح · ") + spec.label +
                     if (needsSettings) " — من إعدادات التطبيق" else ""
                 textSize = 13.5f
+                minHeight = dp(48)
                 setPadding(dp(4), dp(10), dp(4), dp(10))
                 setTextColor(
                     ContextCompat.getColor(
@@ -402,18 +403,18 @@ class MainActivity : AppCompatActivity() {
             })
         }
         val builder = MaterialAlertDialogBuilder(this)
-            .setTitle("🔐 أذونات التطبيق")
+            .setTitle("أذونات التطبيق")
             .setView(root)
             .setNegativeButton("إغلاق", null)
         if (missing.isEmpty()) {
             root.addView(TextView(this).apply {
-                text = "كل الأذونات المطلوبة ممنوحة 🎉"
+                text = "كل الأذونات المطلوبة ممنوحة"
                 textSize = 13.5f
                 setPadding(dp(4), dp(10), dp(4), dp(6))
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.brand_primary))
             })
         } else {
-            builder.setPositiveButton("🛡️ منح جميع الأذونات (${missing.size})") { _, _ ->
+            builder.setPositiveButton("منح جميع الأذونات (${missing.size})") { _, _ ->
                 allPermsLauncher.launch(missing.toTypedArray())
             }
             builder.setNeutralButton("إعدادات التطبيق") { _, _ -> openAppSettings() }
@@ -697,13 +698,8 @@ class MainActivity : AppCompatActivity() {
         // (pressable never consumes the click).
         Motion.pressable(b.bottomNav.navFriends)
         Motion.pressable(b.bottomNav.navGroups)
-        Motion.pressable(b.bottomNav.navDiscover)
         Motion.pressable(b.bottomNav.navStatus)
         Motion.pressable(b.bottomNav.navChats)
-        b.btnAddFriend.setOnClickListener { showAddFriendSheet() }
-        b.btnContacts.setOnClickListener {
-            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_CONTACTS))
-        }
     }
 
     private fun setupOnboarding() {
@@ -746,6 +742,7 @@ class MainActivity : AppCompatActivity() {
                 onCountryPicker = { arabic -> showCountryPicker(arabic) },
                 onShare = { arabic -> shareAuthApp(arabic) },
                 onSubmit = { signup, phone, name, password -> submitAuthFromCompose(signup, phone, name, password) },
+                onRestoreBackup = { backupImportLauncher.launch(arrayOf("*/*")) },
                 isLocalAccount = { rawPhone -> isPhoneAlreadySavedHere(rawPhone) }
             )
         }
@@ -1014,7 +1011,7 @@ class MainActivity : AppCompatActivity() {
                     withContext(Dispatchers.Main) {
                         if (result.hasPin) {
                             b.tvRecoveryBanner.visibility = View.VISIBLE
-                            b.tvRecoveryBanner.text = "✓ تم حفظ رقمك السري لاسترجاع الحساب"
+                            b.tvRecoveryBanner.text = "تم حفظ رقمك السري لاسترجاع الحساب"
                         }
                         requestNotifPermissionIfNeeded()
                         isInPairMode = false
@@ -1086,13 +1083,13 @@ class MainActivity : AppCompatActivity() {
             pulse.start()
         }
         val chooseAvatar = View.OnClickListener { openAvatarPicker() }
-        wb.btnWelcomePhoto.setText("📷 اختر صورتك من الجهاز")
+        wb.btnWelcomePhoto.setText("اختر صورتك من الجهاز")
         wb.btnWelcomePhoto.setOnClickListener(chooseAvatar)
         wb.imgWelcomeAvatar.setOnClickListener(chooseAvatar)
         wb.tvWelcomeAvatarLetter.setOnClickListener(chooseAvatar)
         wb.btnWelcomePeople.setOnClickListener {
             dialog.dismiss()
-            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_DISCOVER))
+            startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_PHONE_LOOKUP))
         }
         wb.btnWelcomeSkip.setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener {
@@ -1247,9 +1244,7 @@ class MainActivity : AppCompatActivity() {
         attachRoomsListAdapters()
 
         showChatsHome()
-        // The bottom bar: one in the middle (the chats, the one that is
-        // highlighted), three on the right and three on the left. The
-        // same bar is on every other screen.
+        // The shared four-section bar stays consistent across primary screens.
         BottomNav.wire(
             activity = this,
             nav = b.bottomNav,
@@ -1283,7 +1278,7 @@ class MainActivity : AppCompatActivity() {
             if (phone.isNotBlank()) {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("My phone", phone))
-                Toast.makeText(this, "تم نسخ رقمك ✓ — ابعته لأي صديق", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "تم نسخ رقمك — أرسله إلى أي صديق", Toast.LENGTH_SHORT).show()
             }
         }
         b.btnOnboardSkipToPair.setOnClickListener {
@@ -1351,7 +1346,6 @@ class MainActivity : AppCompatActivity() {
         b.roomsView.visibility = View.VISIBLE
         refreshRoomsUi()
         updateHeaderMeta()
-        updateToolbarButtons()
         startHomePolling()
         maybeAutoSyncContacts()
         // The preferences of the account come with the account.
@@ -1377,7 +1371,7 @@ class MainActivity : AppCompatActivity() {
             b.btnArchivedEntry.text = if (showingArchivedRooms) {
                 "← الرجوع إلى كل المحادثات"
             } else {
-                "📥 المحادثات المؤرشفة ($archivedCount)"
+                "المحادثات المؤرشفة ($archivedCount)"
             }
         } else {
             b.btnArchivedEntry.visibility = View.GONE
@@ -1439,13 +1433,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateToolbarButtons() {
-        // Reference design: top bar stays clean (logo + AI + theme + settings).
-        // Add-friend/contacts actions are in the bottom navigation instead.
-        b.btnAddFriend.visibility = View.GONE
-        b.btnContacts.visibility = View.GONE
-    }
-
     private fun stopAllLoops() {
         homePollJob?.cancel()
         pairPollJob?.cancel()
@@ -1456,9 +1443,9 @@ class MainActivity : AppCompatActivity() {
         val name = store.getDisplayName()
         b.tvGreeting.text = if (name.isNotBlank()) "أهلاً، $name" else ""
         b.tvBgStatus.text = when {
-            !store.isLiveBgEnabled() -> "🔕 الإشعارات: متوقفة"
-            !PushManager.isAvailable(this) -> "🔔 الإشعارات تعمل، لكن قد تتأخر عند إغلاق التطبيق — إعداد Push غير مضاف"
-            else -> "🔔 الإشعارات الفورية: مفعّلة"
+            !store.isLiveBgEnabled() -> "الإشعارات: متوقفة"
+            !PushManager.isAvailable(this) -> "الإشعارات تعمل، لكن قد تتأخر عند إغلاق التطبيق — إعداد Push غير مضاف"
+            else -> "الإشعارات الفورية: مفعّلة"
         }
     }
 
@@ -1542,9 +1529,9 @@ class MainActivity : AppCompatActivity() {
                 b.radarCard.visibility = View.VISIBLE
                 b.nearbyContainer.visibility = View.GONE
                 b.activePinBanner.visibility = View.GONE
-                b.tvRadarIcon.text = "🔗"
+                b.tvRadarIcon.text = "ربط"
                 b.tvRadarTitle.text = "تم العثور على ${hb.hostName}!"
-                b.tvRadarDesc.text = "في انتظار ${hb.hostName} يضغط «قبول» على جهازه... هتدخلوا الشات فوراً ⚡"
+                b.tvRadarDesc.text = "في انتظار ${hb.hostName} يضغط «قبول» على جهازه لتبدأ المحادثة مباشرة"
                 b.pbRadar.visibility = View.VISIBLE
                 b.btnRadarAction.visibility = View.VISIBLE
                 b.btnRadarAction.text = "إلغاء الطلب"
@@ -1565,7 +1552,7 @@ class MainActivity : AppCompatActivity() {
                 UiKit.avatarGradient(b.tvKnockAvatar, hb.guestDeviceId.ifEmpty { hb.guestName })
                 b.tvKnockName.text = "${hb.guestName} عايز يبدأ المحادثة معاك"
                 b.btnApproveKnock.isEnabled = true
-                b.btnApproveKnock.text = "قبول وبدء الشات الآن ✓"
+                b.btnApproveKnock.text = "قبول وبدء المحادثة"
                 b.btnRejectKnock.isEnabled = true
                 if (lastVibratedPairId != hb.pairId) {
                     lastVibratedPairId = hb.pairId
@@ -1585,7 +1572,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 val saved = SavedRoom(
                     roomHash = hb.roomHash,
-                    displayCode = "ربط تلقائي 🔒",
+                    displayCode = "ربط تلقائي",
                     normalizedSecret = secret,
                     partnerName = hb.hostName,
                     partnerOnline = true,
@@ -1600,7 +1587,7 @@ class MainActivity : AppCompatActivity() {
                 didAutoOpenChat = true
                 vibrateGentle()
                 WesalApp.refreshDelivery(this)
-                Toast.makeText(this, "تم الاتصال بـ ${hb.hostName} بنجاح 🔒", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "تم الاتصال بـ ${hb.hostName} بنجاح", Toast.LENGTH_SHORT).show()
                 openChat(saved.roomHash)
             }
 
@@ -1621,7 +1608,7 @@ class MainActivity : AppCompatActivity() {
                 b.radarCard.visibility = View.VISIBLE
                 b.nearbyContainer.visibility = View.GONE
                 b.pbRadar.visibility = View.GONE
-                b.tvRadarIcon.text = "✋"
+                b.tvRadarIcon.text = "×"
                 b.tvRadarTitle.text = "لم يتم قبول الطلب"
                 b.tvRadarDesc.text = "رفض ${hb.hostName} طلب الاتصال. اضغط بالأسفل لإعادة البحث التلقائي."
                 b.btnRadarAction.visibility = View.VISIBLE
@@ -1639,12 +1626,12 @@ class MainActivity : AppCompatActivity() {
         if (!pin.isNullOrBlank()) {
             b.activePinBanner.visibility = View.VISIBLE
             b.tvActivePin.text = pin
-            b.tvRadarIcon.text = "🔢"
+            b.tvRadarIcon.text = "PIN"
             b.tvRadarTitle.text = "في انتظار إدخال الرقم..."
             b.tvRadarDesc.text = "على الجهاز التاني اضغط «4 أرقام» واكتب $pin — وهيتوصلوا فوراً!"
         } else {
             b.activePinBanner.visibility = View.GONE
-            b.tvRadarIcon.text = "⚡"
+            b.tvRadarIcon.text = "…"
             b.tvRadarTitle.text = "جاهز للاتصال التلقائي..."
             b.tvRadarDesc.text = "افتح تطبيق «وصال» على الجهاز التاني بس — هيلاقيك تلقائياً خلال ثانية من غير أي كود!"
         }
@@ -1671,7 +1658,7 @@ class MainActivity : AppCompatActivity() {
                 ).apply { bottomMargin = dp(8) }
             }
             val tv = TextView(this).apply {
-                text = "📱  ${h.hostName}"
+                text = h.hostName
                 textSize = 15f
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1679,6 +1666,7 @@ class MainActivity : AppCompatActivity() {
             val btn = MaterialButton(this).apply {
                 text = "انضمام"
                 textSize = 13f
+                minHeight = dp(48)
                 setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.brand_primary))
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.brand_on_primary))
                 cornerRadius = dp(10)
@@ -1713,7 +1701,7 @@ class MainActivity : AppCompatActivity() {
         isApproving = true
         b.btnApproveKnock.isEnabled = false
         b.btnRejectKnock.isEnabled = false
-        b.btnApproveKnock.text = "جاري التشفير والربط 🔒..."
+        b.btnApproveKnock.text = "جارٍ التشفير والربط..."
 
         lifecycleScope.launch {
             val (roomHash, secret, hostNameEnc, guestNameEnc) = withContext(Dispatchers.Default) {
@@ -1745,7 +1733,7 @@ class MainActivity : AppCompatActivity() {
                 is ApiResult.Success -> {
                     val saved = SavedRoom(
                         roomHash = roomHash,
-                        displayCode = "ربط تلقائي 🔒",
+                        displayCode = "ربط تلقائي",
                         normalizedSecret = secret,
                         partnerName = knock.guestName,
                         partnerOnline = true,
@@ -1760,14 +1748,14 @@ class MainActivity : AppCompatActivity() {
                     didAutoOpenChat = true
                     pairPollJob?.cancel()
                     WesalApp.refreshDelivery(this@MainActivity)
-                    Toast.makeText(this@MainActivity, "تم الربط مع ${knock.guestName} بنجاح 🔒", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "تم الربط مع ${knock.guestName} بنجاح", Toast.LENGTH_SHORT).show()
                     openChat(saved.roomHash)
                 }
                 is ApiResult.Error -> {
                     isApproving = false
                     b.btnApproveKnock.isEnabled = true
                     b.btnRejectKnock.isEnabled = true
-                    b.btnApproveKnock.text = "قبول وبدء الشات الآن ✓"
+                    b.btnApproveKnock.text = "قبول وبدء المحادثة"
                     Toast.makeText(this@MainActivity, res.message, Toast.LENGTH_SHORT).show()
                 }
             }
@@ -2042,7 +2030,7 @@ class MainActivity : AppCompatActivity() {
                 archiveSnackbar?.dismiss()
                 archiveSnackbar = com.google.android.material.snackbar.Snackbar.make(
                     b.rvRooms,
-                    "اتأرشفت «${room.effectiveTitle()}» 📥",
+                    "تمت أرشفة «${room.effectiveTitle()}»",
                     com.google.android.material.snackbar.Snackbar.LENGTH_LONG
                 ).setAction("تراجع") {
                     store.updateRoom(room.roomHash) { it.copy(archived = false) }
@@ -2051,7 +2039,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 archiveSnackbar?.show()
             } else {
-                Toast.makeText(this, "رجعت لقائمة المحادثات 📤", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "عادت إلى قائمة المحادثات", Toast.LENGTH_SHORT).show()
             }
         }
         // Archiving folds the paper away first («الطي» fold-lite);
@@ -2086,7 +2074,7 @@ class MainActivity : AppCompatActivity() {
     private fun archiveAllChats(count: Int) {
         val rooms = store.getRooms().filter { !it.archived }
         if (rooms.isEmpty()) {
-            Toast.makeText(this, "كل المحادثات مؤرشفة بالفعل 📥", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "كل المحادثات مؤرشفة بالفعل", Toast.LENGTH_SHORT).show()
             return
         }
         for (r in rooms) {
@@ -2101,7 +2089,7 @@ class MainActivity : AppCompatActivity() {
         archiveSnackbar?.dismiss()
         archiveSnackbar = com.google.android.material.snackbar.Snackbar.make(
             b.rvRooms,
-            "اتأرشفت $count محادثة 📥",
+            "تمت أرشفة $count محادثة",
             com.google.android.material.snackbar.Snackbar.LENGTH_LONG
         ).setAction("تراجع") {
             for (r in rooms) {
@@ -2117,51 +2105,51 @@ class MainActivity : AppCompatActivity() {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         if (!room.isGroup && room.partnerPhoneHash.isNotBlank()) {
             val custom = store.getCustomName(room.partnerPhoneHash)
-            actions += "✏️  تسمية الصديق باسم من عندي" to { promptRenameFriend(room, custom) }
-            actions += "🙈  إخفاء المحادثة والصديق" to {
+            actions += "تسمية الصديق" to { promptRenameFriend(room, custom) }
+            actions += "إخفاء المحادثة والصديق" to {
                 store.setHiddenContact(room.partnerPhoneHash, true)
                 applyRoomFilter()
-                Toast.makeText(this, "اتخفت 🙈 — هتلاقيها في الأصدقاء ← المخفيين (برمزك السري)", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "تم إخفاؤها — ستجدها ضمن قائمة الأصدقاء المخفيين", Toast.LENGTH_LONG).show()
             }
             appendLockAndPinActions(room, actions)
-            actions += "🔐  معلومات التشفير" to { showAutoPairedInfoDialog(room) }
-            actions += (if (room.archived) "📤  إلغاء أرشفة المحادثة" else "📥  أرشفة المحادثة") to { toggleArchiveRoom(room) }
-            actions += "🚪  مغادرة وحذف المحادثة" to { confirmLeaveRoom(room) }
+            actions += "معلومات التشفير" to { showAutoPairedInfoDialog(room) }
+            actions += (if (room.archived) "إلغاء أرشفة المحادثة" else "أرشفة المحادثة") to { toggleArchiveRoom(room) }
+            actions += "مغادرة وحذف المحادثة" to { confirmLeaveRoom(room) }
         } else if (room.isAutoPaired()) {
             appendLockAndPinActions(room, actions)
-            actions += "🔐  معلومات التشفير" to { showAutoPairedInfoDialog(room) }
-            actions += (if (room.archived) "📤  إلغاء أرشفة المحادثة" else "📥  أرشفة المحادثة") to { toggleArchiveRoom(room) }
-            actions += "🚪  مغادرة وحذف المحادثة" to { confirmLeaveRoom(room) }
+            actions += "معلومات التشفير" to { showAutoPairedInfoDialog(room) }
+            actions += (if (room.archived) "إلغاء أرشفة المحادثة" else "أرشفة المحادثة") to { toggleArchiveRoom(room) }
+            actions += "مغادرة وحذف المحادثة" to { confirmLeaveRoom(room) }
         } else {
             appendLockAndPinActions(room, actions)
-            actions += "🔑  عرض / نسخ كود المحادثة" to { showLegacyShareDialog(room) }
-            actions += "📨  مشاركة الدعوة" to { shareInvite(room) }
-            actions += (if (room.archived) "📤  إلغاء أرشفة المحادثة" else "📥  أرشفة المحادثة") to { toggleArchiveRoom(room) }
-            actions += "🚪  مغادرة وحذف المحادثة" to { confirmLeaveRoom(room) }
+            actions += "عرض أو نسخ كود المحادثة" to { showLegacyShareDialog(room) }
+            actions += "مشاركة الدعوة" to { shareInvite(room) }
+            actions += (if (room.archived) "إلغاء أرشفة المحادثة" else "أرشفة المحادثة") to { toggleArchiveRoom(room) }
+            actions += "مغادرة وحذف المحادثة" to { confirmLeaveRoom(room) }
         }
         showRoomActionSheet(room.effectiveTitle(), actions)
     }
 
     private fun appendLockAndPinActions(room: SavedRoom, actions: MutableList<Pair<String, () -> Unit>>) {
-        actions += (if (store.isChatLocked(room.roomHash)) "🔓  فك قفل المحادثة" else "🔒  قفل المحادثة برمز سري") to {
+        actions += (if (store.isChatLocked(room.roomHash)) "فك قفل المحادثة" else "قفل المحادثة برمز سري") to {
             if (store.isChatLocked(room.roomHash)) {
                 ChatLockManager.unlockChat(this, store, room.roomHash) {
                     store.setChatLocked(room.roomHash, false)
                     applyRoomFilter()
-                    Toast.makeText(this, "اتفتح القفل 🔓", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "تم فتح قفل المحادثة", Toast.LENGTH_SHORT).show()
                 }
             } else {
                 ChatLockManager.lockChat(this, store, room.roomHash) {
                     applyRoomFilter()
-                    Toast.makeText(this, "المحادثة بقت مقفلة 🔒", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "تم قفل المحادثة", Toast.LENGTH_SHORT).show()
                 }
             }
         }
-        actions += (if (store.isChatPinned(room.roomHash)) "📌  إلغاء تثبيت المحادثة" else "📌  تثبيت المحادثة") to {
+        actions += (if (store.isChatPinned(room.roomHash)) "إلغاء تثبيت المحادثة" else "تثبيت المحادثة") to {
             val pinned = !store.isChatPinned(room.roomHash)
             store.setChatPinned(room.roomHash, pinned)
             applyRoomFilter()
-            Toast.makeText(this, if (pinned) "اتثبتت فوق 📌" else "اتشالت التثبيت", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, if (pinned) "تم تثبيت المحادثة" else "تم إلغاء تثبيت المحادثة", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -2170,13 +2158,17 @@ class MainActivity : AppCompatActivity() {
         val dialog = BottomSheetDialog(this)
         val density = resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
+        val surfaceColor = ContextCompat.getColor(this, R.color.bg_surface)
+        val elevatedColor = ContextCompat.getColor(this, R.color.bg_surface_elevated)
+        val dividerColor = ContextCompat.getColor(this, R.color.divider)
+        val dangerColor = ContextCompat.getColor(this, R.color.status_danger)
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(24))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xFF15111F.toInt())
+                setColor(surfaceColor)
                 cornerRadii = floatArrayOf(dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f)
-                setStroke(dp(1), 0xFF423454.toInt())
+                setStroke(dp(1), dividerColor)
             }
         }
         val header = LinearLayout(this).apply {
@@ -2206,19 +2198,19 @@ class MainActivity : AppCompatActivity() {
         actions.forEachIndexed { index, (label, action) ->
             if (index > 0) {
                 list.addView(View(this).apply {
-                    setBackgroundColor(0xFF31263E.toInt())
+                    setBackgroundColor(dividerColor)
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
                         setMargins(dp(12), dp(1), dp(12), dp(7))
                     }
                 })
             }
-            val danger = label.startsWith("🚪")
+            val danger = label.startsWith("مغادرة")
             val card = com.google.android.material.card.MaterialCardView(this).apply {
                 radius = dp(15).toFloat()
                 cardElevation = dp(2).toFloat()
                 strokeWidth = dp(1)
-                strokeColor = if (danger) 0xFF9F425E.toInt() else 0xFF55416F.toInt()
-                setCardBackgroundColor(if (danger) 0xFF2D1724.toInt() else 0xFF211A2D.toInt())
+                strokeColor = if (danger) dangerColor else dividerColor
+                setCardBackgroundColor(if (danger) surfaceColor else elevatedColor)
                 isClickable = true
                 isFocusable = true
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply {
@@ -2229,7 +2221,7 @@ class MainActivity : AppCompatActivity() {
                 this.text = label
                 gravity = Gravity.CENTER_VERTICAL
                 textSize = 14.5f
-                setTextColor(if (danger) 0xFFFF9AAE.toInt() else ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+                setTextColor(if (danger) dangerColor else ContextCompat.getColor(this@MainActivity, R.color.text_primary))
                 setPadding(dp(16), 0, dp(16), 0)
                 layoutParams = android.view.ViewGroup.LayoutParams(
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2274,12 +2266,12 @@ class MainActivity : AppCompatActivity() {
             })
         }
         MaterialAlertDialogBuilder(this)
-            .setTitle("✏️ تسمية «${room.effectiveTitle()}»")
+            .setTitle("تسمية «${room.effectiveTitle()}»")
             .setView(container)
             .setPositiveButton("حفظ") { _, _ ->
                 store.setCustomName(room.partnerPhoneHash, input.text?.toString()?.trim().orEmpty())
                 applyRoomFilter()
-                Toast.makeText(this, "تمام ✓", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "تم", Toast.LENGTH_SHORT).show()
             }
             .setNeutralButton("رجوع للاسم الأصلي") { _, _ ->
                 store.setCustomName(room.partnerPhoneHash, "")
@@ -2291,7 +2283,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAutoPairedInfoDialog(room: SavedRoom) {
         MaterialAlertDialogBuilder(this)
-            .setTitle("🔒 محادثة مربوطة تلقائياً")
+            .setTitle("محادثة مربوطة تلقائياً")
             .setMessage(
                 "هذه المحادثة مربوطة ومقفولة على جهازك وجهاز «${room.effectiveTitle()}» فقط.\n\n" +
                     "• تبادل المفاتيح: ECDH P-256 تلقائي\n" +
@@ -2314,7 +2306,7 @@ class MainActivity : AppCompatActivity() {
         db.btnCopyCode.setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("Wesal", room.displayCode))
-            Toast.makeText(this, "تم نسخ الكود ✓", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "تم نسخ الرمز", Toast.LENGTH_SHORT).show()
         }
         db.btnShareInvite.setOnClickListener { shareInvite(room) }
         dlg.show()
@@ -2362,7 +2354,7 @@ class MainActivity : AppCompatActivity() {
         // already): asking again is the noise the user complained about.
         if (store.getLastContactsSyncMs() > 0L) return
         MaterialAlertDialogBuilder(this)
-            .setTitle("لاقي أصدقاءك فوراً ✨")
+            .setTitle("ابحث عن أصدقائك")
             .setMessage("هنطابق أرقام جهات اتصالك (بعد تشفيرها SHA-256 على جهازك) ونظهرلك مين من صحابك على وصال — من غير ما تبحث عن حد يدوياً.")
             .setPositiveButton("إظهار أصدقائي") { _, _ ->
                 pendingContactsAction = "discover"
@@ -2406,7 +2398,7 @@ class MainActivity : AppCompatActivity() {
                             }
                             Toast.makeText(
                                 this@MainActivity,
-                                if (fresh > 0) "لقينا $fresh من أصدقائك على وصال ✨" else "لسه مفيش أصدقاء جدد من جهات اتصالك",
+                                if (fresh > 0) "لقينا $fresh من أصدقائك على وصال" else "لسه مفيش أصدقاء جدد من جهات اتصالك",
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -2450,6 +2442,8 @@ class MainActivity : AppCompatActivity() {
                 CryptoManager.formatPhonePretty(match.user.phoneDisplay)
             view.findViewById<TextView>(R.id.tvContactStatus).text =
                 if (match.user.isOnline) "متصل الآن" else "على وصال ✓"
+            view.isFocusable = true
+            view.contentDescription = "فتح محادثة مع ${match.localContactName.ifBlank { match.user.displayName }}, ${CryptoManager.formatPhonePretty(match.user.phoneDisplay)}"
             view.setOnClickListener { openPhoneDmAndChat(match.user, match.localContactName) }
             b.suggestionsList.addView(view)
         }
@@ -2550,7 +2544,7 @@ class MainActivity : AppCompatActivity() {
         val candidates = groupCandidates()
         if (candidates.isEmpty()) {
             MaterialAlertDialogBuilder(this)
-                .setTitle("محتاج صديق على وصال 👥")
+                .setTitle("أضف صديقًا إلى وصال")
                 .setMessage("اختار صديقًا واحدًا على الأقل لإنشاء مجموعة. افتح جهات الاتصال وحدّث القائمة الأول.")
                 .setPositiveButton("فتح جهات الاتصال") { _, _ -> startActivity(PeopleActivity.intent(this, PeopleActivity.TAB_CONTACTS)) }
                 .setNegativeButton("إلغاء", null)
@@ -2571,6 +2565,7 @@ class MainActivity : AppCompatActivity() {
             val view = layoutInflater.inflate(R.layout.item_group_member, sb.groupMembersList, false)
             val cb = view.findViewById<CheckBox>(R.id.cbMember)
             val name = user.displayName.ifBlank { CryptoManager.formatPhonePretty(user.phoneDisplay) }
+            cb.contentDescription = "اختيار $name"
             view.findViewById<TextView>(R.id.tvMemberName).text = name
             view.findViewById<TextView>(R.id.tvMemberPhone).text = CryptoManager.formatPhonePretty(user.phoneDisplay)
             val avatar = view.findViewById<TextView>(R.id.tvMemberAvatar)
@@ -2594,7 +2589,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             if (selected.isEmpty()) {
-                sb.tvGroupError.text = "اختار صديقًا واحدًا على الأقل من القائمة 👥"
+                sb.tvGroupError.text = "اختار صديقًا واحدًا على الأقل من القائمة"
                 sb.tvGroupError.visibility = View.VISIBLE
                 return@setOnClickListener
             }
@@ -2801,11 +2796,11 @@ class MainActivity : AppCompatActivity() {
             else -> {
                 val e164 = CryptoManager.normalizePhoneE164(raw, dial)
                 if (e164 == null) {
-                    sb.tvFriendPreview.text = "⚠️ لسه الرقم مش كامل — كمّل كتابته"
-                    sb.tvFriendPreview.setTextColor(ContextCompat.getColor(this, R.color.status_warn))
+                    sb.tvFriendPreview.text = "لسه الرقم مش كامل — كمّل كتابته"
+                    sb.tvFriendPreview.setTextColor(ContextCompat.getColor(this, R.color.status_warn_text))
                     sb.btnStartDm.isEnabled = false
                 } else {
-                    sb.tvFriendPreview.text = "✓ الرقم جاهز: ${CryptoManager.formatPhonePretty(e164)}"
+                    sb.tvFriendPreview.text = "الرقم جاهز: ${CryptoManager.formatPhonePretty(e164)}"
                     sb.tvFriendPreview.setTextColor(ContextCompat.getColor(this, R.color.status_online))
                     sb.btnStartDm.isEnabled = true
                 }
@@ -2903,7 +2898,7 @@ class MainActivity : AppCompatActivity() {
         // No loading spinner here: the button itself says what is
         // happening (the user asked for the circular bar to go).
         val startLabel = sb.btnStartDm.text?.toString().orEmpty()
-        sb.btnStartDm.text = "⏳ جاري البحث…"
+        sb.btnStartDm.text = "جارٍ البحث…"
         sb.btnStartDm.isEnabled = false
         sb.tvFriendError.visibility = View.GONE
 
@@ -3063,6 +3058,8 @@ class MainActivity : AppCompatActivity() {
                             bindContactAvatar(view, match.localContactName.ifBlank { match.user.displayName }, match.user.phoneHash)
                             view.findViewById<TextView>(R.id.tvContactPhone).text = CryptoManager.formatPhonePretty(match.user.phoneDisplay)
                             view.findViewById<TextView>(R.id.tvContactStatus).text = if (match.user.isOnline) "متصل الآن" else "غير متصل"
+                            view.isFocusable = true
+                            view.contentDescription = "فتح محادثة مع ${match.localContactName.ifBlank { match.user.displayName }}, ${CryptoManager.formatPhonePretty(match.user.phoneDisplay)}"
                             view.setOnClickListener {
                                 dialog.dismiss()
                                 openPhoneDmAndChat(match.user, match.localContactName)
@@ -3118,17 +3115,17 @@ class MainActivity : AppCompatActivity() {
             addView(confirm)
         }
         MaterialAlertDialogBuilder(this)
-            .setTitle("💾 نسخة احتياطية مشفرة")
+            .setTitle("نسخة احتياطية مشفرة")
             .setMessage("هنعمل ملف فيه محادثاتك وإعداداتك مشفر بكلمة السر دي. من غيرها محدش — ولا حتى احنا — يقدر يفتحه. لو نسيتها النسخة مش هتتفتح.")
             .setView(box)
-            .setPositiveButton("تصدير 💾") { _, _ ->
+            .setPositiveButton("تصدير") { _, _ ->
                 val p1 = pass.text?.toString().orEmpty()
                 val p2 = confirm.text?.toString().orEmpty()
                 when {
                     p1.length < 6 -> Toast.makeText(this, "كلمة السر قصيرة — ٦ حروف على الأقل", Toast.LENGTH_LONG).show()
                     p1 != p2 -> Toast.makeText(this, "كلمتين السر مش زي بعض", Toast.LENGTH_LONG).show()
                     else -> {
-                        Toast.makeText(this, "جاري تشفير النسخة… 🔒", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "جارٍ تشفير النسخة…", Toast.LENGTH_SHORT).show()
                         lifecycleScope.launch {
                             val bytes = withContext(Dispatchers.IO) { BackupManager.buildBackup(store, p1) }
                             if (bytes == null) {
@@ -3149,6 +3146,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Import: the file is already read; ask for its password and restore. */
     private fun promptBackupPasswordImport(bytes: ByteArray) {
+        val hadRegisteredAccount = store.isPhoneRegistered()
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         val pass = EditText(this).apply {
@@ -3163,13 +3161,13 @@ class MainActivity : AppCompatActivity() {
             addView(pass)
         }
         MaterialAlertDialogBuilder(this)
-            .setTitle("📥 استعادة نسخة احتياطية")
+            .setTitle("استعادة نسخة احتياطية")
             .setMessage("المحادثات اللي في النسخة هتندمج مع اللي عندك (النسخة تكسب عند التعارض)، والباقي زي ما هو.")
             .setView(box)
-            .setPositiveButton("استعادة 📥") { _, _ ->
+            .setPositiveButton("استعادة") { _, _ ->
                 val pw = pass.text?.toString().orEmpty()
                 if (pw.isBlank()) return@setPositiveButton
-                Toast.makeText(this, "جاري فك التشفير والاستعادة… 🔓", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "جارٍ فك التشفير والاستعادة…", Toast.LENGTH_SHORT).show()
                 lifecycleScope.launch {
                     val result = withContext(Dispatchers.IO) { BackupManager.restoreBackup(store, bytes, pw) }
                     if (result == null) {
@@ -3180,11 +3178,18 @@ class MainActivity : AppCompatActivity() {
                         ).show()
                     } else {
                         lastRoomsUiSnapshot = null
-                        refreshRoomsUi()
-                        updateHeaderMeta()
+                        if (!hadRegisteredAccount && store.isPhoneRegistered()) {
+                            isInPairMode = false
+                            updateActiveView()
+                            WesalApp.refreshDelivery(this@MainActivity)
+                            lifecycleScope.launch { pollPhoneDmsOnce() }
+                        } else {
+                            refreshRoomsUi()
+                            updateHeaderMeta()
+                        }
                         Toast.makeText(
                             this@MainActivity,
-                            "تمت الاستعادة ✅ ${result.rooms} محادثة و${result.caches} كاش رسائل",
+                            "تمت الاستعادة: ${result.rooms} محادثة و${result.caches} سجل رسائل محلي",
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -3196,11 +3201,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAppLockDialog(onChanged: () -> Unit) {
         if (!store.isAppLockEnabled()) {
-            promptNewAppLockPin("تفعيل قفل التطبيق 🔒", onChanged)
+            promptNewAppLockPin("تفعيل قفل التطبيق", onChanged)
             return
         }
         MaterialAlertDialogBuilder(this)
-            .setTitle("قفل التطبيق 🔒")
+            .setTitle("قفل التطبيق")
             .setItems(arrayOf("تغيير رمز القفل", "إيقاف قفل التطبيق")) { _, which ->
                 promptCurrentAppLockPin {
                     if (which == 0) {
@@ -3225,7 +3230,7 @@ class MainActivity : AppCompatActivity() {
         if (!store.isChatLockCredentialSet()) {
             ChatLockManager.askKind(
                 activity = this,
-                title = "🔐 قفل المحادثات",
+                title = "قفل المحادثات",
                 onPin = {
                     ChatLockManager.askNewPin(this, store, "رقم قفل المحادثات") { onChanged() }
                 },
@@ -3237,18 +3242,18 @@ class MainActivity : AppCompatActivity() {
         }
         val lockedChats = store.getLockedChats().size
         MaterialAlertDialogBuilder(this)
-            .setTitle("🔐 قفل المحادثات")
-            .setItems(arrayOf("✏️ تغيير المفتاح", "🔓 فك قفل كل المحادثات", "🗑 حذف المفتاح")) { _, which ->
+            .setTitle("قفل المحادثات")
+            .setItems(arrayOf("تغيير المفتاح", "فك قفل كل المحادثات", "حذف المفتاح")) { _, which ->
                 when (which) {
                     0 -> ChatLockManager.askKey(
                         activity = this,
                         store = store,
-                        title = "🔐 تأكيد المفتاح الحالي",
+                        title = "تأكيد المفتاح الحالي",
                         message = "اكتب المفتاح الحالي عشان نقدر نغيره.",
                         onOk = {
                             ChatLockManager.askKind(
                                 activity = this,
-                                title = "🔐 اختار المفتاح الجديد",
+                                title = "اختر المفتاح الجديد",
                                 onPin = {
                                     ChatLockManager.askNewPin(this, store, "رقم قفل المحادثات الجديد") { onChanged() }
                                 },
@@ -3263,7 +3268,7 @@ class MainActivity : AppCompatActivity() {
                         ChatLockManager.askKey(
                             activity = this,
                             store = store,
-                            title = "🔓 فك قفل كل المحادثات",
+                            title = "فك قفل كل المحادثات",
                             message = "اكتب المفتاح بتاعك عشان نفتح كل المحادثات المقفولة.",
                             onOk = {
                                 for (hash in store.getLockedChats()) {
@@ -3271,7 +3276,7 @@ class MainActivity : AppCompatActivity() {
                                     store.unlockedSessionChats.add(hash)
                                 }
                                 applyRoomFilter()
-                                Toast.makeText(this, "اتفتحت كل المحادثات المقفولة 🔓", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this, "تم فتح كل المحادثات المقفولة", Toast.LENGTH_SHORT).show()
                                 onChanged()
                             }
                         )
@@ -3280,7 +3285,7 @@ class MainActivity : AppCompatActivity() {
                         ChatLockManager.askKey(
                             activity = this,
                             store = store,
-                            title = "🔐 تأكيد المفتاح",
+                            title = "تأكيد المفتاح",
                             message = "اكتب المفتاح بتاعك عشان نحذفه.",
                             onOk = {
                                 store.clearChatLockCredential()
@@ -3353,7 +3358,7 @@ class MainActivity : AppCompatActivity() {
                         store.setAppLockPin(pin)
                         WesalApp.appLocked = false
                         onChanged()
-                        Toast.makeText(this, "تم تفعيل قفل التطبيق 🔒 هيتقفل بعد 45 ثانية بره التطبيق", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "تم تفعيل قفل التطبيق — سيُقفل بعد 45 ثانية خارج التطبيق", Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -3414,7 +3419,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(56, 24, 56, 8)
         }
         val info = android.widget.TextView(ctx).apply {
-            text = "📎 ملفاتك بتتشفّر على موبايلك قبل الرفع وبتتخزن على تخزين وصال (Supabase) — مش Google Drive. اللي بيستلم بينزّل الملف ويفك تشفيره ويفتحه عنده."
+            text = "ملفاتك تُشفّر على جهازك قبل الرفع وتُخزّن على وصال (Supabase)، لا على Google Drive. يفك المستلم تشفير الملف على جهازه."
             textSize = 13.5f
         }
         root.addView(info)
@@ -3430,6 +3435,7 @@ class MainActivity : AppCompatActivity() {
         for (mb in options) {
             val rb = android.widget.RadioButton(ctx).apply {
                 text = "$mb MB"
+                minHeight = dp(48)
                 tag = mb
                 isChecked = selectedMb == mb
                 setOnClickListener { selectedMb = mb }
@@ -3438,18 +3444,19 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(group)
         val wifi = com.google.android.material.materialswitch.MaterialSwitch(ctx).apply {
-            text = "الرفع على Wi-Fi فقط 📶"
+            text = "الرفع عبر Wi-Fi فقط"
+            minHeight = dp(48)
             isChecked = store.isFileWifiOnly()
         }
         root.addView(wifi)
         Motion.pressAll(root)
         MaterialAlertDialogBuilder(ctx)
-            .setTitle("📎 إعدادات الملفات")
+            .setTitle("إعدادات الملفات")
             .setView(root)
             .setPositiveButton("حفظ") { _, _ ->
                 store.setFileMaxMb(selectedMb)
                 store.setFileWifiOnly(wifi.isChecked)
-                Toast.makeText(ctx, "تم حفظ إعدادات الملفات ✓ (الحد: $selectedMb MB)", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "تم حفظ إعدادات الملفات (الحد: $selectedMb ميغابايت)", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("إلغاء", null)
             .show()
@@ -3496,7 +3503,7 @@ class MainActivity : AppCompatActivity() {
         sb.btnCopyMyPhone.setOnClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("Phone", myPhoneE164))
-            Toast.makeText(this, "تم نسخ رقم الهاتف ✓", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "تم نسخ رقم الهاتف", Toast.LENGTH_SHORT).show()
         }
         sb.btnLogoutPhone.visibility = if (isPhoneReg) View.VISIBLE else View.GONE
         sb.btnLogoutPhone.setOnClickListener {
@@ -3560,19 +3567,19 @@ class MainActivity : AppCompatActivity() {
         sb.tvArchiveAllHint.text = if (archivableCount > 0) {
             "$archivableCount محادثة هتروح لقائمة المؤرشفة — متنسحش، وبتقدر ترجّعها في أي وقت."
         } else {
-            "كل محادثاتك مؤرشفة بالفعل 📥"
+            "كل محادثاتك مؤرشفة بالفعل"
         }
         sb.btnArchiveAllChats.setOnClickListener {
             val count = store.getRooms().count { !it.archived }
             if (count <= 0) {
-                Toast.makeText(this, "كل المحادثات مؤرشفة بالفعل 📥", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "كل المحادثات مؤرشفة بالفعل", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             MaterialAlertDialogBuilder(this)
-                .setTitle("📥 أرشفة كل المحادثات؟")
+                .setTitle("أرشفة كل المحادثات؟")
                 .setMessage(
                     "$count محادثة هتروح لقائمة «المحادثات المؤرشفة».\n\n" +
-                        "الرسايل مش هتتمسح، وكل حاجة ترجعها بضغطة واحدة من زر «📥 المحادثات المؤرشفة»."
+                        "لن تُحذف الرسائل، ويمكنك استعادتها من زر «المحادثات المؤرشفة»."
                 )
                 .setPositiveButton("أرشفة الكل") { _, _ ->
                     archiveAllChats(count)
@@ -3593,7 +3600,7 @@ class MainActivity : AppCompatActivity() {
             val current = store.getSyncSpeed()
             val labels = options.map { syncSpeedLabel(it) }.toTypedArray()
             val picked = MaterialAlertDialogBuilder(this)
-                .setTitle("⚡ سرعة المزامنة")
+                .setTitle("سرعة المزامنة")
                 .setSingleChoiceItems(labels, options.indexOf(current)) { dialog, which ->
                     store.setSyncSpeed(options[which])
                     sb.tvSyncSpeed.text = syncSpeedLabel(options[which])
@@ -3620,7 +3627,7 @@ class MainActivity : AppCompatActivity() {
         sb.swHideTyping.isChecked = store.isHideTyping()
         sb.swHideTyping.setOnCheckedChangeListener { _, checked ->
             store.setHideTyping(checked)
-            Toast.makeText(this, if (checked) "تم إخفاء «بيكتب الآن» 👻" else "تم إظهار «بيكتب الآن»", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, if (checked) "تم إخفاء حالة الكتابة" else "تم إظهار «بيكتب الآن»", Toast.LENGTH_SHORT).show()
         }
         // Screen capture protection applies immediately (not only on Save).
         sb.swBlockScreenCapture.isChecked = store.isScreenCaptureBlocked()
@@ -3628,7 +3635,7 @@ class MainActivity : AppCompatActivity() {
             store.setScreenCaptureBlocked(checked)
             Toast.makeText(
                 this,
-                if (checked) "المحادثات محمية من اللقطات 🛡️" else "إمكانية تصوير المحادثات رجعت",
+                if (checked) "المحادثات محمية من لقطات الشاشة" else "إمكانية تصوير المحادثات رجعت",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -3641,7 +3648,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(
                             this@MainActivity,
                             when {
-                                res is ApiResult.Success && checked -> "تم إخفاء آخر ظهورك ومتصل الآن 👻"
+                                res is ApiResult.Success && checked -> "تم إخفاء آخر ظهورك وحالة الاتصال"
                                 res is ApiResult.Success -> "تم إظهار آخر ظهورك"
                                 else -> "اتحفظ على الجهاز وهيتطبق مع أول اتصال"
                             },
@@ -3650,7 +3657,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } else {
-                Toast.makeText(this, if (checked) "تم إخفاء آخر ظهورك 👻" else "تم إظهار آخر ظهورك", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (checked) "تم إخفاء آخر ظهورك" else "تم إظهار آخر ظهورك", Toast.LENGTH_SHORT).show()
             }
         }
         sb.swPrivateAccount.isChecked = store.isAccountPrivate()
@@ -3663,8 +3670,8 @@ class MainActivity : AppCompatActivity() {
             }
             Toast.makeText(
                 this,
-                if (checked) "🔒 حسابك بقى خاص — الجداد لازم طلب صداقة مقبول قبل المراسلة"
-                else "🌍 حسابك بقى عام — أي حد يقدر يراسلك",
+                if (checked) "حسابك خاص — يلزم قبول طلب الصداقة قبل المراسلة"
+                else "حسابك عام — يمكن لأي شخص مراسلتك",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -3678,8 +3685,8 @@ class MainActivity : AppCompatActivity() {
             }
             Toast.makeText(
                 this,
-                if (checked) "👻 وضع الشبح اتفعّل — محدش هيشوفك غير أصدقائك الحاليين"
-                else "🌍 بقيت ظاهر للكل تاني",
+                if (checked) "وضع الشبح مفعّل — لن يراك إلا أصدقاؤك الحاليون"
+                else "أصبحت ظاهرًا للجميع",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -3690,8 +3697,15 @@ class MainActivity : AppCompatActivity() {
             sb.accentRow.removeAllViews()
             for (acc in WesalTheme.ACCENTS) {
                 val selected = store.getAccentKey() == acc.key
+                val target = FrameLayout(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(10) }
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = acc.label
+                    Motion.pressable(this)
+                }
                 val dot = View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(10) }
+                    layoutParams = FrameLayout.LayoutParams(dp(38), dp(38), Gravity.CENTER)
                     background = android.graphics.drawable.GradientDrawable().apply {
                         shape = android.graphics.drawable.GradientDrawable.OVAL
                         setColor(acc.primaryInt)
@@ -3701,14 +3715,15 @@ class MainActivity : AppCompatActivity() {
                         scaleY = 1.22f
                         elevation = dp(3).toFloat()
                     }
-                    setOnClickListener {
-                        store.setAccentKey(acc.key)
-                        Toast.makeText(this@MainActivity, "بقى لونك ${acc.label} ${acc.emoji}", Toast.LENGTH_SHORT).show()
-                        dialog.dismiss()
-                        recreate()
-                    }
                 }
-                sb.accentRow.addView(dot)
+                target.addView(dot)
+                target.setOnClickListener {
+                    store.setAccentKey(acc.key)
+                    Toast.makeText(this@MainActivity, "تم تغيير اللون إلى ${acc.label}", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                    recreate()
+                }
+                sb.accentRow.addView(target)
             }
         }
         sb.swSendSound.isChecked = store.isSendSoundEnabled()
@@ -3731,7 +3746,7 @@ class MainActivity : AppCompatActivity() {
             store.setReducedMotion(checked)
             Toast.makeText(
                 this,
-                if (checked) "اتفعّل تقليل الحركة 🐢" else "الحركة رجعت كاملة ✨",
+                if (checked) "تم تقليل الحركة" else "عادت الحركة إلى وضعها الكامل",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -3754,7 +3769,7 @@ class MainActivity : AppCompatActivity() {
         }
         sb.btnClearMood.setOnClickListener {
             store.clearMoodData()
-            Toast.makeText(this, "اتمسح تاريخ المزاج من الجهاز 🗑️", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "تم مسح سجل الحالة المزاجية من الجهاز", Toast.LENGTH_SHORT).show()
         }
         // «ملخص اللي فاتك امبارح» — the local daily summary.
         sb.btnDigestEntry.setOnClickListener {
@@ -3770,7 +3785,7 @@ class MainActivity : AppCompatActivity() {
             refreshRoomsUi()
             Toast.makeText(
                 this,
-                if (checked) "📋 هيوصلك ملخص كل يوم في الوقت اللي تختاره"
+                if (checked) "هيوصلك ملخص كل يوم في الوقت اللي تختاره"
                 else "تم إيقاف الملخص اليومي",
                 Toast.LENGTH_SHORT
             ).show()
@@ -3783,15 +3798,15 @@ class MainActivity : AppCompatActivity() {
                 h in 13..23 -> "${h - 12}:00 مساءً"
                 else -> "$h:00"
             }
-            sb.btnDigestHour.text = "🕘 وقت الملخص: $label"
+            sb.btnDigestHour.text = "وقت الملخص: $label"
         }
         refreshDigestHourButton()
         sb.btnDigestHour.setOnClickListener {
-            val labels = arrayOf("🌅 7:00 صباحًا", "🌤️ 9:00 صباحًا", "🌞 12:00 ظهرًا", "🌇 6:00 مساءً", "🌙 9:00 مساءً")
+            val labels = arrayOf("7:00 صباحًا", "9:00 صباحًا", "12:00 ظهرًا", "6:00 مساءً", "9:00 مساءً")
             val hours = intArrayOf(7, 9, 12, 18, 21)
             val picked = hours.indexOfFirst { it == store.getDigestHour() }
             MaterialAlertDialogBuilder(this)
-                .setTitle("🕘 وقت الملخص")
+                .setTitle("وقت الملخص")
                 .setMessage("الملخص بيغطي اليوم اللي فات من نص الليل لحد نص الليل بتوقيت موبايلك.")
                 .setSingleChoiceItems(labels, if (picked >= 0) picked else 1) { dlg, which ->
                     store.setDigestHour(hours[which])
@@ -3809,7 +3824,7 @@ class MainActivity : AppCompatActivity() {
             WesalApp.scheduleWeeklyDigest(this@MainActivity)
             Toast.makeText(
                 this,
-                if (checked) "🗓️ هيوصلك ملخص آخر ٧ أيام كل أسبوع"
+                if (checked) "هيوصلك ملخص آخر ٧ أيام كل أسبوع"
                 else "تم إيقاف الملخص الأسبوعي",
                 Toast.LENGTH_SHORT
             ).show()
@@ -3821,7 +3836,7 @@ class MainActivity : AppCompatActivity() {
             )
             val current = store.getDigestWeekday()
             val name = labels.firstOrNull { it.second == current }?.first ?: "الاثنين"
-            sb.btnDigestWeekday.text = "🗓️ يوم الملخص الأسبوعي: $name"
+            sb.btnDigestWeekday.text = "يوم الملخص الأسبوعي: $name"
         }
         refreshDigestWeekdayButton()
         sb.btnDigestWeekday.setOnClickListener {
@@ -3832,7 +3847,7 @@ class MainActivity : AppCompatActivity() {
             val days = intArrayOf(1, 2, 3, 4, 5, 6, 7)
             val picked = days.indexOfFirst { it == store.getDigestWeekday() }
             MaterialAlertDialogBuilder(this)
-                .setTitle("🗓️ يوم الملخص الأسبوعي")
+                .setTitle("يوم الملخص الأسبوعي")
                 .setMessage("الملخص الأسبوعي بيغطي آخر ٧ أيام كاملة (من نص الليل لحد نص الليل بتوقيت موبايلك).")
                 .setSingleChoiceItems(labels, if (picked >= 0) picked else 1) { dlg, which ->
                     store.setDigestWeekday(days[which])
@@ -3848,7 +3863,7 @@ class MainActivity : AppCompatActivity() {
             NotificationHelper.cancelDigest(this)
             lastRoomsUiSnapshot = null
             refreshRoomsUi()
-            Toast.makeText(this, "اتمسح الملخص المحفوظ من جهازك 🗑️", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "تم مسح الملخص المحفوظ من جهازك", Toast.LENGTH_SHORT).show()
         }
         sb.swAwayMode.isChecked = store.isAwayMode()
         sb.swAwayMode.setOnCheckedChangeListener { _, checked ->
@@ -3857,7 +3872,7 @@ class MainActivity : AppCompatActivity() {
             syncAwayToServer(checked)
             Toast.makeText(
                 this,
-                if (checked) "🌙 وضع الغياب شغال على السيرفر — اللي هيبعتلك وانت قافل هيوصله «قافل دلوقتي» مرة واحدة، حتى لو موبايلك مقفول" else "وضع الغياب اتقفل",
+                if (checked) "وضع الغياب مفعّل على الخادم — سيظهر للمرسل أنك غير متصل مرة واحدة، حتى لو كان هاتفك مغلقًا" else "وضع الغياب اتقفل",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -3866,7 +3881,7 @@ class MainActivity : AppCompatActivity() {
             store.setDataSaver(checked)
             Toast.makeText(
                 this,
-                if (checked) "📉 توفير البيانات شغال — نت أقل وصور أخف" else "توفير البيانات اتقفل",
+                if (checked) "توفير البيانات مفعّل — استهلاك أقل للإنترنت وصور أخف" else "توفير البيانات اتقفل",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -3875,21 +3890,21 @@ class MainActivity : AppCompatActivity() {
         // their own recording.
         sb.btnVoiceFormat.setOnClickListener {
             MaterialAlertDialogBuilder(this)
-                .setTitle("🎤 صيغة الرسالة الصوتية")
+                .setTitle("صيغة الرسالة الصوتية")
                 .setMessage(VoiceFormat.explain())
                 .setPositiveButton("تمام", null)
                 .show()
         }
         fun refreshAppLockButton() {
-            sb.btnAppLock.text = if (store.isAppLockEnabled()) "🔒 قفل التطبيق: مفعّل — اضغط للإدارة" else "🔓 قفل التطبيق: غير مفعّل — اضغط للتفعيل"
+            sb.btnAppLock.text = if (store.isAppLockEnabled()) "قفل التطبيق: مفعّل — اضغط للإدارة" else "قفل التطبيق: غير مفعّل — اضغط للتفعيل"
         }
         refreshAppLockButton()
         sb.btnAppLock.setOnClickListener { showAppLockDialog { refreshAppLockButton() } }
         fun refreshChatLockButton() {
             sb.btnChatLock.text = when {
-                !store.isChatLockCredentialSet() -> "🔐 قفل المحادثات: غير مفعّل — اضغط للتفعيل"
-                store.getChatLockKind() == "pattern" -> "🔐 قفل المحادثات: رسمة — اضغط للإدارة"
-                else -> "🔐 قفل المحادثات: رقم سري — اضغط للإدارة"
+                !store.isChatLockCredentialSet() -> "قفل المحادثات: غير مفعّل — اضغط للتفعيل"
+                store.getChatLockKind() == "pattern" -> "قفل المحادثات: رسمة — اضغط للإدارة"
+                else -> "قفل المحادثات: رقم سري — اضغط للإدارة"
             }
         }
         refreshChatLockButton()
@@ -3897,22 +3912,22 @@ class MainActivity : AppCompatActivity() {
         sb.btnPermissions.setOnClickListener { showPermissionsDialog() }
         fun refreshDayCycleButton() {
             sb.btnDayCycle.text = if (store.getDayCycleMode() == 1) {
-                "🌗 إيقاع الورق: نهار دائم — اضغط للتغيير"
+                "إيقاع الورق: نهار دائم — اضغط للتغيير"
             } else {
-                "🌗 إيقاع الورق: تلقائي (${PaperInk.partLabel(PaperInk.currentPart(store))}) — اضغط للتغيير"
+                "إيقاع الورق: تلقائي (${PaperInk.partLabel(PaperInk.currentPart(store))}) — اضغط للتغيير"
             }
         }
         refreshDayCycleButton()
         sb.btnDayCycle.setOnClickListener {
             MaterialAlertDialogBuilder(this)
-                .setTitle("🌗 إيقاع الورق")
+                .setTitle("إيقاع الورق")
                 .setMessage("ورق وصال بيتنفس مع اليوم: فجر كريمي، نهار دافئ، عصر نحاسي، وليل حبري. اختر الإيقاع التلقائي أو ثبّته على نهار دائم. (الوضع الليلي من مفتاح «الوضع الليلي» فوق.)")
-                .setPositiveButton("🌅 تلقائي حسب الوقت") { _, _ ->
+                .setPositiveButton("تلقائي حسب الوقت") { _, _ ->
                     store.setDayCycleMode(0)
                     refreshDayCycleButton()
                     PaperInk.apply(this, store, b.root)
                 }
-                .setNegativeButton("☀️ نهار دائم") { _, _ ->
+                .setNegativeButton("نهار دائم") { _, _ ->
                     store.setDayCycleMode(1)
                     refreshDayCycleButton()
                     PaperInk.apply(this, store, b.root)
@@ -3921,9 +3936,9 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }
         fun groupPulseLabel(mode: Int): String = when (mode) {
-            1 -> "🌿 النبض الجماعي في الجروبات: جهات اتصالي — اضغط للتغيير"
-            2 -> "🌿 النبض الجماعي في الجروبات: لا أحد — اضغط للتغيير"
-            else -> "🌿 النبض الجماعي في الجروبات: الكل — اضغط للتغيير"
+            1 -> "النبض الجماعي في الجروبات: جهات اتصالي — اضغط للتغيير"
+            2 -> "النبض الجماعي في الجروبات: لا أحد — اضغط للتغيير"
+            else -> "النبض الجماعي في الجروبات: الكل — اضغط للتغيير"
         }
         fun refreshGroupPulseButton() {
             sb.btnGroupPulse.text = groupPulseLabel(store.getGroupPulseMode())
@@ -3931,12 +3946,12 @@ class MainActivity : AppCompatActivity() {
         refreshGroupPulseButton()
         sb.btnGroupPulse.setOnClickListener {
             val labels = arrayOf(
-                "🌍 الكل — أي عضو في الجروب يشوف الإحصائية",
-                "👥 جهات اتصالي — بس اللي بيني وبينهم صداقة مقبولة",
-                "🚫 لا أحد — متبادل: مش هشوف حضور حد، ومحدش هيشوفني"
+                "الكل — أي عضو في المجموعة يرى الإحصائية",
+                "جهات اتصالي — الأصدقاء المقبولون فقط",
+                "لا أحد — إعداد متبادل؛ لن ترى حضور الآخرين ولن يروك"
             )
             MaterialAlertDialogBuilder(this)
-                .setTitle("🌿 النبض الجماعي")
+                .setTitle("النبض الجماعي")
                 .setMessage("في الجروبات (٥–١٠ أعضاء) بيظهر عدد المتاحين واللي بيكتبوا — أرقام بس، من غير أسماء أبدًا. الإعداد ده متبادل وبيتحدث كل ٣٠ ثانية والشات مفتوح بس. عدد مرات الطلب: طلب واحد صغير كل ٣٠ ثانية — تأثيره على البطارية لا يُذكر.")
                 .setSingleChoiceItems(labels, store.getGroupPulseMode()) { dlg, which ->
                     store.setGroupPulseMode(which)
@@ -3988,7 +4003,7 @@ class MainActivity : AppCompatActivity() {
             WesalApp.refreshDelivery(this)
             updateHeaderMeta()
             dialog.dismiss()
-            Toast.makeText(this, "تم حفظ الإعدادات ✓", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "تم حفظ الإعدادات", Toast.LENGTH_SHORT).show()
             updateActiveView()
         }
         dialog.show()

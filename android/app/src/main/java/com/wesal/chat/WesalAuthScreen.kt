@@ -38,9 +38,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -70,6 +73,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -101,6 +105,7 @@ fun WesalAuthScreen(
     onCountryPicker: (arabic: Boolean) -> Unit,
     onShare: (arabic: Boolean) -> Unit,
     onSubmit: (signup: Boolean, phone: String, displayName: String, password: String) -> Unit,
+    onRestoreBackup: () -> Unit,
     isLocalAccount: (String) -> Boolean
 ) {
     val context = LocalContext.current
@@ -114,6 +119,7 @@ fun WesalAuthScreen(
     var displayName by rememberSaveable { mutableStateOf(savedDisplayName) }
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var showPasswordRecovery by rememberSaveable { mutableStateOf(false) }
     var languageMenu by remember { mutableStateOf(false) }
     var appeared by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf("") }
@@ -181,7 +187,7 @@ fun WesalAuthScreen(
                         Box(
                             modifier = Modifier
                                 .semantics { contentDescription = if (arabic) "مشاركة التطبيق" else "Share app" }
-                                .size(42.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = .07f))
                                 .border(1.dp, Lilac.copy(alpha = .24f), CircleShape),
@@ -192,9 +198,9 @@ fun WesalAuthScreen(
                     }
                 }
 
-                Spacer(Modifier.height(if (compact) 4.dp else 16.dp))
+                Spacer(Modifier.height(if (compact) 2.dp else 8.dp))
                 Staggered(appeared, 0, reducedMotion) {
-                    NeonHeartLogo(Modifier.size(if (compact) 118.dp else 142.dp), animationsEnabled)
+                    NeonHeartLogo(Modifier.size(if (compact) 92.dp else 108.dp), animationsEnabled)
                 }
                 Staggered(appeared, 1, reducedMotion) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -253,6 +259,20 @@ fun WesalAuthScreen(
                                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White)
                             )
                         }
+                        val normalizedPhoneForHint = CryptoManager.normalizeDigits(phone.trim())
+                        if (countryDial.filter(Char::isDigit) == "20" && normalizedPhoneForHint.filter(Char::isDigit).length >= 3) {
+                            val phoneLooksValid = PhoneAuthValidation.validPhoneInput(phone, countryDial)
+                            Text(
+                                text = if (phoneLooksValid) {
+                                    if (arabic) "رقم الهاتف المصري صحيح" else "Egyptian mobile number looks valid"
+                                } else {
+                                    if (arabic) "رقم مصري: 11 رقمًا ويبدأ بـ 010 أو 011 أو 012 أو 015" else "Egyptian number: 11 digits, starting 010, 011, 012, or 015"
+                                },
+                                color = if (phoneLooksValid) Color(0xFF9BE7BD) else Color(0xFFFFC28A),
+                                fontSize = 11.sp,
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                            )
+                        }
                         if (signup) {
                             OutlinedTextField(
                                 value = displayName,
@@ -285,20 +305,73 @@ fun WesalAuthScreen(
                             visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                             trailingIcon = {
-                                TextButton(
+                                IconButton(
                                     onClick = { passwordVisible = !passwordVisible },
-                                    modifier = Modifier.semantics {
-                                        contentDescription = if (arabic) {
-                                            if (passwordVisible) "إخفاء كلمة المرور" else "إظهار كلمة المرور"
-                                        } else if (passwordVisible) "Hide password" else "Show password"
-                                    }
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .semantics {
+                                            contentDescription = if (arabic) {
+                                                if (passwordVisible) "إخفاء كلمة المرور" else "إظهار كلمة المرور"
+                                            } else if (passwordVisible) "Hide password" else "Show password"
+                                        }
                                 ) {
-                                    Text(if (passwordVisible) (if (arabic) "إخفاء" else "Hide") else (if (arabic) "إظهار" else "Show"), color = Lilac, fontSize = 12.sp)
+                                    Icon(
+                                        painter = painterResource(
+                                            if (passwordVisible) R.drawable.ic_visibility else R.drawable.ic_visibility_off
+                                        ),
+                                        contentDescription = null,
+                                        tint = Lilac
+                                    )
                                 }
                             },
                             colors = authFieldColors(),
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White)
                         )
+                        if (!signup) {
+                            TextButton(
+                                onClick = { showPasswordRecovery = true },
+                                modifier = Modifier.align(Alignment.End)
+                            ) {
+                                Text(
+                                    if (arabic) "نسيت كلمة المرور؟" else "Forgot your password?",
+                                    color = Lilac,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            if (showPasswordRecovery) {
+                                AlertDialog(
+                                    onDismissRequest = { showPasswordRecovery = false },
+                                    title = {
+                                        Text(if (arabic) "استعادة الحساب" else "Recover your account")
+                                    },
+                                    text = {
+                                        Text(
+                                            if (arabic) {
+                                                "إذا كان لديك ملف نسخة احتياطية مشفّر، يمكنك اختياره وإدخال كلمة مرور النسخة لاستعادة الحساب ومحادثاتك. هذا لا يعيد تعيين كلمة مرور الحساب. من دون كلمة المرور الأصلية أو نسخة احتياطية صالحة، لا يمكن فك مفاتيح التشفير بأمان."
+                                            } else {
+                                                "If you have an encrypted backup, select it and enter its backup password to restore your account and chats. This does not reset your account password. Without the original password or a valid backup, encryption keys cannot be safely recovered."
+                                            }
+                                        )
+                                    },
+                                    confirmButton = {
+                                        TextButton(onClick = {
+                                            showPasswordRecovery = false
+                                            onRestoreBackup()
+                                        }) {
+                                            Text(if (arabic) "اختيار نسخة احتياطية" else "Choose backup", color = Lilac)
+                                        }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { showPasswordRecovery = false }) {
+                                            Text(if (arabic) "إلغاء" else "Cancel", color = Muted)
+                                        }
+                                    },
+                                    containerColor = Color(0xFF1A1024),
+                                    titleContentColor = Color.White,
+                                    textContentColor = Muted
+                                )
+                            }
+                        }
                         val shownError = localError.ifBlank { errorMessage }
                         if (shownError.isNotBlank()) {
                             Text(shownError, color = Color(0xFFFF8EAA), fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(top = 9.dp))

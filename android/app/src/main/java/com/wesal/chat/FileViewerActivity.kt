@@ -139,6 +139,11 @@ class FileViewerActivity : AppCompatActivity() {
         fun pageButton(title: String, action: () -> Unit) = TextView(this).apply {
             text = title
             textSize = 15f
+            minHeight = (48 * resources.displayMetrics.density).toInt()
+            minWidth = (48 * resources.displayMetrics.density).toInt()
+            isFocusable = true
+            contentDescription = title
+            gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setPadding(24, 12, 24, 12)
             setOnClickListener { action() }

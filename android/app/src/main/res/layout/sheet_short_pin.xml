@@ -43,7 +43,7 @@
             android:id="@+id/btnTabEnterPin"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:text="أكتب 4 أرقام"
             android:textSize="13.5sp" />
@@ -52,7 +52,7 @@
             android:id="@+id/btnTabShowPin"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:text="اطلعلي 4 أرقام"
             android:textSize="13.5sp" />
@@ -156,7 +156,7 @@
         android:id="@+id/btnLegacyCode"
             style="@style/Widget.Wesal.Button.Quiet"
         android:layout_width="wrap_content"
-        android:layout_height="38dp"
+        android:layout_height="48dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginTop="10dp"
         android:text="عندي كود قديم من الإصدار السابق"

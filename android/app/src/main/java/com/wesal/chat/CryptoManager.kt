@@ -378,7 +378,7 @@ object CryptoManager {
             cleaned.endsWith("=") -> 1
             else -> 0
         }
-        val out = ByteArray((cleaned.length / 4) * 3 - pad)
+        val decoded = ByteArray((cleaned.length / 4) * 3 - pad)
         var outIdx = 0
         var i = 0
         while (i < cleaned.length) {
@@ -386,14 +386,17 @@ object CryptoManager {
             val c1 = b64Val(cleaned[i++])
             val ch2 = cleaned[i++]
             val ch3 = cleaned[i++]
+            val finalBlock = i == cleaned.length
+            require(ch2 != '=' || ch3 == '=') { "Invalid Base64 padding" }
+            require(finalBlock || (ch2 != '=' && ch3 != '=')) { "Invalid Base64 padding" }
             val c2 = if (ch2 == '=') 0 else b64Val(ch2)
             val c3 = if (ch3 == '=') 0 else b64Val(ch3)
             val triple = (c0 shl 18) or (c1 shl 12) or (c2 shl 6) or c3
-            out[outIdx++] = (triple ushr 16).toByte()
-            if (ch2 != '=' && outIdx < out.size) out[outIdx++] = (triple ushr 8).toByte()
-            if (ch3 != '=' && outIdx < out.size) out[outIdx++] = triple.toByte()
+            decoded[outIdx++] = (triple ushr 16).toByte()
+            if (ch2 != '=' && outIdx < decoded.size) decoded[outIdx++] = (triple ushr 8).toByte()
+            if (ch3 != '=' && outIdx < decoded.size) decoded[outIdx++] = triple.toByte()
         }
-        return out
+        return decoded
     }
 
     private fun b64Val(ch: Char): Int {

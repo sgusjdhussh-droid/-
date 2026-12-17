@@ -122,6 +122,7 @@ class NotificationsActivity : AppCompatActivity() {
                         addView(subLine("$preview • ${room.unreadCount} رسالة"))
                         val btn = MaterialButton(this@NotificationsActivity).apply {
                             text = "فتح المحادثة"
+                            minHeight = dp(48)
                             layoutParams = LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.MATCH_PARENT,
                                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -158,14 +159,14 @@ class NotificationsActivity : AppCompatActivity() {
                         }
                         val accept = MaterialButton(this@NotificationsActivity).apply {
                             text = "قبول ✓"
-                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
                                 .apply { marginEnd = dp(6) }
                             Motion.pressable(this)
                             setOnClickListener { respond(req.phoneHash, true) }
                         }
                         val reject = MaterialButton(this@NotificationsActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                             text = "رفض"
-                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
                             Motion.pressable(this)
                             setOnClickListener { respond(req.phoneHash, false) }
                         }

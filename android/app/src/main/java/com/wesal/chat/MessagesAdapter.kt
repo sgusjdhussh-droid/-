@@ -364,13 +364,13 @@ class MessagesAdapter(
                 m.sendState == SendState.FAILED -> {
                     b.tvStatus.visibility = View.VISIBLE
                     b.tvStatus.text = "!"
-                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_danger))
+                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_danger_outgoing))
                 }
                 row.isReadByPartner -> {
                     // ✓✓ blue: the partner actually saw it.
                     b.tvStatus.visibility = View.VISIBLE
                     b.tvStatus.text = "✓✓"
-                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_read))
+                    b.tvStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_read_outgoing))
                 }
                 row.isDeliveredToPartner -> {
                     // ✓✓ grey: it reached the partner's device (they're online).
@@ -934,7 +934,7 @@ class MessagesAdapter(
                     setTextColor(normalTextColor)
                     setBackgroundResource(R.drawable.bg_reply_quote)
                     gravity = android.view.Gravity.CENTER_VERTICAL
-                    minHeight = (46 * density).toInt()
+                    minHeight = (48 * density).toInt()
                     setPadding(
                         (12 * density).toInt(), (8 * density).toInt(),
                         (12 * density).toInt(), (8 * density).toInt()

@@ -12,7 +12,7 @@
     android:paddingHorizontal="8dp"
     android:paddingVertical="5dp">
 
-    <!-- RTL visual order, from the right: chats, groups, statuses, friends, discover. -->
+    <!-- Four top-level sections; phone lookup is launched from Friends. -->
     <LinearLayout
         android:id="@+id/navChats"
         style="@style/Widget.Wesal.BottomNavItem"
@@ -87,17 +87,4 @@
             android:text="الأصدقاء" />
     </LinearLayout>
 
-    <LinearLayout
-        android:id="@+id/navDiscover"
-        style="@style/Widget.Wesal.BottomNavItem"
-        android:layout_weight="1">
-        <ImageView
-            android:layout_width="25dp"
-            android:layout_height="25dp"
-            android:contentDescription="ابدأ برقم الهاتف"
-            android:src="@drawable/ic_phone_device" />
-        <TextView
-            style="@style/Widget.Wesal.BottomNavLabel"
-            android:text="برقم الهاتف" />
-    </LinearLayout>
 </LinearLayout>

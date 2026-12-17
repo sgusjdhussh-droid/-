@@ -100,6 +100,7 @@ object PeoplePicker {
         }
         val confirmBtn = com.google.android.material.button.MaterialButton(activity).apply {
             text = confirmLabel
+            minHeight = dp(48)
             setOnClickListener {
                 val picked = chosen.toSet()
                 sheet.dismiss()
@@ -168,10 +169,16 @@ object PeoplePicker {
                     setTextColor(ContextCompat.getColor(activity, R.color.status_online))
                 })
             }
+            row.isClickable = true
+            row.isFocusable = true
+            row.isSelected = chosen.contains(user.phoneHash)
+            row.contentDescription = "اختيار ${user.displayName}، ${if (row.isSelected) "محدد" else "غير محدد"}"
             Motion.ripple(row)
             row.setOnClickListener {
                 if (!chosen.remove(user.phoneHash)) chosen.add(user.phoneHash)
                 tick.text = if (chosen.contains(user.phoneHash)) "☑" else "☐"
+                row.isSelected = chosen.contains(user.phoneHash)
+                row.contentDescription = "اختيار ${user.displayName}، ${if (row.isSelected) "محدد" else "غير محدد"}"
                 refreshCount()
             }
             list.addView(row)
@@ -362,6 +369,9 @@ object PeoplePicker {
                     setTextColor(ContextCompat.getColor(activity, R.color.status_online))
                 })
             }
+            row.isClickable = true
+            row.isFocusable = true
+            row.contentDescription = "فتح محادثة مع ${user.displayName}"
             Motion.ripple(row)
             row.setOnClickListener {
                 sheet.dismiss()

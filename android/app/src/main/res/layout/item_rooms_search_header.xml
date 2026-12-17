@@ -41,8 +41,8 @@
 
         <TextView
             android:id="@+id/btnMoveSearch"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="اضغط مطولاً لتحريك شريط البحث، أو اضغط لإعادته لمكانه"
             android:gravity="center"

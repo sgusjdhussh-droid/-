@@ -554,6 +554,9 @@ class StatusEditorActivity : AppCompatActivity() {
             val dot = TextView(this).apply {
                 text = "⬤"
                 textSize = 26f
+                minWidth = dp(48)
+                minHeight = dp(48)
+                gravity = android.view.Gravity.CENTER
                 setTextColor(c)
                 setPadding(12, 4, 12, 4)
                 Motion.pressable(this)
@@ -589,6 +592,9 @@ class StatusEditorActivity : AppCompatActivity() {
         val smaller = TextView(this).apply {
             text = "A−"
             textSize = 18f
+            minWidth = dp(48)
+            minHeight = dp(48)
+            gravity = android.view.Gravity.CENTER
             setTextColor(0xFFFFFFFF.toInt())
             setPadding(dp(14), dp(6), dp(14), dp(6))
             Motion.pressable(this)
@@ -600,6 +606,9 @@ class StatusEditorActivity : AppCompatActivity() {
         val bigger = TextView(this).apply {
             text = "A+"
             textSize = 24f
+            minWidth = dp(48)
+            minHeight = dp(48)
+            gravity = android.view.Gravity.CENTER
             setTextColor(0xFFFFFFFF.toInt())
             setPadding(dp(14), dp(6), dp(14), dp(6))
             Motion.pressable(this)

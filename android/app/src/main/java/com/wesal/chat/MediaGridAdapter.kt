@@ -44,18 +44,22 @@ class MediaGridAdapter(
             val root = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
+                isFocusable = true
+                contentDescription = "التقاط صورة بالكاميرا"
                 setBackgroundColor(0xFF1B1530.toInt())
                 layoutParams = RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(112)
                 )
             }
             val icon = ImageView(activity).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 setImageResource(R.drawable.ic_camera_white)
                 setColorFilter(0xFFA855F7.toInt())
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             }
             root.addView(icon)
             root.addView(TextView(activity).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 text = "الكاميرا"
                 textSize = 12f
                 setTextColor(0xFFD9D2F2.toInt())
@@ -79,6 +83,8 @@ class MediaGridAdapter(
         if (holder is MediaVH) {
             val item = items[position - if (withCameraTile) 1 else 0]
             holder.img.tag = item.id
+            holder.img.contentDescription = if (item.isVideo) "اختيار مقطع فيديو" else "اختيار صورة"
+            holder.img.isFocusable = true
             holder.img.setImageDrawable(null)
             Motion.pressable(holder.img)
             holder.img.setOnClickListener { onPick(item) }

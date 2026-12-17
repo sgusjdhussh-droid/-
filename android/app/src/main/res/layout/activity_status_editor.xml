@@ -108,8 +108,8 @@
 
         <ImageButton
             android:id="@+id/btnEditorClose"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@drawable/bg_icon_circle_dark"
             android:contentDescription="إغلاق"
             android:padding="10dp"
@@ -122,8 +122,8 @@
 
         <ImageButton
             android:id="@+id/btnEditorMusic"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginEnd="6dp"
             android:background="@drawable/bg_icon_circle_dark"
             android:contentDescription="أضف أغنية"
@@ -132,8 +132,8 @@
 
         <TextView
             android:id="@+id/btnEditorText"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginEnd="6dp"
             android:background="@drawable/bg_icon_circle_dark"
             android:contentDescription="أضف نص"
@@ -145,8 +145,8 @@
 
         <ImageButton
             android:id="@+id/btnEditorDraw"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginEnd="4dp"
             android:background="@drawable/bg_icon_circle_dark"
             android:contentDescription="ارسم على الصورة"
@@ -155,8 +155,8 @@
 
         <ImageButton
             android:id="@+id/btnEditorCrop"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@drawable/bg_icon_circle_dark"
             android:contentDescription="قص الصورة"
             android:padding="11dp"
@@ -164,8 +164,8 @@
 
         <ImageButton
             android:id="@+id/btnVideoMute"
-            android:layout_width="42dp"
-            android:layout_height="46dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginStart="4dp"
             android:background="@drawable/bg_icon_circle_dark"
             android:contentDescription="كتم صوت الفيديو الأصلي"
@@ -213,8 +213,8 @@
 
         <ImageButton
             android:id="@+id/chipPlay"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="معاينة الأغنية"
             android:padding="6dp"
@@ -222,8 +222,8 @@
 
         <ImageButton
             android:id="@+id/chipRemove"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="إزالة الأغنية"
             android:padding="7dp"
@@ -301,8 +301,8 @@
 
         <TextView
             android:id="@+id/btnCaptionSmaller"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginStart="4dp"
             android:background="@drawable/bg_icon_circle_dark"
             android:contentDescription="تصغير نص الحالة"
@@ -314,8 +314,8 @@
 
         <TextView
             android:id="@+id/btnCaptionBigger"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginStart="4dp"
             android:background="@drawable/bg_icon_circle_dark"
             android:contentDescription="تكبير نص الحالة"
@@ -344,7 +344,7 @@
             android:background="@drawable/bg_editor_audience"
             android:drawablePadding="6dp"
             android:gravity="center_vertical"
-            android:minHeight="40dp"
+            android:minHeight="48dp"
             android:paddingHorizontal="14dp"
             android:text="🌍 كل الأصدقاء"
             android:textColor="#FFFFFF"
@@ -421,7 +421,7 @@
             android:id="@+id/btnPublishRetry"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="wrap_content"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:layout_marginTop="18dp"
             android:text="↻ إعادة المحاولة"
             android:textColor="#FFFFFF"

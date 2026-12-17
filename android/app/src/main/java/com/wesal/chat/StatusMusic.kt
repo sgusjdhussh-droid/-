@@ -78,9 +78,9 @@ object StatusMusic {
 /**
  * The open/closed rule of the status music panel.
  *
- * Tapping the ♪ badge slides the player in from the top of the
- * screen; tapping it again lifts it back and stops the song. Kept as
- * a tiny pure class so the rule is unit-testable.
+ * Tapping the music badge slides the controls in from the top;
+ * closing the panel hides the controls but does not stop playback.
+ * Kept as a tiny pure class so the open/closed rule is testable.
  */
 class StatusMusicPanelState {
     var expanded: Boolean = false

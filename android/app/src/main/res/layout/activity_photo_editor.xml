@@ -20,8 +20,8 @@
 
         <ImageButton
             android:id="@+id/btnCancel"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="رجوع"
             android:padding="10dp"
@@ -39,8 +39,8 @@
 
         <ImageButton
             android:id="@+id/btnSave"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="حفظ"
             android:padding="9dp"
@@ -168,16 +168,16 @@
 
         <ImageButton
             android:id="@+id/btnSizeS"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="رفيع"
             android:src="@drawable/ic_brush_small" />
 
         <ImageButton
             android:id="@+id/btnSizeM"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginHorizontal="12dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="وسط"
@@ -185,8 +185,8 @@
 
         <ImageButton
             android:id="@+id/btnSizeL"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="تخين"
             android:src="@drawable/ic_brush_large" />
@@ -216,9 +216,11 @@
             android:textColorHint="#FF9A9A9A" />
 
         <Button
-            android:id="@+id/btnPlaceText"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+        android:id="@+id/btnPlaceText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:minWidth="48dp"
             android:layout_marginStart="8dp"
             android:background="#FF6C4CE0"
             android:text="ثبّت"

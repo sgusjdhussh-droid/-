@@ -16,8 +16,8 @@ import kotlinx.coroutines.launch
  *
  * A ♪ badge sits on the photo/video. Tapping it slides a player down
  * from the TOP of the screen (title, artist, artwork, a dancing
- * equalizer and a play/pause button); tapping it again lifts the
- * player back up and stops the song.
+ * equalizer and a play/pause button); closing it hides only the
+ * controls while the song continues playing.
  *
  * The song itself is streamed from Wesal's own music search — the
  * phone's music library is never involved.
@@ -150,22 +150,31 @@ class StatusMusicPanelController(
         if (state.expanded) {
             // Keep playback and expanded controls intact: the user can
             // still control the track from the panel after hiding the badge.
-            // Only a later explicit panel toggle stops playback.
         }
     }
 
 
-    /** The badge was tapped: show the player or put it away again. */
+    /** A badge tap opens the controls; the panel close button hides them again. */
     fun toggle() {
         if (state.toggle()) {
             showPanel()
             onPanelStateChanged?.invoke(true)
         } else {
             hidePanel()
-            AudioPlayerEngine.stopAll()
+            badge.visibility = if (track == null) View.GONE else View.VISIBLE
             syncPlayback()
             onPanelStateChanged?.invoke(false)
         }
+    }
+
+    /** Closes only the expanded controls; soundtrack playback continues. */
+    fun closePanelKeepPlayback() {
+        if (!state.expanded) return
+        state.close()
+        hidePanel()
+        badge.visibility = if (track == null) View.GONE else View.VISIBLE
+        syncPlayback()
+        onPanelStateChanged?.invoke(false)
     }
 
     fun collapse() {
@@ -220,6 +229,7 @@ class StatusMusicPanelController(
     }
 
     private fun showPanel() {
+        badge.visibility = View.GONE
         panel.visibility = View.VISIBLE
         if (!UiKit.animationsEnabled(host)) {
             panel.translationY = 0f

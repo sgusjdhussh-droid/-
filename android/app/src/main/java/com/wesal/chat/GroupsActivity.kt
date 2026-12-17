@@ -100,7 +100,7 @@ class GroupsActivity : AppCompatActivity() {
                 id = room.roomHash,
                 title = room.effectiveTitle(),
                 subtitle = buildString {
-                    if (isAdmin) append("⭐ أنت المشرف • ")
+                    if (isAdmin) append("أنت المشرف · ")
                     append(room.groupMemberCount.coerceAtLeast(2)).append(" أعضاء")
                     // A locked chat shows its lock, never its content:
                     // the groups list is outside the chat.
@@ -111,20 +111,20 @@ class GroupsActivity : AppCompatActivity() {
                     }
                 },
                 seed = room.roomHash,
-                avatarLetter = "👥",
+                avatarLetter = "م",
                 avatarB64 = store.getAvatarEntry("g:${room.roomHash}")?.second.orEmpty(),
-                actionLabel = if (isAdmin) "مشرف ⭐" else null,
+                // The role is already shown in the subtitle; avoid a second, disabled action button.
+                actionLabel = null,
                 actionEnabled = false,
-                chatLabel = "💬 فتح"
+                chatLabel = null
             )
         }
         UiKit.bindEmptyState(
             b.emptyGroups,
             R.drawable.ic_group,
             "لسه مفيش مجموعات",
-            "اعمل أول مجموعة وادعي أصحابك — الكلام كله في مكان واحد ومحدش بيشوف غيركم.",
-            "إنشاء مجموعة"
-        ) { b.btnCreateGroupTop.performClick() }
+            "اعمل أول مجموعة وادعي أصحابك — الكلام كله في مكان واحد ومحدش بيشوف غيركم."
+        )
         b.emptyGroups.root.visibility = if (groups.isEmpty()) View.VISIBLE else View.GONE
         refreshGroupAvatarCache(groups)
     }

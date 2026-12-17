@@ -25,10 +25,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The ONE place for people: my friends (+ requests + hidden), discovering
- * everyone on Wesal, and my device contacts matched on Wesal. It replaced
- * the old separate Friends / Discover screens and the contacts sheet —
- * those two screens are gone, this is the only way in.
+ * The people hub for friends, friend requests, hidden contacts, and device
+ * contacts matched on Wesal. Phone-number lookup starts from the home screen;
+ * this screen does not browse a public people directory.
  */
 class PeopleActivity : AppCompatActivity() {
 
@@ -36,8 +35,7 @@ class PeopleActivity : AppCompatActivity() {
     private lateinit var store: LocalStore
     private var navSection: String = "friends"
 
-    /** The three tabs (friends / discover / contacts) — needed by the
-     *  empty-state actions that jump straight to another tab. */
+    /** In-screen Friends and Contacts tabs, used by tab selection and empty states. */
     private lateinit var tabs: List<Pair<TextView, View>>
 
     // ---- friends tab state ----
@@ -70,10 +68,11 @@ class PeopleActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val startTab = intent.getStringExtra(EXTRA_TAB)
-        navSection = if (startTab == TAB_DISCOVER) "discover" else "friends"
+        // Phone lookup opens the new-chat flow; Friends remains the active section.
+        navSection = "friends"
         selectTab(if (startTab == TAB_CONTACTS) b.tabContactsPpl else b.tabFriendsPpl)
         BottomNav.wire(this, b.bottomNav, navSection)
-        if (startTab == TAB_DISCOVER) b.root.post { openPhoneLookup() }
+        if (startTab == TAB_PHONE_LOOKUP || startTab == TAB_DISCOVER) b.root.post { openPhoneLookup() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,9 +107,8 @@ class PeopleActivity : AppCompatActivity() {
         }
         // Public people-directory browsing is intentionally removed. A user
         // must enter a phone number to start a direct conversation.
-        Motion.pressable(b.tabDiscoverPpl)
-        b.tabDiscoverPpl.setOnClickListener { openPhoneLookup() }
-        b.discoverBox.visibility = View.GONE
+        Motion.pressable(b.tabPhoneLookupPpl)
+        b.tabPhoneLookupPpl.setOnClickListener { openPhoneLookup() }
         Motion.pressable(b.btnHiddenPeople)
         Motion.pressable(b.btnGrantContacts)
         Motion.pressable(b.btnRefreshContactsPpl)
@@ -145,7 +143,8 @@ class PeopleActivity : AppCompatActivity() {
         }
 
         val startTab = intent.getStringExtra(EXTRA_TAB)
-        navSection = if (startTab == TAB_DISCOVER) "discover" else "friends"
+        // Phone lookup opens the new-chat flow; Friends remains the active section.
+        navSection = "friends"
         when (startTab) {
             TAB_CONTACTS -> selectTab(b.tabContactsPpl)
             else -> selectTab(b.tabFriendsPpl)
@@ -158,7 +157,7 @@ class PeopleActivity : AppCompatActivity() {
             nav = b.bottomNav,
             current = navSection
         )
-        if (startTab == TAB_DISCOVER) {
+        if (startTab == TAB_PHONE_LOOKUP || startTab == TAB_DISCOVER) {
             b.root.post { openPhoneLookup() }
         }
     }
@@ -228,7 +227,7 @@ class PeopleActivity : AppCompatActivity() {
                 title = store.getCustomName(room.partnerPhoneHash).ifBlank { room.effectiveTitle() },
                 subtitle = when {
                     store.isChatLocked(room.roomHash) -> store.lockedChatPreview()
-                    room.partnerOnline -> "متصل الآن 🟢"
+                    room.partnerOnline -> "متصل الآن"
                     room.lastPreview.isNotBlank() -> room.lastPreview
                     else -> room.partnerAbout
                 },
@@ -238,7 +237,9 @@ class PeopleActivity : AppCompatActivity() {
                 seed = room.partnerPhoneHash,
                 avatarLetter = room.avatarLetter(),
                 avatarB64 = store.getAvatarEntry(room.partnerPhoneHash)?.second.orEmpty(),
-                actionLabel = null
+                actionLabel = null,
+                // The whole row already opens the conversation; don't repeat that action as a button.
+                chatLabel = null
             )
         }
         friendsAdapter.rows = rows
@@ -268,7 +269,7 @@ class PeopleActivity : AppCompatActivity() {
             },
             System.currentTimeMillis()
         )
-        return "💞 ${result.score}% — ${result.label()}"
+        return "${result.score}% — ${result.label()}"
     }
 
     private fun loadRequests() {
@@ -348,7 +349,7 @@ class PeopleActivity : AppCompatActivity() {
             text = "قبول"
             textSize = 12f
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(38)
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)
             ).apply { marginStart = dp(6) }
             setOnClickListener { respondRequest(req, accept = true) }
         })
@@ -356,7 +357,7 @@ class PeopleActivity : AppCompatActivity() {
             text = "تجاهل"
             textSize = 12f
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(38)
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)
             ).apply { marginStart = dp(6) }
             setOnClickListener { respondRequest(req, accept = false) }
         })
@@ -405,7 +406,7 @@ class PeopleActivity : AppCompatActivity() {
 
     private fun promptHiddenPeople() {
         if (!store.isAppLockEnabled()) {
-            Toast.makeText(this, "فعّل قفل التطبيق الأول من الإعدادات عشان المخفيين يبقوا برمز سري 🔒", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "فعّل قفل التطبيق من الإعدادات لحماية قائمة الأشخاص المخفيين برمز سري", Toast.LENGTH_LONG).show()
             return
         }
         val input = android.widget.EditText(this).apply {
@@ -419,12 +420,12 @@ class PeopleActivity : AppCompatActivity() {
             addView(input)
         }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("🔒 المخفيين")
+            .setTitle("الأشخاص المخفيون")
             .setView(container)
             .setPositiveButton("فتح") { _, _ ->
                 val pin = input.text?.toString()?.trim().orEmpty()
                 if (store.verifyAppLockPin(pin)) showHiddenPeople()
-                else Toast.makeText(this, "الرمز غلط ❌", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, "الرمز غير صحيح", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("إلغاء", null)
             .show()
@@ -435,7 +436,7 @@ class PeopleActivity : AppCompatActivity() {
         val rooms = store.getRooms()
             .filter { !it.isGroup && hidden.contains(it.partnerPhoneHash) }
         if (rooms.isEmpty()) {
-            Toast.makeText(this, "مفيش حد مخفي دلوقتي", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "لا يوجد أشخاص مخفيون حاليًا", Toast.LENGTH_SHORT).show()
             return
         }
         val labels = rooms.map { room ->
@@ -443,11 +444,11 @@ class PeopleActivity : AppCompatActivity() {
             custom.ifBlank { room.effectiveTitle() }
         }.toTypedArray()
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("🙈 المخفيين — اضغط على أي حد لإظهاره")
+            .setTitle("الأشخاص المخفيون — اضغط على اسم لإظهاره")
             .setItems(labels) { _, which ->
                 store.setHiddenContact(rooms[which].partnerPhoneHash, false)
                 renderFriends()
-                Toast.makeText(this, "رجع يظهر ✅", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "أُعيد إظهاره في القائمة", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("إغلاق", null)
             .show()
@@ -482,7 +483,7 @@ class PeopleActivity : AppCompatActivity() {
         val granted = hasContactsPermission()
         b.btnGrantContacts.visibility = if (granted) View.GONE else View.VISIBLE
         if (!granted) {
-            b.tvContactsState.text = "محتاجين إذن جهات الاتصال عشان نلاقي مين من صحابك على وصال. المطابقة بتحصل بالهاش على جهازك — أرقامك الخام مش بتطلع بره 🔒"
+            b.tvContactsState.text = "نحتاج إلى إذن جهات الاتصال للعثور على أصدقائك على وصال. تتم مطابقة الأرقام محليًا باستخدام التجزئة، ولا تغادر أرقامك الخام الجهاز."
         }
     }
 
@@ -535,7 +536,7 @@ class PeopleActivity : AppCompatActivity() {
                     store.saveContactNames(contactMatches.associate { it.user.phoneHash to it.localContactName })
                     store.saveFriendSuggestions(contactMatches)
                     store.setLastContactsSyncMs(System.currentTimeMillis())
-                    b.tvContactsState.text = "لاقينا ${contactMatches.size} من جهات اتصالك على وصال 🎉 دوس على أي حد وكلّمه:"
+                    b.tvContactsState.text = "عُثر على ${contactMatches.size} من جهات اتصالك على وصال. اضغط على أي اسم لبدء محادثة:"
                     for (match in contactMatches) {
                         val view = layoutInflater.inflate(R.layout.item_contact_match, b.contactsListPpl, false)
                         val displayName = match.localContactName.ifBlank { match.user.displayName }
@@ -547,6 +548,8 @@ class PeopleActivity : AppCompatActivity() {
                             CryptoManager.formatPhonePretty(match.user.phoneDisplay)
                         view.findViewById<TextView>(R.id.tvContactStatus).text =
                             if (match.user.isOnline) "متصل الآن" else "غير متصل"
+                        view.isFocusable = true
+                        view.contentDescription = "فتح محادثة مع $displayName، ${CryptoManager.formatPhonePretty(match.user.phoneDisplay)}"
                         view.setOnClickListener { openDm(match.user, displayName) }
                         b.contactsListPpl.addView(view)
                     }
@@ -575,7 +578,7 @@ class PeopleActivity : AppCompatActivity() {
                 DmLauncher.lastErrorCode = null
                 DmLauncher.showPrivateBlock(this@PeopleActivity, store, user)
             } else {
-                Toast.makeText(this@PeopleActivity, "تعذر فتح المحادثة — اتأكد من الإنترنت", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@PeopleActivity, "تعذر فتح المحادثة — تحقق من اتصالك بالإنترنت", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -590,10 +593,10 @@ class PeopleActivity : AppCompatActivity() {
             .setTitle(name)
             .setItems(
                 arrayOf(
-                    "💬 افتح المحادثة",
-                    "🗑 إزالة الصداقة نهائيًا",
-                    "🙈 إخفاء من القائمة",
-                    "🚫 حظر الاتصال"
+                    "فتح المحادثة",
+                    "إزالة الصداقة نهائيًا",
+                    "إخفاء من القائمة",
+                    "حظر الاتصال"
                 )
             ) { _, which ->
                 when (which) {
@@ -602,7 +605,7 @@ class PeopleActivity : AppCompatActivity() {
                     2 -> {
                         store.setHiddenContact(row.id, true)
                         renderFriends()
-                        Toast.makeText(this, "اتخفت من القائمة 🙈", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "أُخفي من القائمة", Toast.LENGTH_SHORT).show()
                     }
                     3 -> confirmBlockFriend(row)
                 }
@@ -614,9 +617,9 @@ class PeopleActivity : AppCompatActivity() {
     /** The removal of a friend — for good, on the server and here. */
     private fun confirmRemoveFriend(row: PersonRow) {
         MaterialAlertDialogBuilder(this)
-            .setTitle("🗑 إزالة ${row.title}")
+            .setTitle("إزالة ${row.title}")
             .setMessage(
-                "الصداقة هتتشال نهائيًا. مش هيبان في أصدقائك تاني، ومش هيقدر يبعتلك طلب صداقة من غير ما تقبله — حتى لو نسيت الرقم؟ لو عايز تمنعه من الوصول ليك خالص، استخدم «حظر الاتصال» بدل الحذف."
+                "ستُزال الصداقة نهائيًا ولن يظهر هذا الشخص ضمن أصدقائك. إذا أردت منعه من التواصل معك، استخدم «حظر الاتصال» بدلًا من الإزالة."
             )
             .setPositiveButton("إزالة نهائي") { _, _ -> removeFriendNow(row.id) }
             .setNegativeButton("إلغاء", null)
@@ -641,7 +644,7 @@ class PeopleActivity : AppCompatActivity() {
             Toast.makeText(
                 this@PeopleActivity,
                 if (remote is ApiResult.Success) {
-                    "اتشال ${rowTitle(phoneHash)} نهائيًا 🗑"
+                    "أُزيل ${rowTitle(phoneHash)} نهائيًا"
                 } else {
                     "اتشال من قوائمك — والسيرفر هيتحدّث أول ما يوصلك نت"
                 },
@@ -656,7 +659,7 @@ class PeopleActivity : AppCompatActivity() {
     /** The block of a friend: he may not talk to me any more. */
     private fun confirmBlockFriend(row: PersonRow) {
         MaterialAlertDialogBuilder(this)
-            .setTitle("🚫 حظر ${row.title}")
+            .setTitle("حظر ${row.title}")
             .setMessage("مش هيقدر يبعتلك ولا يرد عليك. وتقدر ترفع الحظر وقت ما تحب.")
             .setPositiveButton("حظر") { _, _ ->
                 lifecycleScope.launch {
@@ -669,7 +672,7 @@ class PeopleActivity : AppCompatActivity() {
                     store.addRemovedFriend(row.id)
                     store.setHiddenContact(row.id, true)
                     renderFriends()
-                    Toast.makeText(this@PeopleActivity, "اتحظر 🚫", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@PeopleActivity, "تم حظر جهة الاتصال", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("إلغاء", null)
@@ -681,6 +684,8 @@ class PeopleActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_TAB = "people_tab"
         const val TAB_FRIENDS = "friends"
+        const val TAB_PHONE_LOOKUP = "phone_lookup"
+        /** Legacy route name retained; it now opens phone-number lookup. */
         const val TAB_DISCOVER = "discover"
         const val TAB_CONTACTS = "contacts"
 

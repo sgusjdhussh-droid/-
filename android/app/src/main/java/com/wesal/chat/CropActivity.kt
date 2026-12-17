@@ -120,6 +120,7 @@ class CropActivity : AppCompatActivity() {
             val btn = Button(this).apply {
                 text = shape.label
                 textSize = 12.5f
+                minHeight = (48 * resources.displayMetrics.density).toInt()
                 isAllCaps = false
                 setTextColor(0xFFFFFFFF.toInt())
                 setBackgroundResource(R.drawable.bg_card)

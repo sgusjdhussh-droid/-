@@ -82,7 +82,7 @@ object UiKit {
     fun avatarGradient(tv: TextView, seed: String) {
         val base = LocalStore.avatarColorFor(seed)
         val bg = (tv.background?.mutate() as? GradientDrawable) ?: return
-        bg.colors = intArrayOf(shade(base, 1.18f), shade(base, 0.78f))
+        bg.colors = intArrayOf(shade(base, 0.82f), shade(base, 0.62f))
         bg.orientation = GradientDrawable.Orientation.TL_BR
         tv.background = bg
     }

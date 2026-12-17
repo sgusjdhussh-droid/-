@@ -20,14 +20,7 @@
     android:orientation="vertical">
 
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:minHeight="62dp"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingTop="16dp"
-        android:paddingBottom="8dp">
+        style="@style/Widget.Wesal.TopAppBar">
 
         <ImageButton
             android:id="@+id/btnStatusesBack"
@@ -44,27 +37,27 @@
             android:textSize="20sp"
             android:textStyle="bold" />
 
-        <com.google.android.material.button.MaterialButton
+        <ImageButton
             android:id="@+id/btnStatusRingColors"
-            style="@style/Widget.Wesal.Button.Quiet"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:layout_marginEnd="6dp"
-            android:text="🎨" />
+            style="@style/Widget.Wesal.IconButton"
+            android:layout_marginEnd="2dp"
+            android:contentDescription="ألوان إطار الحالة"
+            android:src="@drawable/ic_palette"
+            app:tint="@color/brand_primary" />
 
-        <com.google.android.material.button.MaterialButton
+        <ImageButton
             android:id="@+id/btnStatusArchive"
-            style="@style/Widget.Wesal.Button.Quiet"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:layout_marginEnd="6dp"
-            android:text="📦" />
+            style="@style/Widget.Wesal.IconButton"
+            android:layout_marginEnd="2dp"
+            android:contentDescription="أرشيف الحالات"
+            android:src="@drawable/ic_archive"
+            app:tint="@color/brand_primary" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnAddStatusTop"
             style="@style/Widget.Wesal.Button.Quiet"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:text="＋ حالتك" />
     </LinearLayout>
 
@@ -83,8 +76,7 @@
         android:clipToPadding="false"
         android:paddingBottom="16dp" />
 
-    <!-- The same bottom bar of the home screen: one button in the
-         middle, three on the right and three on the left. -->
+    <!-- Shared four-section navigation bar. -->
     <include
         android:id="@+id/bottomNav"
         layout="@layout/view_bottom_nav"

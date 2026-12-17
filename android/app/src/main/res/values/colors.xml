@@ -28,6 +28,8 @@
     <color name="bg_banner">#F0EAFB</color>
 
     <color name="divider">#E4DEF2</color>
+    <color name="settings_tab_text">#6D28D9</color>
+    <color name="settings_tab_background">#EDE9FE</color>
 
     <color name="bubble_out_start">#7C3AED</color>
     <color name="bubble_out_end">#9333EA</color>
@@ -38,23 +40,29 @@
     <color name="bubble_highlight">#407C3AED</color>
 
     <color name="text_primary">#1D1830</color>
-    <color name="text_secondary">#6F6884</color>
+    <color name="text_secondary">#68617C</color>
     <color name="text_on_bubble_out">#FFFFFF</color>
-    <color name="text_on_bubble_out_meta">#E4DBFB</color>
+    <color name="text_on_bubble_out_meta">#F2EDFF</color>
+    <color name="status_danger_outgoing">#FFF0F0</color>
+    <color name="text_on_pink_badge">#20133F</color>
+    <color name="text_on_brand_soft">#4C1D95</color>
     <color name="text_on_bubble_in">#1D1830</color>
     <color name="text_on_bubble_in_meta">#6F6884</color>
 
-    <color name="status_online">#22B573</color>
+    <color name="status_online">#187F50</color>
     <color name="status_typing">#7C3AED</color>
     <!-- Paper & Ink presence: typing pulse is burnt orange, never ink. -->
     <color name="pulse_typing">#CC6B1E</color>
     <color name="pulse_away">#9A93A8</color>
     <!-- The ink blot itself: deep ink blue. -->
     <color name="ink_blue">#26324B</color>
-    <color name="status_read">#53BDEB</color>
+    <color name="status_read">#146F97</color>
+    <color name="status_read_outgoing">#D9F4FF</color>
     <color name="status_warn">#D97706</color>
+    <color name="status_warn_text">#9A4D00</color>
     <color name="bg_warn">#FEF3C7</color>
     <color name="status_danger">#DC2626</color>
+    <color name="status_danger_on_warn">#B91C1C</color>
     <color name="status_recording">#EF4444</color>
 
     <color name="system_bar_bg">#FFFFFF</color>

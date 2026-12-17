@@ -15,8 +15,8 @@
 
         <ImageButton
             android:id="@+id/btnBack"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="رجوع"
             android:src="@drawable/ic_back"
@@ -36,7 +36,7 @@
             android:id="@+id/btnCopyReport"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:text="📋 انسخ"
             android:textColor="@color/brand_primary"
             android:textSize="13sp" />
@@ -45,7 +45,7 @@
             android:id="@+id/btnRefresh"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="48dp"
             android:text="🔄 تحديث"
             android:textColor="@color/brand_primary"
             android:textSize="13sp" />

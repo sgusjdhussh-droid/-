@@ -84,13 +84,13 @@
                 android:textAppearance="@style/TextAppearance.Wesal.Title" />
 
             <!-- The pin of a conversation that stays at the top. -->
-            <TextView
+            <ImageView
                 android:id="@+id/tvPinned"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
                 android:layout_marginStart="6dp"
-                android:text="📌"
-                android:textSize="11sp"
+                android:contentDescription="محادثة مثبّتة"
+                android:src="@drawable/ic_pin"
                 android:visibility="gone" />
 
             <TextView
@@ -128,7 +128,7 @@
                 android:gravity="center"
                 android:minWidth="20dp"
                 android:paddingHorizontal="6dp"
-                android:textColor="@color/brand_on_primary"
+                android:textColor="@color/text_on_pink_badge"
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:visibility="gone" />

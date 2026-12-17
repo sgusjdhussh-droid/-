@@ -80,8 +80,8 @@
 
         <TextView
             android:id="@+id/btnCamFlash"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginEnd="8dp"
             android:background="@drawable/bg_camera_control_circle"
             android:contentDescription="فلاش أمامي أو كشاف خلفي"
@@ -92,8 +92,8 @@
 
         <TextView
             android:id="@+id/btnCamFlip"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@drawable/bg_camera_control_circle"
             android:contentDescription="تبديل الكاميرا"
             android:gravity="center"

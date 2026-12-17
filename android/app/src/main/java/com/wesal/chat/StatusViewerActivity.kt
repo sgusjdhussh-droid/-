@@ -28,8 +28,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Full-screen status viewer: progress segments, auto-advance, side ⋮ menu
- * (no close button), likes, view counts/viewers, and DM replies.
+ * Full-screen status viewer: progress segments, auto-advance, close/menu controls,
+ * reactions, view counts/viewers, and DM replies.
  */
 class StatusViewerActivity : AppCompatActivity() {
 
@@ -41,6 +41,7 @@ class StatusViewerActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var progressAnimator: ValueAnimator? = null
     private var statusVideoPlayer: ExoPlayer? = null
+    private var playbackListener: AudioPlayerEngine.Listener? = null
     private var segmentFills: List<View> = emptyList()
 
     private val advanceRunnable = Runnable { next() }
@@ -125,12 +126,13 @@ class StatusViewerActivity : AppCompatActivity() {
             progressView = b.musicProgress,
             btnHide = b.btnMusicHide
         )
-        // Tapping the ♪ badge opens the player from the top; tapping it
-        // again puts it away and stops the song. The badge can also be
-        // dragged out of the way, and the ✕ hides it for good.
+        // Tapping the music badge opens the controls; closing the panel keeps
+        // playback going. Viewers cannot remove the status owner's badge.
         b.statusMusicBadge.setOnClickListener { musicPanel.toggle() }
         musicPanel.installMovableBadge()
-        b.btnMusicHide.setOnClickListener { musicPanel.hideBadge() }
+        b.btnMusicPanelClose.setOnClickListener { musicPanel.closePanelKeepPlayback() }
+        // Hiding/editing the music sticker belongs to the editor; viewers only play it.
+        b.btnMusicHide.visibility = View.GONE
         b.btnMusicPlay.setOnClickListener { musicPanel.togglePlayback() }
         musicPanel.onPanelStateChanged = { expanded ->
             // While the player is open the status waits: the song, not
@@ -138,11 +140,18 @@ class StatusViewerActivity : AppCompatActivity() {
             if (expanded) pauseAutoAdvance() else resumeAutoAdvance()
         }
 
-        AudioPlayerEngine.listener = object : AudioPlayerEngine.Listener {
+        b.voiceStatusBars.barColor = android.graphics.Color.WHITE
+        playbackListener = object : AudioPlayerEngine.Listener {
             override fun onPlaybackChanged() {
                 musicPanel.syncPlayback()
+                val voiceKey = owner?.items?.getOrNull(index)?.post?.id?.let { "voice_$it" }
+                val voicePlaying = voiceKey != null && AudioPlayerEngine.isCurrent(voiceKey) && AudioPlayerEngine.playing
+                b.voiceStatusBars.animating = voicePlaying
+                b.btnVoicePlay.setImageResource(if (voicePlaying) R.drawable.ic_pause else R.drawable.ic_play)
+                b.btnVoicePlay.contentDescription = if (voicePlaying) "إيقاف التسجيل مؤقتًا" else "تشغيل الحالة الصوتية"
             }
         }
+        AudioPlayerEngine.listener = playbackListener
 
         if (!current.mine) {
             val latestVisibleStatusId = current.items.maxOfOrNull { it.post.id } ?: 0L
@@ -154,6 +163,7 @@ class StatusViewerActivity : AppCompatActivity() {
         b.zoneNext.setOnClickListener { next() }
         b.zonePrev.setOnClickListener { prev() }
         b.btnStatusMenu.setOnClickListener { showStatusMenu() }
+        b.btnStatusClose.setOnClickListener { finish() }
         b.btnStatusLike.setOnClickListener { toggleLike() }
         b.btnStatusReply.setOnClickListener { replyToStatus() }
         b.tvStatusViews.setOnClickListener { if (current.mine) showViewers() }
@@ -243,7 +253,7 @@ class StatusViewerActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         for (i in 0 until count) {
             val seg = FrameLayout(this).apply {
-                layoutParams = LinearLayout.LayoutParams(0, (3.5f * density).toInt(), 1f).apply {
+                layoutParams = LinearLayout.LayoutParams(0, (2f * density).toInt(), 1f).apply {
                     marginStart = if (i == 0) 0 else (4 * density).toInt()
                 }
                 setBackgroundColor(0x55FFFFFF)
@@ -293,14 +303,17 @@ class StatusViewerActivity : AppCompatActivity() {
         b.tvStatusCaption.visibility = View.GONE
         b.videoOverlayLayer.removeAllViews()
         b.videoOverlayLayer.visibility = View.GONE
+        b.voiceStatusBars.animating = false
+        b.voiceStatusBars.visibility = View.GONE
         b.btnVoicePlay.visibility = View.GONE
+        b.btnVoicePlay.setImageResource(R.drawable.ic_play)
 
         applySocial(bundle)
         recordView(bundle)
 
         // Only WHEN it was posted — the lifetime is the server's
         // business, the user does not need a countdown.
-        b.tvViewerTime.text = "📅 ${TimeFormatter.formatRoomListTime(bundle.post.createdAtMs)}"
+        b.tvViewerTime.text = TimeFormatter.formatRoomListTime(bundle.post.createdAtMs)
         // The song of this status (if any) rides with the media.
         musicPanel.bind(content, "status_" + bundle.post.id)
         // A status that carries a song IS a music clip: it starts
@@ -382,8 +395,10 @@ class StatusViewerActivity : AppCompatActivity() {
             "voice" -> {
                 b.bgStatusGradient.visibility = View.VISIBLE
                 b.tvStatusText.visibility = View.VISIBLE
-                b.tvStatusText.text = content.text.ifBlank { "🎤" }
+                b.tvStatusText.text = content.text.ifBlank { "تسجيل صوتي" }
+                b.voiceStatusBars.visibility = View.VISIBLE
                 b.btnVoicePlay.visibility = View.VISIBLE
+                b.btnVoicePlay.contentDescription = "تشغيل الحالة الصوتية"
                 b.btnVoicePlay.setOnClickListener { playVoice(bundle) }
                 // The clip decides how long the status stays.
                 val seconds = content.durationSec.coerceIn(3, AppConfig.MAX_VOICE_SECONDS)
@@ -391,8 +406,8 @@ class StatusViewerActivity : AppCompatActivity() {
             }
             "music" -> {
                 b.bgStatusGradient.visibility = View.VISIBLE
-                b.tvStatusText.visibility = View.VISIBLE
-                b.tvStatusText.text = content.text.ifBlank { "🎵" }
+                // Track metadata is shown by the single draggable music badge, not duplicated at center.
+                b.tvStatusText.visibility = View.GONE
                 startProgress(StatusMusic.dwellMs(content))
             }
             else -> {
@@ -406,6 +421,11 @@ class StatusViewerActivity : AppCompatActivity() {
 
     /** Plays the clip of a voice status inside the viewer. */
     private fun playVoice(bundle: StatusBundle) {
+        val key = "voice_" + bundle.post.id
+        if (AudioPlayerEngine.isCurrent(key)) {
+            AudioPlayerEngine.togglePause()
+            return
+        }
         val content = bundle.content
         if (content.mediaBase64.isBlank()) {
             Toast.makeText(this, "مفيش تسجيل في الحالة", Toast.LENGTH_SHORT).show()
@@ -420,7 +440,7 @@ class StatusViewerActivity : AppCompatActivity() {
             Toast.makeText(this, "تعذر تشغيل التسجيل", Toast.LENGTH_SHORT).show()
             return
         }
-        AudioPlayerEngine.playBytes("voice_" + bundle.post.id, bytes, "m4a")
+        AudioPlayerEngine.playBytes(key, bytes, "m4a")
     }
 
     private fun startProgress(durationMs: Long, exactDuration: Boolean = false) {
@@ -518,14 +538,16 @@ class StatusViewerActivity : AppCompatActivity() {
         val social = socialById[bundle.post.id]
         val liked = social?.likedByMe == true
         val likes = social?.likes ?: 0
-        b.btnStatusLike.text = if (liked) "❤️ $likes" else "🤍 لايك" + if (likes > 0) " $likes" else ""
+        b.btnStatusLike.visibility = if (current.mine) View.GONE else View.VISIBLE
+        b.btnStatusLike.text = if (liked) "إعجاب · $likes" else "إعجاب${if (likes > 0) " · $likes" else ""}"
         if (current.mine) {
             b.tvStatusViews.visibility = View.VISIBLE
-            b.tvStatusViews.text = "👁 ${social?.views ?: 0}   ❤️ ${social?.likes ?: 0}"
+            b.tvStatusViews.text = "${social?.views ?: 0} مشاهدة · ${social?.likes ?: 0} إعجاب"
         } else {
             b.tvStatusViews.visibility = View.GONE
         }
-        b.btnStatusReply.text = if (current.mine) "💬 الردود" else "💬 رد"
+        b.btnStatusReply.visibility = if (current.mine) View.GONE else View.VISIBLE
+        b.btnStatusReply.text = "رد"
     }
 
     /**
@@ -594,7 +616,7 @@ class StatusViewerActivity : AppCompatActivity() {
         // Your own status is not one of your fans: the server refuses
         // it too (`own_status`), and here the heart simply never pops.
         if (current.mine) {
-            Toast.makeText(this, "لايع على حالتك بنفسك 🙂", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "لا يمكنك الإعجاب بحالتك أنت", Toast.LENGTH_SHORT).show()
             return
         }
         // optimistic heart pop + floating hearts (the pamper moment)
@@ -609,7 +631,7 @@ class StatusViewerActivity : AppCompatActivity() {
                 )
                 applySocial(bundle)
             } else if (res is ApiResult.Error && res.code == "own_status") {
-                Toast.makeText(this@StatusViewerActivity, "لايع على حالتك بنفسك 🙂", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@StatusViewerActivity, "لا يمكنك الإعجاب بحالتك أنت", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -618,14 +640,15 @@ class StatusViewerActivity : AppCompatActivity() {
         if (!UiKit.animationsEnabled(this)) return
         val density = resources.displayMetrics.density
         repeat(5) { i ->
-            val heart = TextView(this).apply {
-                text = if (i % 2 == 0) "❤️" else "💜"
-                textSize = 18f + i * 2f
+            val heart = android.widget.ImageView(this).apply {
+                setImageResource(R.drawable.ic_heart)
+                setColorFilter(if (i % 2 == 0) 0xFFE85D75.toInt() else 0xFF9B5DE5.toInt())
                 alpha = 0.95f
             }
+            val iconSize = ((20 + i * 3) * density).toInt()
             val lp = android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+                iconSize,
+                iconSize
             ).apply {
                 gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
                 bottomMargin = (86 * density).toInt()
@@ -652,7 +675,7 @@ class StatusViewerActivity : AppCompatActivity() {
         }
         val bundle = current.items.getOrNull(index)
         val snippet = bundle?.content?.text?.take(60).orEmpty()
-        val draft = if (snippet.isNotBlank()) "↩️ ردًا على حالتك: «$snippet»\n" else "↩️ ردًا على حالتك: "
+        val draft = if (snippet.isNotBlank()) "ردًا على حالتك: «$snippet»\n" else "ردًا على حالتك: "
         val target = PhoneUser(
             phoneHash = current.ownerHash,
             phoneDisplay = "",
@@ -769,11 +792,11 @@ class StatusViewerActivity : AppCompatActivity() {
             row.addView(texts)
             column.addView(row)
         }
-        sectionTitle("👁 شافوها (${social?.views ?: 0})")
+        sectionTitle("المشاهدات · ${social?.views ?: 0}")
         if (viewers.isEmpty()) {
             column.addView(TextView(this).apply { text = "لسه محدش شاف الحالة دي"; textSize = 13f })
         } else viewers.forEach { personRow(it) }
-        sectionTitle("❤️ عملوا لايك (${social?.likes ?: 0})")
+        sectionTitle("الإعجابات · ${social?.likes ?: 0}")
         if (likers.isEmpty()) {
             column.addView(TextView(this).apply { text = "لسه مفيش لايكات"; textSize = 13f })
         } else likers.forEach { personRow(it) }
@@ -789,7 +812,11 @@ class StatusViewerActivity : AppCompatActivity() {
         if (missing.isNotEmpty()) {
             lifecycleScope.launch {
                 val av = SupabaseApi.getAvatars(store.getMyPhoneHash(), store.getAuthTokenHash(), missing)
-                if (av is ApiResult.Success) for (info in av.data) store.putAvatarEntry(info.phoneHash, info.avatarVer, info.avatarB64)
+                if (av is ApiResult.Success) {
+                    for (info in av.data) {
+                        store.putAvatarEntry(info.phoneHash, info.avatarVer, info.avatarB64)
+                    }
+                }
             }
         }
         loadSocial(current)
@@ -797,27 +824,56 @@ class StatusViewerActivity : AppCompatActivity() {
 
     private fun showStatusMenu() {
         val current = owner ?: return
-        val popup = android.widget.PopupMenu(this, b.btnStatusMenu)
-        if (current.mine) {
-            popup.menu.add(0, 1, 0, "👁 مين شاف حالتي واللايكات")
-            popup.menu.add(0, 5, 1, "📤 ابعت الحالة لصاحب")
-            popup.menu.add(0, 2, 2, "🗑 حذف الحالة")
-        } else {
-            popup.menu.add(0, 3, 0, "❤️ لايك")
-            popup.menu.add(0, 4, 1, "💬 رد على الحالة")
-            popup.menu.add(0, 5, 2, "📤 ابعت الحالة لصاحب")
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(18))
+            setBackgroundColor(ContextCompat.getColor(this@StatusViewerActivity, R.color.bg_surface))
         }
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> showViewers()
-                2 -> deleteCurrent()
-                3 -> toggleLike()
-                4 -> replyToStatus()
-                5 -> shareStatusToPerson()
+        val actions = if (current.mine) listOf(
+            Triple(R.drawable.ic_visibility, "المشاهدات والإعجابات") { showViewers() },
+            Triple(R.drawable.ic_share, "مشاركة الحالة") { shareStatusToPerson() },
+            Triple(R.drawable.ic_delete, "حذف الحالة") { deleteCurrent() }
+        ) else listOf(
+            Triple(R.drawable.ic_heart, "إعجاب") { toggleLike() },
+            Triple(R.drawable.ic_reply, "الرد على الحالة") { replyToStatus() },
+            Triple(R.drawable.ic_share, "مشاركة الحالة") { shareStatusToPerson() }
+        )
+        actions.forEachIndexed { index, action ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                minimumHeight = dp(50)
+                setPadding(dp(8), 0, dp(8), 0)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    dialog.dismiss()
+                    action.third()
+                }
             }
-            true
+            val icon = android.widget.ImageView(this).apply {
+                setImageResource(action.first)
+                setColorFilter(if (current.mine && index == actions.lastIndex) 0xFFE04F5F.toInt() else 0xFF8B5CF6.toInt())
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+            }
+            row.addView(icon)
+            row.addView(TextView(this).apply {
+                text = action.second
+                textSize = 15f
+                setTextColor(if (current.mine && index == actions.lastIndex) 0xFFE04F5F.toInt() else ContextCompat.getColor(this@StatusViewerActivity, R.color.text_primary))
+                setPadding(dp(14), 0, 0, 0)
+            })
+            content.addView(row)
+            if (current.mine && index == 1) {
+                content.addView(View(this).apply {
+                    setBackgroundColor(0x22333333)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+                })
+            }
         }
-        popup.show()
+        dialog.setContentView(content)
+        dialog.show()
     }
 
     private fun deleteCurrent() {
@@ -826,7 +882,7 @@ class StatusViewerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val res = SupabaseApi.deleteStatus(store.getMyPhoneHash(), store.getAuthTokenHash(), bundle.post.id)
             if (res is ApiResult.Success) {
-                Toast.makeText(this@StatusViewerActivity, "تم حذف الحالة ✓", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@StatusViewerActivity, "تم حذف الحالة", Toast.LENGTH_SHORT).show()
                 val remaining = current.items.filterIndexed { i, _ -> i != index }
                 if (remaining.isEmpty()) {
                     StatusRepository.owners = StatusRepository.owners.filter { it.ownerHash != current.ownerHash }
@@ -872,6 +928,8 @@ class StatusViewerActivity : AppCompatActivity() {
         handler.removeCallbacks(syncStatusMusic)
         progressAnimator?.cancel()
         if (::musicPanel.isInitialized) musicPanel.collapse()
+        if (AudioPlayerEngine.listener === playbackListener) AudioPlayerEngine.listener = null
+        playbackListener = null
         b.vvStatus.player = null
         statusVideoPlayer?.release()
         statusVideoPlayer = null

@@ -251,6 +251,7 @@ class DigestActivity : AppCompatActivity() {
             ).apply {
                 text = "افتح المحادثة"
                 textSize = 12.5f
+                minHeight = dp(48)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT

@@ -108,7 +108,7 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnAiPickModel"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:layout_marginTop="10dp"
             android:text="تغيير النموذج"
             android:textColor="@color/brand_on_primary"
@@ -147,7 +147,7 @@
             android:id="@+id/btnAiRefreshModels"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_marginTop="8dp"
             android:text="تحديث الحالة"
             android:textColor="@color/brand_primary"

@@ -48,6 +48,7 @@ object StatusMusicPicker {
         // moment the first letter is typed.
         val goBtn = MaterialButton(activity).apply {
             text = "🎧 بحث Wesal"
+            minHeight = dp(48)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { marginStart = dp(8) }
@@ -114,9 +115,12 @@ object StatusMusicPicker {
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                isFocusable = true
+                contentDescription = "اختيار الأغنية ${track.title}${track.artist.takeIf { it.isNotBlank() }?.let { "، $it" }.orEmpty()}"
                 setPadding(dp(4), dp(6), dp(4), dp(6))
             }
             val art = ImageView(activity).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 setBackgroundResource(R.drawable.bg_music_art_circle)
@@ -162,16 +166,19 @@ object StatusMusicPicker {
                 setImageResource(R.drawable.ic_play)
                 background = null
                 setColorFilter(0xFF6D28D9.toInt())
-                contentDescription = "استمع للمعاينة"
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                contentDescription = "تشغيل معاينة ${track.title}"
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
             }
             previewBtn.setOnClickListener {
                 if (AudioPlayerEngine.isCurrent(previewKey) && AudioPlayerEngine.playing) {
                     AudioPlayerEngine.togglePause()
                     previewBtn.setImageResource(R.drawable.ic_play)
+                    previewBtn.contentDescription = "تشغيل معاينة ${track.title}"
                 } else {
                     AudioPlayerEngine.playUrl(previewKey, track.previewUrl)
                     previewBtn.setImageResource(R.drawable.ic_pause)
+                    previewBtn.contentDescription = "إيقاف معاينة ${track.title} مؤقتًا"
                 }
             }
             row.addView(previewBtn)
@@ -182,12 +189,18 @@ object StatusMusicPicker {
                 text = if (store?.getFavoriteTracks()?.any { it.trackId == track.trackId } == true) "⭐" else "☆"
                 textSize = 19f
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-                contentDescription = "المفضلة"
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                isFocusable = true
+                contentDescription = if (store?.getFavoriteTracks()?.any { it.trackId == track.trackId } == true) {
+                    "إزالة ${track.title} من المفضلة"
+                } else {
+                    "إضافة ${track.title} إلى المفضلة"
+                }
                 setOnClickListener {
                     val now = !(store?.getFavoriteTracks()?.any { it.trackId == track.trackId } == true)
                     store?.setFavoriteTrack(track, now)
                     text = if (now) "⭐" else "☆"
+                    contentDescription = if (now) "إزالة ${track.title} من المفضلة" else "إضافة ${track.title} إلى المفضلة"
                     refreshSaved()
                 }
             }
@@ -206,9 +219,13 @@ object StatusMusicPicker {
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(48)
+                isFocusable = true
+                contentDescription = "اختيار الأغنية ${track.title}${track.artist.takeIf { it.isNotBlank() }?.let { "، $it" }.orEmpty()}"
                 setPadding(dp(2), dp(4), dp(2), dp(4))
             }
             val art = ImageView(activity).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 setBackgroundResource(R.drawable.bg_music_art_circle)

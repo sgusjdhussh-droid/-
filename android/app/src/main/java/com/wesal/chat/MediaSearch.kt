@@ -94,7 +94,10 @@ object GifPicker {
             hint = "دور على GIF مضحك 😂"
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val goBtn = MaterialButton(activity).apply { text = "بحث" }
+        val goBtn = MaterialButton(activity).apply {
+            text = "بحث"
+            minHeight = dp(48)
+        }
         searchRow.addView(input)
         searchRow.addView(goBtn)
         root.addView(searchRow)
@@ -220,7 +223,10 @@ object MusicPicker {
             hint = "اسم أغنية أو مطرب 🎵"
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val goBtn = MaterialButton(activity).apply { text = "بحث" }
+        val goBtn = MaterialButton(activity).apply {
+            text = "بحث"
+            minHeight = dp(48)
+        }
         searchRow.addView(input)
         searchRow.addView(goBtn)
         root.addView(searchRow)
@@ -249,6 +255,7 @@ object MusicPicker {
                     results.addView(TextView(activity).apply {
                         text = "🎵 ${track.name}\n${track.artist}"
                         textSize = 14f
+                        minHeight = dp(48)
                         setPadding(dp(8), dp(10), dp(8), dp(10))
                         Motion.ripple(this)
                         setOnClickListener {

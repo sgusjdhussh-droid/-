@@ -71,7 +71,7 @@
             android:layout_height="38dp"
             android:background="@drawable/bg_avatar_widget"
             android:gravity="center"
-            android:textColor="@color/brand_primary_dark"
+            android:textColor="@color/text_on_brand_soft"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -147,7 +147,7 @@
             android:layout_height="38dp"
             android:background="@drawable/bg_avatar_widget"
             android:gravity="center"
-            android:textColor="@color/brand_primary_dark"
+            android:textColor="@color/text_on_brand_soft"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -223,7 +223,7 @@
             android:layout_height="38dp"
             android:background="@drawable/bg_avatar_widget"
             android:gravity="center"
-            android:textColor="@color/brand_primary_dark"
+            android:textColor="@color/text_on_brand_soft"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -309,7 +309,7 @@
             android:background="@drawable/bg_widget_btn"
             android:gravity="center"
             android:text="🤖 صاحبك الذكي"
-            android:textColor="@color/brand_primary_dark"
+            android:textColor="@color/text_on_brand_soft"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -322,7 +322,7 @@
             android:background="@drawable/bg_widget_btn"
             android:gravity="center"
             android:text="🔍 بحث شامل"
-            android:textColor="@color/brand_primary_dark"
+            android:textColor="@color/text_on_brand_soft"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>

@@ -16,7 +16,7 @@ data class PersonRow(
     val avatarB64: String = "",
     val actionLabel: String? = null,
     val actionEnabled: Boolean = true,
-    val chatLabel: String? = "✉️ ابعت رسالة",
+    val chatLabel: String? = "إرسال رسالة",
     /** A short extra line under the subtitle (the relationship score). */
     val extra: String? = null
 )
@@ -94,8 +94,12 @@ class PeopleAdapter(
             b.btnPersonChat.text = row.chatLabel
             b.btnPersonChat.setOnClickListener { onChat(row) }
         }
+        val hasActions = !row.actionLabel.isNullOrBlank() || !row.chatLabel.isNullOrBlank()
+        b.personActions.visibility = if (hasActions) View.VISIBLE else View.GONE
         Motion.pressable(b.btnPersonAction)
         Motion.pressable(b.btnPersonChat)
+        b.root.isFocusable = true
+        b.root.contentDescription = "${row.title}. ${row.subtitle}"
         b.root.setOnClickListener { onRowClick(row) }
         b.root.setOnLongClickListener {
             val handled = onRowLongClick(row)

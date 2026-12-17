@@ -65,6 +65,7 @@ object StatusTools {
         }
         val appSearchBtn = MaterialButton(activity).apply {
             text = "🎧 اختار أغنية من البحث"
+            minHeight = dp(activity, 48)
             setOnClickListener {
                 StatusMusicPicker.show(activity) { track ->
                     chosen = track

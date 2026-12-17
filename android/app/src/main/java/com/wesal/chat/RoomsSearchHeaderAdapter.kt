@@ -15,9 +15,15 @@ class RoomsSearchHeaderAdapter(
         HeaderHolder(LayoutInflater.from(parent.context).inflate(R.layout.item_rooms_search_header, parent, false))
 
     override fun onBindViewHolder(holder: HeaderHolder, position: Int) {
-        holder.itemView.findViewById<View>(R.id.searchBar).setOnClickListener { onSearch() }
-        holder.itemView.findViewById<TextView>(R.id.searchHint).setOnClickListener { onSearch() }
+        holder.itemView.findViewById<View>(R.id.searchBar).apply {
+            isFocusable = true
+            contentDescription = "بحث في المحادثات والرسائل"
+            setOnClickListener { onSearch() }
+        }
+        holder.itemView.findViewById<TextView>(R.id.searchHint).importantForAccessibility =
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO
         holder.itemView.findViewById<TextView>(R.id.btnMoveSearch).apply {
+            isFocusable = true
             setOnClickListener { onMove() }
             setOnLongClickListener { onMove(); true }
         }

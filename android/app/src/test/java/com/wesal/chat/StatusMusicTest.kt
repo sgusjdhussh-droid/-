@@ -94,7 +94,7 @@ class StatusMusicTest {
     }
 
     @Test
-    fun `the badge toggles the player open and closed`() {
+    fun `the panel state tracks open and closed transitions`() {
         val state = StatusMusicPanelState()
         assertFalse(state.expanded)
         assertTrue(state.toggle())

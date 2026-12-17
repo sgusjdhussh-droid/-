@@ -25,6 +25,8 @@
     <color name="bg_banner">#221843</color>
 
     <color name="divider">#2A2148</color>
+    <color name="settings_tab_text">#C4B5FD</color>
+    <color name="settings_tab_background">#2A2148</color>
 
     <color name="bubble_out_start">#6D28D9</color>
     <color name="bubble_out_end">#7E22CE</color>
@@ -38,6 +40,9 @@
     <color name="text_secondary">#A79EC4</color>
     <color name="text_on_bubble_out">#FFFFFF</color>
     <color name="text_on_bubble_out_meta">#D9CFF7</color>
+    <color name="status_danger_outgoing">#FFF0F0</color>
+    <color name="text_on_pink_badge">#20133F</color>
+    <color name="text_on_brand_soft">#D7C7FF</color>
     <color name="text_on_bubble_in">#F3F0FC</color>
     <color name="text_on_bubble_in_meta">#A79EC4</color>
 
@@ -47,9 +52,12 @@
     <color name="pulse_away">#6E6780</color>
     <color name="ink_blue">#93A7CC</color>
     <color name="status_read">#53BDEB</color>
+    <color name="status_read_outgoing">#D9F4FF</color>
     <color name="status_warn">#F59E0B</color>
+    <color name="status_warn_text">#FFCB7A</color>
     <color name="bg_warn">#451A03</color>
     <color name="status_danger">#F87171</color>
+    <color name="status_danger_on_warn">#FFB4AB</color>
     <color name="status_recording">#F87171</color>
 
     <color name="system_bar_bg">#17122A</color>

@@ -90,7 +90,7 @@
         <LinearLayout
             android:id="@+id/statusSegments"
             android:layout_width="match_parent"
-            android:layout_height="4dp"
+            android:layout_height="2dp"
             android:orientation="horizontal" />
 
         <LinearLayout
@@ -142,6 +142,15 @@
                 android:contentDescription="خيارات الحالة"
                 android:padding="9dp"
                 android:src="@drawable/ic_more_white" />
+
+            <ImageButton
+                android:id="@+id/btnStatusClose"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="إغلاق الحالة"
+                android:padding="10dp"
+                android:src="@drawable/ic_close_white" />
         </LinearLayout>
     </LinearLayout>
 
@@ -152,7 +161,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top"
         android:layout_marginHorizontal="10dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="72dp"
         android:background="@drawable/bg_status_music_panel"
         android:orientation="vertical"
         android:visibility="gone">
@@ -167,8 +176,8 @@
 
             <ImageButton
                 android:id="@+id/btnMusicPlay"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@drawable/bg_circle_brand"
                 android:contentDescription="تشغيل الأغنية"
                 android:padding="11dp"
@@ -215,6 +224,16 @@
                 android:layout_width="26dp"
                 android:layout_height="22dp"
                 android:layout_marginStart="8dp" />
+
+            <ImageButton
+                android:id="@+id/btnMusicPanelClose"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="إغلاق لوحة الموسيقى"
+                android:padding="9dp"
+                android:src="@drawable/ic_close_white" />
         </LinearLayout>
 
         <ProgressBar
@@ -269,8 +288,8 @@
 
         <ImageButton
             android:id="@+id/btnMusicHide"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginStart="4dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="إخفاء شارة الأغنية"
@@ -278,7 +297,16 @@
             android:src="@drawable/ic_close_white" />
     </LinearLayout>
 
-    <!-- the play button of a voice status -->
+    <!-- A compact waveform makes the voice-status player visually discoverable. -->
+    <com.wesal.chat.MusicBarsView
+        android:id="@+id/voiceStatusBars"
+        android:layout_width="66dp"
+        android:layout_height="28dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="198dp"
+        android:visibility="gone" />
+
+    <!-- the play/pause button of a voice status -->
     <ImageButton
         android:id="@+id/btnVoicePlay"
         android:layout_width="68dp"
@@ -325,7 +353,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:minWidth="80dp"
-            android:text="❤️ لايك"
+            android:text="إعجاب"
             android:textColor="#FFFFFF"
             android:textSize="17sp"
             android:textStyle="bold" />
@@ -333,11 +361,11 @@
         <TextView
             android:id="@+id/tvStatusViews"
             android:layout_width="wrap_content"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_marginStart="6dp"
             android:gravity="center"
             android:minWidth="56dp"
-            android:text="👁 0"
+            android:text="0 مشاهدة"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold"
@@ -351,11 +379,11 @@
         <TextView
             android:id="@+id/btnStatusReply"
             android:layout_width="wrap_content"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:minWidth="64dp"
-            android:text="💬 رد"
+            android:text="رد"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold" />

@@ -7,10 +7,21 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
 /**
- * Posts the "new Wesal update" system notification — both when the app is
- * opened and from the background message poll — with a direct
- * "⬇️ تحميل التحديث" action. Tapping it opens MainActivity, which downloads
- * the verified APK and hands it to the Android installer automatically.
+ * Posts the "new Wesal update" system notification.
+ *
+ * There is NO download action any more — and that is on purpose:
+ *
+ *  * the app used to be able to download a whole APK in the background
+ *    (the «⬇️ تحميل التحديث» button) and to install it over itself.
+ *    That is a ten-megabyte download the user never asked for, on a
+ *    connection that is often a metered one, and it is exactly the kind
+ *    of background traffic the app was asked to stop doing;
+ *  * an app that installs itself needs the "install unknown apps"
+ *    permission, which is a scary thing to ask a user for.
+ *
+ * What is left is the honest part: the app says a new version exists
+ * and opens the release page, where the user decides what to do. The
+ * app itself never downloads anything.
  */
 object UpdateNotifier {
 
@@ -40,11 +51,8 @@ object UpdateNotifier {
         try {
             val store = LocalStore(context)
             // One notification per version, ever: users were getting a fresh
-            // "update" buzz for the same version on every app open / poll,
-            // including while a previous update was still being installed.
+            // "update" buzz for the same version on every app open / poll.
             if (store.getUpdateNotifiedVersion() == info.version) return
-            if (store.getUpdateReadyVersion() == info.version) return
-            if (UpdateDownloadService.running) return
             store.setUpdateNotifiedVersion(info.version)
             store.saveUpdateInfo(info)
             NotificationHelper.ensureChannels(context)
@@ -58,35 +66,17 @@ object UpdateNotifier {
                 context, 991, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            // The download button downloads in the background service —
-            // the app itself never has to open just to update.
-            val svcIntent = Intent(context, UpdateDownloadService::class.java).apply {
-                action = UpdateDownloadService.ACTION_START
-                UpdateDownloadService.putInfo(this, info)
-            }
-            val downloadPi = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                PendingIntent.getForegroundService(
-                    context, 992, svcIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            } else {
-                PendingIntent.getService(
-                    context, 992, svcIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-            }
             val notification = NotificationCompat.Builder(context, NotificationHelper.CHANNEL_UPDATES)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("🎉 تحديث وصال v${info.version} متاح")
-                .setContentText("دوس «⬇️ تحميل التحديث» والباقي علينا — من غير ما التطبيق يفتح")
+                .setContentTitle("🎉 في تحديث جديد لوصال v${info.version}")
+                .setContentText("افتح وصال لتعرف التفاصيل — التطبيق نفسه مش بينزّل أي حاجة في الخلفية")
                 .setStyle(
                     NotificationCompat.BigTextStyle()
-                        .bigText("في إصدار جديد من وصال v${info.version}. دوس «⬇️ تحميل التحديث»: هينزّل في الخلفية وانت بتستخدم موبايلك عادي، واما يجهز هيقولك دوس «تثبيت» — خطوة واحدة وبس.")
+                        .bigText("في إصدار جديد من وصال v${info.version}. افتح التطبيق وهتلاقي كل التفاصيل — ووصال مش بينزّل ولا بيستقبل أي ملف لوحده.")
                 )
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(contentPi)
-                .addAction(0, "⬇️ تحميل التحديث", downloadPi)
                 .build()
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
         } catch (_: Throwable) {

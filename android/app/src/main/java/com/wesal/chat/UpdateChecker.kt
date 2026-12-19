@@ -8,7 +8,11 @@ import java.net.URL
 
 /**
  * Checks GitHub Releases for a newer Wesal build so every user gets told
- * about updates the moment they open the app, with a one-tap download.
+ * about updates the moment they open the app.
+ *
+ * It only READS the release page: the app never downloads the APK and
+ * never installs it. The one action it offers opens the release page,
+ * where the user decides what happens.
  */
 object UpdateChecker {
 
@@ -66,7 +70,11 @@ object UpdateChecker {
         }.getOrNull()
     }
 
-    private fun isNewer(latest: String, current: String): Boolean {
+    /**
+     * Is the published version newer than the one on the phone? The
+     * numbers are compared as numbers (1.119.0 is newer than 1.9.0).
+     */
+    fun isNewer(latest: String, current: String): Boolean {
         val l = latest.split(".").map { it.toIntOrNull() ?: 0 }
         val c = current.split(".").map { it.toIntOrNull() ?: 0 }
         for (i in 0 until maxOf(l.size, c.size)) {

@@ -6,9 +6,9 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 
 /**
- * Shared "open a phone DM and jump into it" flow used by Home, Friends and
- * Discover. Messaging never waits for a friend request to be accepted — the
- * request is only a social signal; the DM room opens immediately.
+ * Shared phone-DM launcher for Home, Friends and Discover. The server is the
+ * authority: a new private DM opens only after accepted friendship; older
+ * pre-cutover DMs remain available for compatibility.
  */
 object DmLauncher {
 
@@ -18,6 +18,7 @@ object DmLauncher {
 
     /** Returns the room hash on success, or null (caller shows [errorMessage]). */
     suspend fun ensureDmRoom(store: LocalStore, target: PhoneUser, alias: String): String? {
+        lastErrorCode = null
         val existing = store.getRooms().firstOrNull { it.partnerPhoneHash == target.phoneHash }
         if (existing != null) return existing.roomHash
         if (target.identityPubSpki.isBlank()) return null

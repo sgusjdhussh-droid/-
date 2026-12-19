@@ -12,7 +12,9 @@
     <CheckBox
         android:id="@+id/cbMember"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content" />
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:minWidth="48dp" />
 
     <TextView
         android:id="@+id/tvMemberAvatar"

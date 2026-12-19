@@ -37,6 +37,7 @@ class ProfilePhotoActivity : AppCompatActivity() {
         setTheme(WesalTheme.themeRes(this))
         b = ActivityProfilePhotoBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Motion.pressAll(b.root)
 
         ViewCompat.setOnApplyWindowInsetsListener(b.profileTopOverlay) { v, insets ->
             val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top

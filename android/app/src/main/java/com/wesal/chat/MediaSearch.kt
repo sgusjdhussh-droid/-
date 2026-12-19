@@ -94,7 +94,10 @@ object GifPicker {
             hint = "دور على GIF مضحك 😂"
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val goBtn = MaterialButton(activity).apply { text = "بحث" }
+        val goBtn = MaterialButton(activity).apply {
+            text = "بحث"
+            minHeight = dp(48)
+        }
         searchRow.addView(input)
         searchRow.addView(goBtn)
         root.addView(searchRow)
@@ -106,6 +109,7 @@ object GifPicker {
         }
         root.addView(recycler)
         sheet.setContentView(root)
+        Motion.pressAll(root)
 
         val adapter = GifAdapter(activity) { item ->
             sheet.dismiss()
@@ -195,6 +199,7 @@ object GifPicker {
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
             RemoteImageLoader.load(activity.lifecycleScope, item.thumbUrl, holder.img)
+            Motion.pressable(holder.img)
             holder.img.setOnClickListener { onClick(item) }
         }
     }
@@ -218,7 +223,10 @@ object MusicPicker {
             hint = "اسم أغنية أو مطرب 🎵"
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val goBtn = MaterialButton(activity).apply { text = "بحث" }
+        val goBtn = MaterialButton(activity).apply {
+            text = "بحث"
+            minHeight = dp(48)
+        }
         searchRow.addView(input)
         searchRow.addView(goBtn)
         root.addView(searchRow)
@@ -230,6 +238,7 @@ object MusicPicker {
         }
         root.addView(results)
         sheet.setContentView(root)
+        Motion.pressAll(root)
 
         fun load() {
             val q = input.text?.toString()?.trim().orEmpty()
@@ -246,7 +255,9 @@ object MusicPicker {
                     results.addView(TextView(activity).apply {
                         text = "🎵 ${track.name}\n${track.artist}"
                         textSize = 14f
+                        minHeight = dp(48)
                         setPadding(dp(8), dp(10), dp(8), dp(10))
+                        Motion.ripple(this)
                         setOnClickListener {
                             sheet.dismiss()
                             onPicked(track)

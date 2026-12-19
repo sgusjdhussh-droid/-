@@ -11,19 +11,13 @@
     <!-- Top App Bar (reference design: logo heart + round white buttons) -->
     <LinearLayout
         android:id="@+id/topBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:minHeight="68dp"
-        android:orientation="horizontal"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="10dp">
+        style="@style/Widget.Wesal.TopAppBar">
 
         <ImageView
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="@drawable/bg_app_logo"
-            android:contentDescription="@string/app_name"
+            android:contentDescription="@null"
             android:padding="11dp"
             android:src="@drawable/ic_heart" />
 
@@ -40,7 +34,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/app_name"
                 android:textColor="@color/text_primary"
-                android:textSize="21sp"
+                android:textSize="20sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -49,56 +43,47 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="مشفرة 🔒"
+                android:text="مشفّرة بالكامل"
                 android:textColor="@color/brand_primary"
                 android:textSize="12sp" />
         </LinearLayout>
 
-        
-
-        <ImageButton
-            android:id="@+id/btnContacts"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="جهات الاتصال"
-            android:padding="8dp"
-            android:src="@drawable/ic_contacts"
-            android:visibility="gone" />
-
-        <ImageButton
-            android:id="@+id/btnAddFriend"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="إضافة صديق"
-            android:padding="8dp"
-            android:src="@drawable/ic_add"
-            android:visibility="gone" />
-
-        <!-- Primary feature action first; utility actions follow it. -->
-        <ImageButton
-            android:id="@+id/btnAi"
+        <FrameLayout
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:layout_marginEnd="8dp"
-            android:background="@drawable/bg_circle_brand"
-            android:contentDescription="Wesal AI"
-            android:elevation="2dp"
-            android:padding="10dp"
-            android:src="@drawable/ic_ai" />
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_ai_avatar_frame"
+            android:padding="3dp">
+
+            <ImageButton
+                android:id="@+id/btnAiCompanion"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_ai_avatar_clip"
+                android:clipToOutline="true"
+                android:contentDescription="افتح وصال AI"
+                android:padding="0dp"
+                android:scaleType="centerCrop"
+                android:src="@drawable/ai_companion_avatar" />
+
+            <View
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:layout_gravity="bottom|start"
+                android:background="@drawable/bg_ai_online_dot" />
+        </FrameLayout>
 
         <ImageButton
             android:id="@+id/btnTheme"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:layout_marginEnd="10dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="5dp"
             android:background="@drawable/bg_icon_circle"
             android:contentDescription="تغيير المظهر"
             android:elevation="1dp"
             android:padding="9dp"
-            android:src="@drawable/ic_theme"
-            android:visibility="gone" />
+            android:src="@drawable/ic_moon_theme"
+            android:visibility="visible" />
 
         <FrameLayout
             android:layout_width="48dp"
@@ -113,9 +98,11 @@
 
             <TextView
                 android:id="@+id/tvBellBadge"
-                android:layout_width="18dp"
+                android:layout_width="wrap_content"
                 android:layout_height="18dp"
                 android:layout_gravity="top|end"
+                android:minWidth="18dp"
+                android:paddingHorizontal="4dp"
                 android:background="@drawable/bg_bell_badge"
                 android:gravity="center"
                 android:textColor="#FFFFFF"
@@ -137,12 +124,21 @@
         android:layout_weight="1">
 
         <!-- 1. PHONE NUMBER REGISTRATION / RECOVERY -->
-        <ScrollView
+        <FrameLayout
             android:id="@+id/onboardingView"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:fillViewport="true"
+            android:background="@drawable/bg_auth_screen"
             android:visibility="gone">
+
+            <!-- Retained legacy views keep existing account recovery, country picker,
+                 and registration callbacks intact; Compose is the visible auth UI. -->
+            <ScrollView
+                android:id="@+id/authLegacyScroll"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true"
+                android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -150,19 +146,157 @@
                 android:gravity="center_horizontal"
                 android:orientation="vertical"
                 android:paddingHorizontal="22dp"
-                android:paddingVertical="24dp">
+                android:paddingVertical="16dp">
 
-                <ImageView
-                    android:layout_width="82dp"
-                    android:layout_height="82dp"
-                    android:contentDescription="@string/app_name"
-                    android:src="@mipmap/ic_launcher_round" />
+                <!-- Welcome/choice screen rebuilt as real native controls. -->
+                <LinearLayout
+                    android:id="@+id/authLanding"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="184dp"
+                        android:layout_height="110dp"
+                        android:contentDescription="شعار وصال"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_logo_emblem" />
+
+                    <ImageView
+                        android:layout_width="190dp"
+                        android:layout_height="72dp"
+                        android:layout_marginTop="-2dp"
+                        android:contentDescription="وصال"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_wordmark_ar" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:layout_marginTop="-5dp"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+                        <ImageView android:layout_width="56dp" android:layout_height="12dp" android:contentDescription="@null" android:scaleType="fitCenter" android:src="@drawable/auth_divider_left" />
+                        <ImageView android:layout_width="94dp" android:layout_height="26dp" android:layout_marginHorizontal="7dp" android:contentDescription="Wesal" android:scaleType="fitCenter" android:src="@drawable/auth_wordmark_en" />
+                        <ImageView android:layout_width="56dp" android:layout_height="12dp" android:contentDescription="@null" android:scaleType="fitCenter" android:src="@drawable/auth_divider_right" />
+                    </LinearLayout>
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="31dp"
+                        android:layout_marginTop="17dp"
+                        android:contentDescription="تواصل .. شارك .. وابحث عن من يفهمك"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_tagline" />
+
+                    <ImageView
+                        android:layout_width="112dp"
+                        android:layout_height="17dp"
+                        android:layout_marginTop="4dp"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_tagline_underline" />
+
+                    <ImageButton
+                        android:id="@+id/btnAuthLogin"
+                        android:layout_width="match_parent"
+                        android:layout_height="52dp"
+                        android:layout_marginTop="15dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="تسجيل الدخول برقم الهاتف وكلمة المرور"
+                        android:padding="0dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_button_login" />
+
+                    <ImageButton
+                        android:id="@+id/btnAuthSignup"
+                        android:layout_width="match_parent"
+                        android:layout_height="50dp"
+                        android:layout_marginTop="11dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="إنشاء حساب جديد برقم الهاتف وكلمة المرور"
+                        android:padding="0dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_button_signup" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="32dp"
+                        android:layout_marginTop="15dp"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+                        <ImageView android:layout_width="72dp" android:layout_height="10dp" android:contentDescription="@null" android:scaleType="fitCenter" android:src="@drawable/auth_divider_left" />
+                        <ImageView android:layout_width="146dp" android:layout_height="31dp" android:layout_marginHorizontal="7dp" android:contentDescription="معاً .. نكون أقرب" android:scaleType="fitCenter" android:src="@drawable/auth_together_caption" />
+                        <ImageView android:layout_width="72dp" android:layout_height="10dp" android:contentDescription="@null" android:scaleType="fitCenter" android:src="@drawable/auth_divider_right" />
+                    </LinearLayout>
+
+                    <ImageView
+                        android:layout_width="23dp"
+                        android:layout_height="19dp"
+                        android:layout_marginTop="-1dp"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_heart" />
+
+                    <ImageButton
+                        android:id="@+id/btnAuthShare"
+                        android:layout_width="match_parent"
+                        android:layout_height="62dp"
+                        android:layout_marginTop="9dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="مشاركة تطبيق وصال عبر Android Sharesheet"
+                        android:padding="0dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/auth_button_share" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/authForm"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingTop="10dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/btnAuthBack"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:clickable="true"
+                        android:contentDescription="رجوع إلى شاشة الترحيب"
+                        android:focusable="true"
+                        android:gravity="center_vertical|start"
+                        android:text="‹  رجوع"
+                        android:textColor="#E7C9FF"
+                        android:textSize="17sp" />
+
+                <FrameLayout
+                    android:layout_width="112dp"
+                    android:layout_height="112dp"
+                    android:background="@drawable/bg_login_halo"
+                    android:elevation="14dp">
+
+                    <ImageView
+                        android:layout_width="82dp"
+                        android:layout_height="82dp"
+                        android:layout_gravity="center"
+                        android:background="@drawable/bg_ai_avatar_frame"
+                        android:contentDescription="@string/app_name"
+                        android:elevation="8dp"
+                        android:padding="4dp"
+                        android:src="@mipmap/ic_launcher_round" />
+                </FrameLayout>
 
                 <TextView
+                    android:id="@+id/tvAuthFormTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
-                    android:text="أهلاً بك في وصال 👋"
+                    android:text="أهلاً بك في وصال"
                     android:textColor="@color/text_primary"
                     android:textSize="25sp"
                     android:textStyle="bold" />
@@ -181,9 +315,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="20dp"
-                    android:background="@drawable/bg_card"
                     android:orientation="vertical"
-                    android:padding="18dp">
+                    android:padding="4dp">
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -237,6 +370,7 @@
                                 android:maxLength="20"
                                 android:maxLines="1"
                                 android:textDirection="ltr"
+                                android:textColor="#FFF8FF"
                                 android:textSize="16sp" />
                         </com.google.android.material.textfield.TextInputLayout>
                     </LinearLayout>
@@ -246,7 +380,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="مثال: 01012345678 — وهنحوّله لرقم دولي تلقائياً ✓"
+                        android:text="مثال: 01012345678 — سنحوّله تلقائيًا إلى رقم دولي"
                         android:textColor="@color/text_secondary"
                         android:textSize="12.5sp" />
 
@@ -254,18 +388,19 @@
                         android:id="@+id/btnOnboardPaste"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="36dp"
+                        android:layout_height="48dp"
                         android:layout_marginTop="2dp"
-                        android:text="📋 لصق الرقم من الحافظة"
+                        android:text="لصق الرقم من الحافظة"
                         android:textColor="@color/brand_primary"
                         android:textSize="12.5sp" />
 
                     <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/tilOnboardName"
                         style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:hint="اسمك اللي هيظهر لأصحابك (مثلاً: أحمد)"
+                        android:hint="اسم العرض (لإنشاء الحساب أو الحفاظ على اسمك الحالي)"
                         app:boxCornerRadiusBottomEnd="12dp"
                         app:boxCornerRadiusBottomStart="12dp"
                         app:boxCornerRadiusTopEnd="12dp"
@@ -279,6 +414,7 @@
                             android:inputType="textPersonName"
                             android:maxLength="32"
                             android:maxLines="1"
+                            android:textColor="#FFF8FF"
                             android:textSize="15.5sp" />
                     </com.google.android.material.textfield.TextInputLayout>
 
@@ -300,22 +436,23 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:hint="رقم سري 4 أرقام (اختياري لاسترجاع حسابك)"
+                        android:hint="كلمة المرور (4 أحرف على الأقل)"
                         app:boxCornerRadiusBottomEnd="12dp"
                         app:boxCornerRadiusBottomStart="12dp"
                         app:boxCornerRadiusTopEnd="12dp"
                         app:boxCornerRadiusTopStart="12dp"
-                        app:helperText="يحفظ رقمك ومحادثاتك لو مسحت التطبيق أو غيرت الموبايل">
+                        app:helperText="لا نرسل رسائل SMS أو رموز تحقق؛ كلمة المرور تحمي استعادة حسابك">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/etOnboardPin"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:imeOptions="actionDone"
-                            android:inputType="numberPassword"
-                            android:maxLength="6"
+                            android:inputType="textPassword"
+                            android:maxLength="32"
                             android:maxLines="1"
                             android:textDirection="ltr"
+                            android:textColor="#FFF8FF"
                             android:textSize="16sp" />
                     </com.google.android.material.textfield.TextInputLayout>
 
@@ -333,7 +470,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="54dp"
                         android:layout_marginTop="14dp"
-                        android:text="دخول برقم الهاتف 💬"
+                        android:text="متابعة آمنة"
                         android:textColor="@color/brand_on_primary"
                         android:textSize="16sp"
                         android:textStyle="bold"
@@ -355,7 +492,7 @@
                     android:layout_marginTop="14dp"
                     android:gravity="center"
                     android:lineSpacingExtra="3dp"
-                    android:text="🔒 مجاني 100% بدون رسائل SMS • مشفّر تلقائياً طرف لطرف (ECDH + AES-256)\nولا يمكن لأحد آخر سرقة رقمك بدون جهازك أو رقمك السري."
+                    android:text="مجاني 100% بدون رسائل SMS • مشفّر تلقائياً طرف لطرف (ECDH + AES-256)\nولا يمكن لأحد آخر سرقة رقمك بدون جهازك أو رقمك السري."
                     android:textColor="@color/text_secondary"
                     android:textSize="11.5sp" />
 
@@ -363,13 +500,20 @@
                     android:id="@+id/btnOnboardSkipToPair"
                     style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_height="48dp"
                     android:layout_marginTop="6dp"
                     android:text="أو الربط التلقائي بدون رقم هاتف"
                     android:textColor="@color/text_secondary"
                     android:textSize="12.5sp" />
+                </LinearLayout>
             </LinearLayout>
-        </ScrollView>
+            </ScrollView>
+
+            <androidx.compose.ui.platform.ComposeView
+                android:id="@+id/authComposeView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </FrameLayout>
 
         <!-- 2. MAIN CHATS & FRIENDS VIEW (WhatsApp-style!) -->
         <LinearLayout
@@ -380,94 +524,24 @@
             android:orientation="vertical"
             android:visibility="gone">
 
-            <!-- 1) Search first: the fastest way back to an existing chat. -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="54dp"
-                android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="10dp"
-                android:layout_marginBottom="2dp"
-                android:background="@drawable/bg_search_pill"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="16dp">
-
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:contentDescription="بحث"
-                    android:src="@drawable/ic_search" />
-
-                <EditText
-                    android:id="@+id/etRoomSearch"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginStart="10dp"
-                    android:layout_weight="1"
-                    android:background="@null"
-                    android:hint="ابحث في محادثاتك..."
-                    android:imeOptions="actionSearch"
-                    android:inputType="text"
-                    android:maxLines="1"
-                    android:textColor="@color/text_primary"
-                    android:textColorHint="@color/text_secondary"
-                    android:textSize="14.5sp" />
-            </LinearLayout>
-
-            <!-- 2) Statuses: glanceable content, directly under search. -->
-            <HorizontalScrollView
+            <!-- The truth about the network: the chats stay, but the
+                 user has to know that nothing new is arriving. -->
+            <TextView
+                android:id="@+id/tvOfflineBar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingHorizontal="12dp"
-                android:paddingTop="8dp"
-                android:scrollbars="none">
-
-                <LinearLayout
-                    android:id="@+id/statusList"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal" />
-            </HorizontalScrollView>
-
-            <!-- 3) Start-a-chat actions: people directory first, contacts second. -->
-            <TextView
-                style="@style/Widget.Wesal.SectionTitle"
-                android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="8dp"
-                android:text="ابدأ محادثة" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="14dp"
-                android:layout_marginTop="8dp"
-                android:layout_marginBottom="10dp"
-                android:orientation="horizontal">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPeopleHome"
-                    style="@style/Widget.Wesal.Button.Primary"
-                    android:layout_width="0dp"
-                    android:layout_height="52dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1.25"
-                    android:text="👥 كل الأشخاص" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnOpenContacts"
-                    style="@style/Widget.Wesal.Button.Secondary"
-                    android:layout_width="0dp"
-                    android:layout_height="52dp"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:text="📇 جهات الاتصال" />
-            </LinearLayout>
-
-            <TextView
-                style="@style/Widget.Wesal.SectionTitle"
-                android:layout_marginHorizontal="16dp"
-                android:layout_marginBottom="2dp"
-                android:text="محادثاتك" />
+                android:minHeight="48dp"
+                android:background="@color/status_warn"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:paddingVertical="8dp"
+                android:text="لا يوجد اتصال — اضغط لإعادة المحاولة"
+                android:textColor="#111B21"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -495,7 +569,7 @@
                     android:background="@drawable/bg_date_pill"
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="4dp"
-                    android:text="🔔 الإشعارات: مفعّلة"
+                    android:text="الإشعارات: مفعّلة"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -514,7 +588,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="✨ أصدقاؤك على وصال — اضغط وابدأ فوراً"
+                    android:text="أصدقاؤك على وصال — اضغط وابدأ فوراً"
                     android:textColor="@color/brand_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -550,19 +624,20 @@
                         android:orientation="vertical"
                         android:padding="22dp">
 
-                        <TextView
-                            android:layout_width="60dp"
-                            android:layout_height="60dp"
+                        <ImageView
+                            android:layout_width="56dp"
+                            android:layout_height="56dp"
                             android:background="@drawable/bg_circle_brand"
-                            android:gravity="center"
-                            android:text="📱"
-                            android:textSize="28sp" />
+                            android:contentDescription="@null"
+                            android:padding="15dp"
+                            android:src="@drawable/ic_phone_device"
+                            app:tint="@color/brand_on_primary" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="14dp"
-                            android:text="حسابك جاهز للاستقبال! ✅"
+                            android:text="حسابك جاهز للاستقبال"
                             android:textColor="@color/text_primary"
                             android:textSize="19sp"
                             android:textStyle="bold" />
@@ -583,6 +658,7 @@
                             android:textStyle="bold" />
 
                         <TextView
+                            android:id="@+id/tvEmptyHint"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
@@ -596,9 +672,9 @@
                             android:id="@+id/btnEmptyInvite"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="match_parent"
-                            android:layout_height="46dp"
+                            android:layout_height="48dp"
                             android:layout_marginTop="16dp"
-                            android:text="📤 ابعت رابط التطبيق ورقمي لصديق"
+                            android:text="أرسل رابط التطبيق ورقمك إلى صديق"
                             android:textColor="@color/brand_primary"
                             android:textStyle="bold"
                             app:cornerRadius="12dp"
@@ -607,9 +683,9 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnEmptyContacts"
                             android:layout_width="match_parent"
-                            android:layout_height="46dp"
+                            android:layout_height="48dp"
                             android:layout_marginTop="10dp"
-                            android:text="📇 إظهار أصدقائي من جهات الاتصال"
+                            android:text="إظهار أصدقائي من جهات الاتصال"
                             android:textColor="@color/brand_on_primary"
                             android:textStyle="bold"
                             app:backgroundTint="@color/brand_primary"
@@ -617,6 +693,19 @@
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>
+
+            <TextView
+                android:id="@+id/btnArchivedEntry"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:paddingVertical="10dp"
+                android:text="المحادثات المؤرشفة"
+                android:textColor="@color/brand_primary"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvRooms"
@@ -626,120 +715,15 @@
                 android:clipToPadding="false"
                 android:paddingTop="6dp"
                 android:paddingBottom="24dp" />
-            <!-- Bottom navigation: one solid bar. The new-chat button lives
-                 fully inside it (icon + label), never as a clipped overlay. -->
-            <LinearLayout
+            <!-- Bottom navigation: one solid bar, shared by every
+                 screen. One button in the middle (the chats), three on
+                 the right and three on the left. -->
+            <include
                 android:id="@+id/bottomNav"
+                layout="@layout/view_bottom_nav"
                 android:layout_width="match_parent"
-                android:layout_height="84dp"
-                android:layout_marginHorizontal="10dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_floating_nav"
-                android:elevation="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="6dp"
-                android:paddingVertical="5dp">
+                android:layout_height="78dp" />
 
-                <!-- RTL order: current section, friends, new chat, groups, discover. -->
-                <LinearLayout
-                    android:id="@+id/navChats"
-                    style="@style/Widget.Wesal.BottomNavItem"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_nav_active">
-
-                    <ImageView
-                        android:layout_width="25dp"
-                        android:layout_height="25dp"
-                        android:contentDescription="المحادثات"
-                        android:src="@drawable/ic_chat_nav" />
-
-                    <TextView
-                        style="@style/Widget.Wesal.BottomNavLabel"
-                        android:text="المحادثات"
-                        android:textColor="@color/brand_primary"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/navFriends"
-                    style="@style/Widget.Wesal.BottomNavItem"
-                    android:layout_weight="1">
-
-                    <ImageView
-                        android:layout_width="25dp"
-                        android:layout_height="25dp"
-                        android:contentDescription="الأصدقاء"
-                        android:src="@drawable/ic_contacts" />
-
-                    <TextView
-                        style="@style/Widget.Wesal.BottomNavLabel"
-                        android:text="الأصدقاء" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/navNewChat"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginHorizontal="2dp"
-                    android:layout_weight="1.18"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <ImageButton
-                        android:id="@+id/btnNavNewChat"
-                        android:layout_width="50dp"
-                        android:layout_height="50dp"
-                        android:background="@drawable/bg_fab_pink"
-                        android:contentDescription="محادثة جديدة"
-                        android:elevation="4dp"
-                        android:padding="14dp"
-                        android:src="@drawable/ic_chat_new" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:maxLines="1"
-                        android:text="محادثة جديدة"
-                        android:textColor="@color/accent_pink"
-                        android:textSize="10.5sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/navGroups"
-                    style="@style/Widget.Wesal.BottomNavItem"
-                    android:layout_weight="1">
-
-                    <ImageView
-                        android:layout_width="25dp"
-                        android:layout_height="25dp"
-                        android:contentDescription="المجموعات"
-                        android:src="@drawable/ic_group" />
-
-                    <TextView
-                        style="@style/Widget.Wesal.BottomNavLabel"
-                        android:text="المجموعات" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/navDiscover"
-                    style="@style/Widget.Wesal.BottomNavItem"
-                    android:layout_weight="1">
-
-                    <ImageView
-                        android:layout_width="25dp"
-                        android:layout_height="25dp"
-                        android:contentDescription="اكتشف الأشخاص"
-                        android:src="@drawable/ic_discover" />
-
-                    <TextView
-                        style="@style/Widget.Wesal.BottomNavLabel"
-                        android:text="اكتشف" />
-                </LinearLayout>
-            </LinearLayout>
         </LinearLayout>
 
         <!-- 3. OPTIONAL LEGACY NEARBY RADAR AUTO-PAIRING (reachable from Settings / Skip link) -->
@@ -762,7 +746,7 @@
                     android:id="@+id/btnBackToRooms"
                     style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="40dp"
+                    android:layout_height="48dp"
                     android:layout_gravity="start"
                     android:text="← رجوع"
                     android:textColor="@color/brand_primary"
@@ -805,8 +789,8 @@
                         android:id="@+id/btnExitPinMode"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:text="رجوع للبحث التلقائي ⚡"
+                        android:layout_height="48dp"
+                        android:text="العودة للبحث التلقائي"
                         android:textColor="@color/text_secondary"
                         android:textSize="12.5sp" />
                 </LinearLayout>
@@ -837,7 +821,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="🔔 جهاز جاهز للاتصال!"
+                        android:text="جهاز جاهز للاتصال"
                         android:textColor="@color/brand_primary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -857,7 +841,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="52dp"
                         android:layout_marginTop="16dp"
-                        android:text="قبول وبدء الشات الآن ✓"
+                        android:text="قبول وبدء المحادثة"
                         android:textColor="@color/brand_on_primary"
                         android:textSize="15.5sp"
                         android:textStyle="bold"
@@ -868,7 +852,7 @@
                         android:id="@+id/btnRejectKnock"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="match_parent"
-                        android:layout_height="42dp"
+                        android:layout_height="48dp"
                         android:text="رفض"
                         android:textColor="@color/status_danger" />
                 </LinearLayout>
@@ -910,7 +894,7 @@
                             android:layout_gravity="center"
                             android:background="@drawable/bg_circle_brand"
                             android:gravity="center"
-                            android:text="⚡"
+                            android:text="…"
                             android:textSize="26sp" />
                     </FrameLayout>
 
@@ -946,7 +930,7 @@
                         android:id="@+id/btnRadarAction"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="42dp"
+                        android:layout_height="48dp"
                         android:layout_marginTop="12dp"
                         android:visibility="gone"
                         app:cornerRadius="12dp"
@@ -981,12 +965,13 @@
                     android:id="@+id/btnShortPin"
                     style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="42dp"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
                     android:text="ربط بـ 4 أرقام أو كود قديم"
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
             </LinearLayout>
         </ScrollView>
+
     </FrameLayout>
 </LinearLayout>

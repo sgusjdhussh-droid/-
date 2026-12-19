@@ -4,6 +4,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.charset.StandardCharsets
@@ -66,12 +67,41 @@ class CryptoManagerTest {
     }
 
     @Test
+    fun base64MatchesStandardPaddingVectors() {
+        assertEquals("f", String(CryptoManager.decodeBase64("Zg=="), StandardCharsets.UTF_8))
+        assertEquals("fo", String(CryptoManager.decodeBase64("Zm8="), StandardCharsets.UTF_8))
+        assertEquals("foo", String(CryptoManager.decodeBase64("Zm9v"), StandardCharsets.UTF_8))
+        assertEquals("", CryptoManager.encodeBase64(byteArrayOf()))
+        assertEquals("Zg==", CryptoManager.encodeBase64("f".toByteArray(StandardCharsets.UTF_8)))
+        assertEquals("Zm8=", CryptoManager.encodeBase64("fo".toByteArray(StandardCharsets.UTF_8)))
+        assertEquals("Zm9v", CryptoManager.encodeBase64("foo".toByteArray(StandardCharsets.UTF_8)))
+    }
+
+    @Test
     fun base64RoundTripAllLengths() {
         for (len in 0..100) {
             val raw = ByteArray(len) { (it * 37 + 13).toByte() }
             val enc = CryptoManager.encodeBase64(raw)
             val dec = CryptoManager.decodeBase64(enc)
             assertArrayEquals("Mismatch at length $len", raw, dec)
+        }
+    }
+
+    @Test
+    fun base64DecoderIgnoresWhitespaceAndRejectsMalformedInput() {
+        assertArrayEquals(byteArrayOf(), CryptoManager.decodeBase64(" "))
+        assertArrayEquals(byteArrayOf(1, 2, 3), CryptoManager.decodeBase64("AQ\nID"))
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoManager.decodeBase64("AQ?D")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoManager.decodeBase64("AQI")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoManager.decodeBase64("AQ=Z")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoManager.decodeBase64("AQ==AAAA")
         }
     }
 
@@ -321,6 +351,21 @@ class CryptoManagerTest {
         assertEquals("+966551234567", CryptoManager.normalizePhoneE164("+966 55 123 4567", "20"))
         assertNull(CryptoManager.normalizePhoneE164("12345", "20"))
         assertEquals("+20 101 234 5678", CryptoManager.formatPhonePretty("+201012345678"))
+    }
+
+    @Test
+    fun authUserAccountHashIsStableAndIndependentOfPhoneOrEmail() {
+        val userId = "d2719c10-5a85-4e48-9da1-d0f2a1f32205"
+        val expected = CryptoManager.sha256Hex("wesal:v4:auth-user:$userId")
+        assertEquals(expected, CryptoManager.deriveAuthUserAccountHash(userId))
+        assertEquals(expected, CryptoManager.deriveAuthUserAccountHash(userId.uppercase()))
+        assertNotEquals(CryptoManager.derivePhoneHash("+201012345678"), expected)
+        assertEquals(64, expected.length)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun authUserAccountHashRejectsNonUuidSubjects() {
+        CryptoManager.deriveAuthUserAccountHash("somebody@example.com")
     }
 
     @Test

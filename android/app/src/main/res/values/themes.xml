@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:app="http://schemas.android.com/apk/res-auto">
     <style name="Theme.Wesal" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/brand_primary</item>
         <item name="colorOnPrimary">@color/brand_on_primary</item>
@@ -21,30 +21,33 @@
 
     <!-- User accent variants (Settings -> app colour). Violet = base theme. -->
     <style name="Theme.Wesal.Teal" parent="Theme.Wesal">
-        <item name="colorPrimary">#0FA37F</item>
-        <item name="colorSecondary">#0FA37F</item>
+        <item name="colorPrimary">@color/accent_teal</item>
+        <item name="colorSecondary">@color/accent_teal</item>
     </style>
 
     <style name="Theme.Wesal.Blue" parent="Theme.Wesal">
-        <item name="colorPrimary">#2563EB</item>
-        <item name="colorSecondary">#2563EB</item>
+        <item name="colorPrimary">@color/accent_blue</item>
+        <item name="colorSecondary">@color/accent_blue</item>
     </style>
 
     <style name="Theme.Wesal.Pink" parent="Theme.Wesal">
-        <item name="colorPrimary">#DB2777</item>
-        <item name="colorSecondary">#DB2777</item>
+        <item name="colorPrimary">@color/accent_pink_primary</item>
+        <item name="colorSecondary">@color/accent_pink_primary</item>
     </style>
 
     <style name="Theme.Wesal.Orange" parent="Theme.Wesal">
-        <item name="colorPrimary">#EA580C</item>
-        <item name="colorSecondary">#EA580C</item>
+        <item name="colorPrimary">@color/accent_orange</item>
+        <item name="colorSecondary">@color/accent_orange</item>
     </style>
 
     <style name="Theme.Wesal.Green" parent="Theme.Wesal">
-        <item name="colorPrimary">#16A34A</item>
-        <item name="colorSecondary">#16A34A</item>
+        <item name="colorPrimary">@color/accent_green</item>
+        <item name="colorSecondary">@color/accent_green</item>
     </style>
 
+    <!-- The full-screen surfaces (the status viewer, the status editor):
+         the picture reaches the physical edges of the screen, so the
+         media is never framed by a black band. -->
     <style name="Theme.Wesal.Fullscreen" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">#000000</item>
         <item name="android:statusBarColor">#000000</item>
@@ -82,44 +85,76 @@
         <item name="android:backgroundTint">@color/bg_surface</item>
         <item name="colorSurface">@color/bg_surface</item>
         <item name="colorOnSurface">@color/text_primary</item>
-        <item name="colorPrimary">@color/brand_primary</item>
     </style>
-<!-- Shared premium component styles -->
+    <!-- Shared type scale; all text inherits the Arabic Wesal font family. -->
+    <style name="TextAppearance.Wesal.Title" parent="">
+        <item name="android:fontFamily">@font/ibm_plex_sans_arabic_semibold</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">@dimen/wesal_text_title</item>
+    </style>
+    <style name="TextAppearance.Wesal.Body" parent="">
+        <item name="android:fontFamily">@font/ibm_plex_sans_arabic_regular</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">@dimen/wesal_text_body</item>
+    </style>
+    <style name="TextAppearance.Wesal.Preview" parent="">
+        <item name="android:fontFamily">@font/ibm_plex_sans_arabic_regular</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textSize">@dimen/wesal_text_body</item>
+    </style>
+    <style name="TextAppearance.Wesal.Meta" parent="">
+        <item name="android:fontFamily">@font/ibm_plex_sans_arabic_regular</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textSize">@dimen/wesal_text_caption</item>
+    </style>
+
+    <!-- Shared premium component styles -->
     <style name="Widget.Wesal.Button.Primary" parent="Widget.Material3.Button">
-        <item name="backgroundTint">@color/brand_primary</item>
-        <item name="cornerRadius">16dp</item>
-        <item name="android:textColor">@color/brand_on_primary</item>
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="cornerRadius">@dimen/wesal_corner_button</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
         <item name="android:textSize">15sp</item>
         <item name="android:textStyle">bold</item>
     </style>
 
     <style name="Widget.Wesal.Button.Secondary" parent="Widget.Material3.Button.OutlinedButton">
-        <item name="cornerRadius">16dp</item>
-        <item name="strokeColor">@color/brand_primary</item>
+        <item name="cornerRadius">@dimen/wesal_corner_button</item>
+        <item name="strokeColor">?attr/colorPrimary</item>
         <item name="strokeWidth">1.5dp</item>
-        <item name="android:textColor">@color/brand_primary</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textStyle">bold</item>
     </style>
 
     <style name="Widget.Wesal.Button.Quiet" parent="Widget.Material3.Button.TextButton">
-        <item name="cornerRadius">12dp</item>
-        <item name="android:textColor">@color/brand_primary</item>
+        <item name="cornerRadius">@dimen/wesal_corner_control</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
         <item name="android:textSize">13sp</item>
         <item name="android:textStyle">bold</item>
     </style>
 
     <style name="Widget.Wesal.Button.DangerQuiet" parent="Widget.Material3.Button.TextButton">
-        <item name="cornerRadius">12dp</item>
+        <item name="cornerRadius">@dimen/wesal_corner_control</item>
         <item name="android:textColor">@color/status_danger</item>
         <item name="android:textSize">13sp</item>
         <item name="android:textStyle">bold</item>
     </style>
 
+    <!-- Shared height, rhythm and alignment for primary-section app bars. -->
+    <style name="Widget.Wesal.TopAppBar" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">64dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:paddingHorizontal">14dp</item>
+        <item name="android:paddingVertical">8dp</item>
+    </style>
+
     <!-- One touch-target rule everywhere: icon actions are never below 48dp. -->
     <style name="Widget.Wesal.IconButton" parent="">
-        <item name="android:layout_width">48dp</item>
-        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_width">@dimen/wesal_touch_target</item>
+        <item name="android:layout_height">@dimen/wesal_touch_target</item>
         <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
         <item name="android:padding">11dp</item>
     </style>
@@ -132,10 +167,12 @@
     <style name="Widget.Wesal.SectionTitle" parent="">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textColor">@color/brand_primary</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textStyle">bold</item>
     </style>
+
+    <!-- Shared navigation styles for chats, friends, groups, and statuses. -->
 
     <style name="Widget.Wesal.BottomNavItem" parent="">
         <item name="android:layout_width">0dp</item>
@@ -145,12 +182,19 @@
         <item name="android:orientation">vertical</item>
     </style>
 
+    <!-- The four primary bottom-nav labels remain single-line on narrow phones. -->
     <style name="Widget.Wesal.BottomNavLabel" parent="">
-        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginTop">3dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">8sp</item>
+        <item name="android:autoSizeMaxTextSize">11sp</item>
         <item name="android:textColor">@color/text_secondary</item>
-        <item name="android:textSize">11sp</item>
+        <item name="android:textSize">10sp</item>
     </style>
 
     <style name="Widget.Wesal.SheetAction" parent="">
@@ -168,7 +212,55 @@
         <item name="boxCornerRadiusTopEnd">16dp</item>
         <item name="boxCornerRadiusBottomStart">16dp</item>
         <item name="boxCornerRadiusBottomEnd">16dp</item>
-        <item name="boxStrokeColor">@color/brand_primary</item>
+        <item name="boxStrokeColor">?attr/colorPrimary</item>
         <item name="hintTextColor">@color/text_secondary</item>
+    </style>
+
+    <!-- The settings sheet: one row = a switch and its explanation.
+         Every section of the sheet uses the same three styles, so the
+         sheet reads the same from the top to the bottom. -->
+    <style name="Widget.Wesal.SettingRow" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">12dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+    </style>
+
+    <style name="Widget.Wesal.SettingRowText" parent="">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
+    <style name="Widget.Wesal.SettingTitle" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">14.5sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Widget.Wesal.SettingHint" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textSize">11.5sp</item>
+    </style>
+
+    <!-- The tab strip of the settings sheet. -->
+    <style name="Widget.Wesal.SettingsTab" parent="Widget.Material3.Chip.Filter">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_marginEnd">8dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/settings_tab_text</item>
+        <item name="chipBackgroundColor">@color/settings_tab_background</item>
+        <item name="chipStrokeColor">@color/divider</item>
+        <item name="chipStrokeWidth">1dp</item>
+        <item name="checkedIconVisible">false</item>
     </style>
 </resources>

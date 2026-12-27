@@ -2,6 +2,11 @@ name: Build LOF Android APK (temporary)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - arena/dde9dd96-repo
+    paths:
+      - .github/workflows/lof-apk-build.yml
 
 permissions:
   contents: write

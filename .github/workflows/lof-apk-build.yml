@@ -56,7 +56,9 @@ jobs:
 
       - name: Download and verify Godot editor and export templates
         run: |
-          set -euo pipefail
+          set -euxo pipefail
+          exec > >(tee /tmp/godot-download.log) 2>&1
+          echo 'Godot download step started'
           mkdir -p /tmp/godot-download /home/runner/godot
           curl -fL --retry 3 \
             "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_linux.x86_64.zip" \
@@ -310,3 +312,29 @@ jobs:
           name: lof-9.8.0-unsigned-apk-${{ github.run_id }}
           path: lof-src/lof-mixed/build/LastOneFalls-9.8.0-unsigned.apk
           retention-days: 7
+
+      - name: Publish diagnostics when the build fails
+        if: always() && job.status == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          {
+            echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo
+            echo '=== Godot download log ==='
+            cat /tmp/godot-download.log 2>/dev/null || true
+            echo
+            echo '=== LOF import log ==='
+            tail -200 /tmp/lof-import.log 2>/dev/null || true
+            echo
+            echo '=== LOF export log ==='
+            tail -240 /tmp/lof-export.log 2>/dev/null || true
+          } > /tmp/lof-diagnostics.md
+          tag="lof-diagnostics-${GITHUB_RUN_ID}"
+          gh release create "$tag" \
+            --draft \
+            --target "${GITHUB_SHA}" \
+            --title "LOF build diagnostics ${GITHUB_RUN_ID}" \
+            --notes-file /tmp/lof-diagnostics.md
+          echo "Diagnostics release: $tag"

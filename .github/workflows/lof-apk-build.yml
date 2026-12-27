@@ -84,16 +84,42 @@ jobs:
           wanted = {'android_release.apk', 'android_debug.apk', 'android_source.zip', 'version.txt', 'icudt_godot.dat'}
           found = set()
           with zipfile.ZipFile(archive) as z:
+              contents_dir = None
+              for info in z.infolist():
+                  if not info.filename.endswith('version.txt'):
+                      continue
+                  with z.open(info) as src:
+                      version = src.read().decode('utf-8').strip()
+                  print(f'version.txt entry: {info.filename} -> {version}')
+                  if version == config:
+                      contents_dir = info.filename.rsplit('/', 1)[0] if '/' in info.filename else ''
+                      break
+              if contents_dir is None:
+                  raise SystemExit(f'No version.txt for {config} in TPZ')
+              print(f'Extracting template files from TPZ directory: {contents_dir}')
+              candidates = []
               for info in z.infolist():
                   name = info.filename
-                  base = name.rsplit('/', 1)[-1]
-                  if base not in wanted or f'/{config}/' not in f'/{name}':
+                  if name.endswith('/') or '.mono' in name:
                       continue
+                  base = name.rsplit('/', 1)[-1]
+                  if base not in wanted:
+                      continue
+                  base_dir = name.rsplit('/', 1)[0] if '/' in name else ''
+                  # Prefer the directory containing version.txt, then templates/,
+                  # then any other non-mono path in this standard TPZ.
+                  score = (0 if base_dir == contents_dir else 1, 0 if base_dir == 'templates' else 1, len(name))
+                  candidates.append((score, info, base))
+              for score, info, base in sorted(candidates, key=lambda item: item[0]):
+                  if base in found:
+                      continue
+                  name = info.filename
                   target = os.path.join(dest, base)
                   with z.open(info) as src, open(target, 'wb') as out:
                       shutil.copyfileobj(src, out, 1024 * 1024)
                   found.add(base)
                   print(f'extracted {name} -> {target}')
+              print('TPZ candidate files:', [(info.filename, base) for _, info, base in candidates])
           missing = wanted - found
           if missing:
               raise SystemExit(f'Missing required template files: {sorted(missing)}')

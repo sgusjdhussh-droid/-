@@ -266,16 +266,17 @@ jobs:
                   raise SystemExit(f'Corrupt ZIP member: {bad}')
               names = set(z.namelist())
               required = {'AndroidManifest.xml', 'assets/assets.sparsepck'}
-          required_prefixes = ('assets/_cl_',)
-          missing_prefixes = [prefix for prefix in required_prefixes if not any(n.startswith(prefix) for n in names)]
               missing = required - names
-              if missing or missing_prefixes:
-                  raise SystemExit(f'Missing APK members: {sorted(missing)}, {missing_prefixes}')
+              if missing:
+                  raise SystemExit(f'Missing APK members: {sorted(missing)}')
+              if not any(n == 'assets/_cl_' or n.startswith('assets/_cl_') for n in names):
+                  raise SystemExit('Missing Godot Android assets/_cl_ member')
               libs = sorted(n for n in names if n.startswith('lib/') and n.endswith('.so'))
               print('APK entries:', len(names))
               print('Native libraries:', libs)
-              if not any('arm64-v8a' in n for n in libs) or not any('armeabi-v7a' in n for n in libs):
-                  raise SystemExit('Expected ARMv7 and ARM64 libraries are missing')
+              for abi in ('arm64-v8a', 'armeabi-v7a'):
+                  if f'lib/{abi}/libgodot_android.so' not in names:
+                      raise SystemExit(f'Expected {abi} Godot library is missing')
           print('Signed APK ZIP and sparsepck structure: OK')
           PY
 

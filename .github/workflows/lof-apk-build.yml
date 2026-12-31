@@ -236,6 +236,11 @@ jobs:
       - name: Sign and verify LOF APK
         run: |
           set -euo pipefail
+          exec > >(tee /tmp/lof-sign.log) 2>&1
+          echo "JAVA_HOME=${JAVA_HOME:-}"
+          command -v keytool || true
+          command -v zipalign || true
+          find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f \( -name apksigner -o -name zipalign -o -name aapt \) -print
           PASS=$(openssl rand -hex 24)
           keytool -genkeypair -noprompt \
             -keystore /tmp/lof-release.jks -storetype PKCS12 \
@@ -343,11 +348,35 @@ jobs:
           print(json.dumps({'apk_size': manifest['size'], 'apk_sha256': apk_sha, 'chunks': len(chunks)}, indent=2))
           PY
           tag="lof-apk-transfer-${GITHUB_RUN_ID}"
-          gh release create "$tag" \
-            --draft \
-            --target "${GITHUB_SHA}" \
-            --title "Temporary signed LOF APK transfer ${GITHUB_RUN_ID}" \
-            --notes-file lof-transfer-manifest.json
+          TAG="$tag" python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          token = os.environ['GH_TOKEN']
+          payload = {
+              'tag_name': os.environ['TAG'],
+              'target_commitish': os.environ['GITHUB_SHA'],
+              'name': 'Temporary signed LOF APK transfer ' + os.environ['GITHUB_RUN_ID'],
+              'body': open('lof-transfer-manifest.json').read(),
+              'draft': True,
+          }
+          req = urllib.request.Request(
+              f'https://api.github.com/repos/{repo}/releases',
+              data=json.dumps(payload).encode(),
+              method='POST',
+              headers={
+                  'Authorization': f'Bearer {token}',
+                  'Accept': 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'Content-Type': 'application/json',
+              },
+          )
+          with urllib.request.urlopen(req, timeout=60) as response:
+              result = json.load(response)
+          print('Transfer release:', result['html_url'])
+          PY
           echo "Transfer release: $tag"
 
       - name: Keep signed APK as workflow artifact backup
@@ -362,6 +391,8 @@ jobs:
 
       - name: Publish diagnostics when the build fails
         if: always() && job.status == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           {
@@ -375,11 +406,38 @@ jobs:
             echo
             echo '=== LOF export log ==='
             tail -240 /tmp/lof-export.log 2>/dev/null || true
+            echo
+            echo '=== LOF signing log ==='
+            tail -240 /tmp/lof-sign.log 2>/dev/null || true
           } > /tmp/lof-diagnostics.md
           cat /tmp/lof-diagnostics.md
           echo "Diagnostics: /tmp/lof-diagnostics.md" >> "$GITHUB_STEP_SUMMARY"
-          gh release create "lof-build-diagnostics-${GITHUB_RUN_ID}" \
-            --draft \
-            --target "${GITHUB_SHA}" \
-            --title "Temporary LOF build diagnostics ${GITHUB_RUN_ID}" \
-            --notes-file /tmp/lof-diagnostics.md
+          TAG="lof-build-diagnostics-${GITHUB_RUN_ID}" python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          token = os.environ['GH_TOKEN']
+          payload = {
+              'tag_name': os.environ['TAG'],
+              'target_commitish': os.environ['GITHUB_SHA'],
+              'name': 'Temporary LOF build diagnostics ' + os.environ['GITHUB_RUN_ID'],
+              'body': open('/tmp/lof-diagnostics.md').read(),
+              'draft': True,
+          }
+          req = urllib.request.Request(
+              f'https://api.github.com/repos/{repo}/releases',
+              data=json.dumps(payload).encode(),
+              method='POST',
+              headers={
+                  'Authorization': f'Bearer {token}',
+                  'Accept': 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'Content-Type': 'application/json',
+              },
+          )
+          with urllib.request.urlopen(req, timeout=60) as response:
+              result = json.load(response)
+          print('Diagnostics release:', result['html_url'])
+          PY

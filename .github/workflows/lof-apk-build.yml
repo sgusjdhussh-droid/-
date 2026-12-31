@@ -50,8 +50,7 @@ jobs:
           curl -fL --retry 3 \
             "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_linux.x86_64.zip" \
             -o /tmp/godot-download/editor.zip
-          EDITOR_SHA=$(curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/SHA256SUMS.txt" | grep "Godot_v${GODOT_TAG}_linux.x86_64.zip$")
-          echo "$EDITOR_SHA  /tmp/godot-download/editor.zip" | sha256sum -c -
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  /tmp/godot-download/editor.zip" | sha256sum -c -
           unzip -q /tmp/godot-download/editor.zip -d /home/runner/godot
           install -m 0755 /home/runner/godot/Godot_v${GODOT_TAG}_linux.x86_64 /home/runner/godot/godot
           /home/runner/godot/godot --version
@@ -59,8 +58,7 @@ jobs:
           curl -fL --retry 3 \
             "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/Godot_v${GODOT_TAG}_export_templates.tpz" \
             -o /tmp/godot-download/templates.tpz
-          TEMPLATE_SHA=$(curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/SHA256SUMS.txt" | grep "Godot_v${GODOT_TAG}_export_templates.tpz$")
-          echo "$TEMPLATE_SHA  /tmp/godot-download/templates.tpz" | sha256sum -c -
+          echo "f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  /tmp/godot-download/templates.tpz" | sha256sum -c -
           python3 - <<'PY'
           import os
           import shutil
@@ -379,3 +377,8 @@ jobs:
           } > /tmp/lof-diagnostics.md
           cat /tmp/lof-diagnostics.md
           echo "Diagnostics: /tmp/lof-diagnostics.md" >> "$GITHUB_STEP_SUMMARY"
+          gh release create "lof-build-diagnostics-${GITHUB_RUN_ID}" \
+            --draft \
+            --target "${GITHUB_SHA}" \
+            --title "Temporary LOF build diagnostics ${GITHUB_RUN_ID}" \
+            --notes-file /tmp/lof-diagnostics.md

@@ -248,7 +248,7 @@ jobs:
             -alias lastonefalls -storepass "$PASS" -keypass "$PASS" \
             -dname "CN=Last One Falls, OU=Mobile, O=LOF, L=Cairo, C=EG"
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
-          zipalign -f 4 lof-src/build/LastOneFalls-9.8.0-unsigned.apk /tmp/LastOneFalls-aligned.apk
+          "$BUILD_TOOLS_DIR/zipalign" -f 4 lof-src/build/LastOneFalls-9.8.0-unsigned.apk /tmp/LastOneFalls-aligned.apk
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks /tmp/lof-release.jks --ks-key-alias lastonefalls \
             --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \

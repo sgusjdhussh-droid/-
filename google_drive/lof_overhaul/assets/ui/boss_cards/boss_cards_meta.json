@@ -1,0 +1,37 @@
+{
+ "rokko": {
+  "card_fraction": 0.8889,
+  "window_fraction": 0.6311,
+  "frame_png": "boss_card_rokko.png",
+  "portrait_png": "portrait_rokko.png",
+  "frame_glb": "boss_card_rokko.glb"
+ },
+ "zumbo": {
+  "card_fraction": 0.8889,
+  "window_fraction": 0.6311,
+  "frame_png": "boss_card_zumbo.png",
+  "portrait_png": "portrait_zumbo.png",
+  "frame_glb": "boss_card_zumbo.glb"
+ },
+ "vexor": {
+  "card_fraction": 0.8889,
+  "window_fraction": 0.6311,
+  "frame_png": "boss_card_vexor.png",
+  "portrait_png": "portrait_vexor.png",
+  "frame_glb": "boss_card_vexor.glb"
+ },
+ "mirrox": {
+  "card_fraction": 0.8889,
+  "window_fraction": 0.6311,
+  "frame_png": "boss_card_mirrox.png",
+  "portrait_png": "portrait_mirrox.png",
+  "frame_glb": "boss_card_mirrox.glb"
+ },
+ "zentrax": {
+  "card_fraction": 0.8889,
+  "window_fraction": 0.6311,
+  "frame_png": "boss_card_zentrax.png",
+  "portrait_png": "portrait_zentrax.png",
+  "frame_glb": "boss_card_zentrax.glb"
+ }
+}

@@ -1,0 +1,4 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://tests/swim_traversal_test.gd" id="1"]
+[node name="Swim_Traversal_Test" type="Node"]
+script = ExtResource("1")

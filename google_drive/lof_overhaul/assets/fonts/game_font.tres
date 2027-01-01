@@ -1,0 +1,9 @@
+[gd_resource type="FontVariation" load_steps=4 format=3 uid="uid://d1flso4s7pbsp"]
+
+[ext_resource type="FontFile" uid="uid://68b284srkxh5" path="res://assets/fonts/tufuli_text.otf" id="1_display"]
+[ext_resource type="FontFile" uid="uid://kqgmv7mv7jyx" path="res://assets/fonts/main_font.ttf" id="2_body"]
+[ext_resource type="FontFile" uid="uid://c7ouo0xrj7h7r" path="res://assets/fonts/funplay_arabic_demo_regular.otf" id="3_extra"]
+
+[resource]
+base_font = ExtResource("1_display")
+fallbacks = Array[Font]([ExtResource("2_body"), ExtResource("3_extra")])

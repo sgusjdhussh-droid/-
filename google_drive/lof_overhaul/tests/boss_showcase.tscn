@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://o3xbo6rk0ceg"]
+
+[ext_resource type="Script" uid="uid://7q2083sq07f" path="res://tests/boss_showcase.gd" id="1"]
+
+[node name="BossShowcase" type="Node3D" unique_id=1781294440]
+script = ExtResource("1")

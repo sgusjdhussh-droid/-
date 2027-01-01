@@ -1,0 +1,10 @@
+[gd_scene format=3 uid="uid://np3j68iby2ja"]
+
+[ext_resource type="PackedScene" uid="uid://cct1esct23j5k" path="res://scenes/main_menu.tscn" id="1_menu"]
+
+[node name="MainMenuPreview" unique_id=362201807 instance=ExtResource("1_menu")]
+anchors_preset = -1
+anchor_right = 1.0370001
+offset_right = -0.36010742
+offset_bottom = 19.0
+editor_preview = true
